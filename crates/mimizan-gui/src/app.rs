@@ -4281,20 +4281,39 @@ impl App {
             self.detail_ms = r.ms;
         }
         if let Some(im) = r.image {
-            // A turned picture keeps its magnification and its centre:
-            // turn the pan with it, and let the panel re-derive the zoom
-            // (which is relative to "fit") from the absolute scale.
-            let turns = (4 + im.rotation - self.tex_rotation) % 4;
-            for _ in 0..turns {
-                self.pan = Vec2::new(-self.pan.y, self.pan.x);
-            }
-            if turns % 2 == 1 {
-                if let Some(f) = self.last_fit {
-                    self.keep_scale = Some(f * self.zoom);
+            if let Some(p) = im.patch {
+                // The hand moved: this rectangle replaces itself in the
+                // picture already up. The histograms stay the last count.
+                let n = p.w.saturating_mul(p.h);
+                let fits = p.w > 0
+                    && p.h > 0
+                    && im.gray.len() == n
+                    && p.x.saturating_add(p.w) <= im.width
+                    && p.y.saturating_add(p.h) <= im.height
+                    && self.tex_size == [im.width, im.height];
+                if fits {
+                    if let Some(t) = &mut self.texture {
+                        let img = colour_or_gray([p.w, p.h], &im.gray, im.rgb.as_deref());
+                        t.set_partial([p.x, p.y], img, TextureOptions::LINEAR);
+                        self.preview_generation = r.generation;
+                    }
+                } else if p.w > 0 {
+                    self.log("preview patch was the wrong size");
                 }
-            }
-            self.tex_rotation = im.rotation;
-            if im.width > 0 && im.height > 0 && im.gray.len() == im.width.saturating_mul(im.height) {
+            } else if im.width > 0 && im.height > 0 && im.gray.len() == im.width.saturating_mul(im.height) {
+                // A turned picture keeps its magnification and its centre:
+                // turn the pan with it, and let the panel re-derive the zoom
+                // (which is relative to "fit") from the absolute scale.
+                let turns = (4 + im.rotation - self.tex_rotation) % 4;
+                for _ in 0..turns {
+                    self.pan = Vec2::new(-self.pan.y, self.pan.x);
+                }
+                if turns % 2 == 1 {
+                    if let Some(f) = self.last_fit {
+                        self.keep_scale = Some(f * self.zoom);
+                    }
+                }
+                self.tex_rotation = im.rotation;
                 let img = colour_or_gray([im.width, im.height], &im.gray, im.rgb.as_deref());
                 let opts = TextureOptions::LINEAR;
                 match &mut self.texture {
@@ -4306,7 +4325,9 @@ impl App {
             } else {
                 self.log("preview was the wrong size");
             }
-            self.hist_rgb = im.hist_rgb;
+            if im.patch.is_none() {
+                self.hist_rgb = im.hist_rgb;
+            }
             self.preview_generation = r.generation;
         }
         if let Some(h) = r.histograms {
@@ -4317,6 +4338,24 @@ impl App {
             self.hist_generation = r.generation;
         }
         if let Some(d) = r.detail {
+            if let Some(p) = d.patch {
+                let n = p.w.saturating_mul(p.h);
+                let fits = p.w > 0
+                    && p.h > 0
+                    && d.gray.len() == n
+                    && p.x.saturating_add(p.w) <= d.ask.w
+                    && p.y.saturating_add(p.h) <= d.ask.h
+                    && self.detail_rect.is_some_and(|r| (r.w, r.h) == (d.ask.w, d.ask.h));
+                if fits {
+                    if let Some(t) = &mut self.detail_texture {
+                        let img = colour_or_gray([p.w, p.h], &d.gray, d.rgb.as_deref());
+                        t.set_partial([p.x, p.y], img, TextureOptions::NEAREST);
+                    }
+                } else if p.w > 0 {
+                    self.log("detail patch was the wrong size");
+                }
+                return;
+            }
             let n = d.ask.w.saturating_mul(d.ask.h);
             if d.ask.w == 0 || d.ask.h == 0 || d.gray.len() != n {
                 self.log("detail window was the wrong size");

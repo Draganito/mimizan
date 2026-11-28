@@ -6,7 +6,7 @@
 //! A monochrome sensor has no colour filter. The GUI keeps the measured
 //! plane and a preview of it. It does not invent chrominance planes.
 
-use mimizan_core::burn::{self, Field, Stroke, Times};
+use mimizan_core::burn::{self, Field, Stroke, Times, Touch};
 use mimizan_core::calib::CameraFile;
 use mimizan_core::cfa::Color;
 use mimizan_core::decode::{RawFrame, SensorKind};
@@ -703,10 +703,14 @@ impl DetailAsk {
 /// 1:1 crop of the negative for the zoomed view, or a coarser grid of it.
 pub struct DetailImage {
     pub ask: DetailAsk,
-    /// The monochrome negative, `w * h` bytes.
+    /// The monochrome negative. `ask.w * ask.h` bytes when `patch` is
+    /// absent; the rectangle's own bytes when it is set.
     pub gray: Vec<u8>,
-    /// The plate in colour, interleaved R, G, B, `3 * w * h` bytes.
+    /// The plate in colour, interleaved R, G, B, three bytes a gray sample.
     pub rgb: Option<Vec<u8>>,
+    /// The rectangle of `ask` these bytes replace. The rest of the texture
+    /// already shows this picture. `None` replaces the whole tile.
+    pub patch: Option<DetailRect>,
 }
 
 /// A rendered ask, kept so the next pan can reuse the overlap.
@@ -814,7 +818,188 @@ pub fn tone_tile(t: &LinearTile, v: &ViewParams, recipe: Option<&Recipe>, table:
         }
         _ => None,
     };
-    DetailImage { ask: t.ask, gray, rgb }
+    DetailImage { ask: t.ask, gray, rgb, patch: None }
+}
+
+/// What a stroke being painted has to redraw. The picture outside a
+/// [`Repaint::Rect`] already shows the strokes `before` names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Repaint {
+    /// Nothing on this plane changed.
+    Stand,
+    /// The whole plane.
+    Whole,
+    /// Only this rectangle, in the plane's own pixels.
+    Rect(DetailRect),
+}
+
+/// The strokes a tile's field is built from: turned with the view, or the
+/// print recipe's own list.
+pub(crate) fn field_strokes(t: &LinearTile, v: &ViewParams, recipe: Option<&Recipe>) -> Vec<Stroke> {
+    match &t.burns {
+        BurnMap::View { rotation, .. } => burn::turned(&v.burns, *rotation),
+        BurnMap::Print { .. } => recipe.map(|r| r.burns.clone()).unwrap_or_default(),
+    }
+}
+
+/// Where `v` differs from a tile already toned with `before`, while a
+/// stroke is being painted. `before` is in the same coordinates as
+/// [`field_strokes`].
+pub(crate) fn detail_repaint(
+    t: &LinearTile,
+    v: &ViewParams,
+    recipe: Option<&Recipe>,
+    before: &[Stroke],
+    now: &[Stroke],
+) -> Repaint {
+    if !v.burn_live {
+        return Repaint::Whole;
+    }
+    let (w, h) = (t.gray.width, t.gray.height);
+    match burn::touched(before, now) {
+        Touch::Same => Repaint::Stand,
+        Touch::Whole => Repaint::Whole,
+        Touch::Box(x0, y0, x1, y1) => {
+            let Some(field) = t.field(v, recipe) else {
+                return Repaint::Whole;
+            };
+            match field.pixels(x0, y0, x1, y1, w, h) {
+                Some((x, y, pw, ph)) if pw < w || ph < h => Repaint::Rect(DetailRect { x, y, w: pw, h: ph }),
+                Some(_) => Repaint::Whole,
+                None => Repaint::Stand,
+            }
+        }
+    }
+}
+
+/// Tones `rect` of the linear tile into `gray` and `rgb`, which are the
+/// whole tile. The bytes match [`tone_tile`] on those pixels.
+pub(crate) fn tone_rect(
+    t: &LinearTile,
+    v: &ViewParams,
+    recipe: Option<&Recipe>,
+    table: &ToneTable,
+    gray: &mut [u8],
+    rgb: Option<&mut [u8]>,
+    rect: DetailRect,
+) {
+    let field = t.field(v, recipe);
+    paint_gray(&t.gray, v.place, table, field.as_ref(), gray, rect);
+    if let (Some(planes), Some(plate), Some(dest)) = (&t.rgb, v.plate.as_ref(), rgb) {
+        paint_rgb(planes, v.place, plate.lamps, table, field.as_ref(), dest, rect);
+    }
+}
+
+/// `src` is `src_w` samples wide, `ch` bytes a sample. The rectangle is
+/// copied out, tightly packed.
+pub(crate) fn extract_rect(src: &[u8], src_w: usize, rect: DetailRect, ch: usize) -> Vec<u8> {
+    let mut out = vec![0u8; rect.w.saturating_mul(rect.h).saturating_mul(ch)];
+    if rect.w == 0 || rect.h == 0 || src_w == 0 || ch == 0 {
+        return out;
+    }
+    copy_rows(&mut out, rect.w, (0, 0), src, src_w, (rect.x, rect.y), (rect.w, rect.h), ch);
+    out
+}
+
+/// Writes the shown face of `rect` into `dest`, which is the whole plane.
+/// The bytes are [`display_bytes_with`] on those pixels.
+fn paint_gray(
+    plane: &Plane,
+    place: f64,
+    table: &ToneTable,
+    field: Option<&Field>,
+    dest: &mut [u8],
+    rect: DetailRect,
+) {
+    let width = plane.width;
+    if width == 0
+        || dest.len() != plane.data.len()
+        || rect.w == 0
+        || rect.h == 0
+        || rect.x.saturating_add(rect.w) > width
+        || rect.y.saturating_add(rect.h) > plane.height
+    {
+        return;
+    }
+    let global = 2f64.powf(place);
+    let x0 = rect.x;
+    let x1 = rect.x + rect.w;
+    let paint_row = |y: usize, row: &mut [u8]| {
+        let src = plane.row(y);
+        let mut timed = Timed::new(table);
+        let line = FieldRow::varying(field, y, 0, width);
+        let (a, b) = (line.span.start.min(width), line.span.end.min(width));
+        for x in x0..x1 {
+            let v = if place == 0.0 { src[x] } else { src[x] * global };
+            let times = line.at(x);
+            row[x] = if (a..b).contains(&x) { timed.show_fresh(v, times) } else { timed.show(v, times) };
+        }
+    };
+    let rows = &mut dest[rect.y * width..(rect.y + rect.h) * width];
+    if rect.h >= 32 {
+        rows.par_chunks_mut(width).enumerate().for_each(|(k, row)| paint_row(rect.y + k, row));
+    } else {
+        for (k, row) in rows.chunks_mut(width).enumerate() {
+            paint_row(rect.y + k, row);
+        }
+    }
+}
+
+/// The colour face of `rect`, the same bytes as [`display_rgb_with`].
+fn paint_rgb(
+    planes: &[Plane; 3],
+    place: f64,
+    lamps: [f64; 3],
+    table: &ToneTable,
+    field: Option<&Field>,
+    dest: &mut [u8],
+    rect: DetailRect,
+) {
+    let width = planes[0].width.max(1);
+    let n = planes.iter().map(|p| p.data.len()).min().unwrap_or(0);
+    if dest.len() != n * 3
+        || rect.w == 0
+        || rect.h == 0
+        || rect.x.saturating_add(rect.w) > width
+        || rect.y.saturating_add(rect.h) > planes[0].height
+    {
+        return;
+    }
+    let gains = lamps.map(|l| 2f64.powf(place + l));
+    let x0 = rect.x;
+    let x1 = rect.x + rect.w;
+    let stride = width * 3;
+    let paint_row = |y: usize, row: &mut [u8]| {
+        let mut timed = Timed::new(table);
+        let line = FieldRow::varying(field, y, 0, width);
+        for x in x0..x1 {
+            let idx = y * width + x;
+            if idx >= n {
+                break;
+            }
+            let t = line.at(x);
+            // `row` is the whole scanline, so the pixel sits at `x`.
+            let px = &mut row[x * 3..x * 3 + 3];
+            if line.span.contains(&x) && !t.is_unit() {
+                let solved = timed.solve(t);
+                for c in 0..3 {
+                    px[c] = timed.show_solved(planes[c].data[idx] * gains[c], t, solved);
+                }
+            } else {
+                for c in 0..3 {
+                    px[c] = timed.show(planes[c].data[idx] * gains[c], t);
+                }
+            }
+        }
+    };
+    let rows = &mut dest[rect.y * stride..(rect.y + rect.h) * stride];
+    if rect.h >= 32 {
+        rows.par_chunks_mut(stride).enumerate().for_each(|(k, row)| paint_row(rect.y + k, row));
+    } else {
+        for (k, row) in rows.chunks_mut(stride).enumerate() {
+            paint_row(rect.y + k, row);
+        }
+    }
 }
 
 /// The ask on the frame: the committed crop shifts it, the picture clips
@@ -2306,6 +2491,9 @@ pub struct PreviewImage {
     pub gray: Vec<u8>,
     /// The plate in colour, interleaved R, G, B, when the view asked for one.
     pub rgb: Option<Vec<u8>>,
+    /// The rectangle these bytes replace. `None` replaces the whole preview.
+    /// Set, `gray` is that rectangle and `width`/`height` stay the texture's.
+    pub patch: Option<DetailRect>,
     /// The three channels of the plate, counted on the preview's pixels
     /// by their print values: outlines over the print histogram, which
     /// stays the mix's. The preview is a few hundred pixels on a side,
@@ -2767,7 +2955,97 @@ pub fn render_preview(
         }
         None => (None, None),
     };
-    PreviewImage { width, height, rotation: v.rotation, gray, rgb, hist_rgb }
+    PreviewImage { width, height, rotation: v.rotation, gray, rgb, hist_rgb, patch: None }
+}
+
+/// The burns over the preview's pixels, the same map [`render_preview`] uses.
+fn preview_field(stages: &mut PreviewStages, s: &Session, v: &ViewParams) -> Option<Field> {
+    let g = Geometry::of(s, v);
+    let (fw, fh) = (g.fw, g.fh);
+    let (small, window) = {
+        let shown = stages.shown(s, v);
+        (shown.small, shown.window)
+    };
+    let (sx, sy) = (fw as f64 / small.0.max(1) as f64, fh as f64 / small.1.max(1) as f64);
+    g.field(v).map(|f| {
+        f.through(&Affine {
+            a: sx,
+            b: 0.0,
+            c: 0.0,
+            d: sy,
+            tx: f64::from(window.x) * sx,
+            ty: f64::from(window.y) * sy,
+        })
+    })
+}
+
+/// Where a stroke being painted has to redraw the small preview. `before`
+/// and `now` are the view's strokes already turned with the picture.
+pub(crate) fn preview_repaint(
+    stages: &mut PreviewStages,
+    s: &Session,
+    v: &ViewParams,
+    before: &[Stroke],
+    now: &[Stroke],
+    width: usize,
+    height: usize,
+) -> Repaint {
+    if !v.burn_live {
+        return Repaint::Whole;
+    }
+    match burn::touched(before, now) {
+        Touch::Same => Repaint::Stand,
+        Touch::Whole => Repaint::Whole,
+        Touch::Box(x0, y0, x1, y1) => {
+            let Some(field) = preview_field(stages, s, v) else {
+                return Repaint::Whole;
+            };
+            match field.pixels(x0, y0, x1, y1, width, height) {
+                Some((x, y, pw, ph)) if pw < width || ph < height => {
+                    Repaint::Rect(DetailRect { x, y, w: pw, h: ph })
+                }
+                Some(_) => Repaint::Whole,
+                None => Repaint::Stand,
+            }
+        }
+    }
+}
+
+/// Tones `rect` of the cached preview into `gray` and `rgb`. `false` when
+/// the cache is not the picture those buffers hold.
+pub(crate) fn paint_preview_rect(
+    stages: &mut PreviewStages,
+    s: &Session,
+    v: &ViewParams,
+    table: &ToneTable,
+    gray: &mut [u8],
+    rgb: Option<&mut [u8]>,
+    rect: DetailRect,
+) -> bool {
+    let Some(field) = preview_field(stages, s, v) else {
+        return false;
+    };
+    let (w, h) = {
+        let mixed = stages.mixed(s, v);
+        (mixed.width, mixed.height)
+    };
+    if gray.len() != w.saturating_mul(h) {
+        return false;
+    }
+    if let Some(dest) = rgb.as_ref() {
+        if v.plate.filter(|_| !s.is_mono()).is_some() && dest.len() != w.saturating_mul(h).saturating_mul(3) {
+            return false;
+        }
+    }
+    {
+        let mixed = stages.mixed(s, v);
+        paint_gray(mixed, v.place, table, Some(&field), gray, rect);
+    }
+    if let (Some(dest), Some(plate)) = (rgb, v.plate.filter(|_| !s.is_mono())) {
+        let planes = stages.plate(s, v, &plate.weights);
+        paint_rgb(planes, v.place, plate.lamps, table, Some(&field), dest, rect);
+    }
+    true
 }
 
 /// The picture and then its full-resolution histograms, the order the
@@ -2960,7 +3238,7 @@ mod tests {
                     (0..ask.w).map(move |i| ((ask.x / ask.step + i) * 3 + (ask.y / ask.step + j)) as u8)
                 })
                 .collect();
-            Some(DetailImage { ask, gray, rgb: None })
+            Some(DetailImage { ask, gray, rgb: None, patch: None })
         }
         let first = DetailAsk { x: 0, y: 0, w: 6, h: 4, step: 2 };
         let have = cover_detail(None, first, paint);
@@ -2994,7 +3272,7 @@ mod tests {
             }
             let ask = DetailAsk { w: ask.w.min(lim_w - ask.x), h: ask.h.min(lim_h - ask.y), ..ask };
             let gray = vec![7u8; ask.w * ask.h];
-            Some(DetailImage { ask, gray, rgb: None })
+            Some(DetailImage { ask, gray, rgb: None, patch: None })
         }
         let ask = DetailAsk { x: 30, y: 20, w: 20, h: 20, step: 1 };
         let tile = cover_detail(None, ask, clip);
@@ -4848,5 +5126,56 @@ mod histogram_tests {
         assert_eq!(cache.codes.len(), mono.width * mono.height);
         let mut fresh = HistCache::default();
         assert_eq!(cache.codes_for(&mono, &shifted), fresh.codes_for(&mono, &native));
+    }
+
+    /// A hand that grew is re-toned only inside its new box, and those
+    /// bytes are the ones a full tone of the grown stroke would write.
+    #[test]
+    fn a_patched_tile_matches_the_whole_tone() {
+        use mimizan_core::burn::{Light, Tip};
+        let (w, h) = (96usize, 64usize);
+        let data: Vec<f64> = (0..w * h).map(|i| 0.05 + (i % w) as f64 / w as f64 * 0.5).collect();
+        let tile = LinearTile {
+            ask: DetailAsk { x: 0, y: 0, w, h, step: 1 },
+            gray: Plane::from_vec(w, h, data),
+            rgb: None,
+            burns: BurnMap::View { to_norm: burn::normalize(w, h), rotation: 0 },
+        };
+        let tip = Tip { rx: 0.04, ry: 0.04, angle: 0.0, feather: 0.02 };
+        let hand = |points: &[[f64; 2]]| Stroke::Hand {
+            tip,
+            stops: 1.0,
+            light: Light::Both,
+            points: points.to_vec(),
+        };
+        let view = |burns: Vec<Stroke>| ViewParams {
+            weights: Weights::default(),
+            tone: Tone::paper(),
+            place: 0.0,
+            rotation: 0,
+            angle: 0.0,
+            crop: None,
+            burns,
+            burn_live: true,
+            plate: None,
+        };
+        let before = view(vec![hand(&[[-0.35, 0.0]])]);
+        let after = view(vec![hand(&[[-0.35, 0.0], [-0.12, 0.04]])]);
+        let table = ToneTable::build(&Tone::paper().compile());
+        let full_before = tone_tile(&tile, &before, None, &table);
+        let full_after = tone_tile(&tile, &after, None, &table);
+        let Repaint::Rect(rect) = detail_repaint(
+            &tile,
+            &after,
+            None,
+            &field_strokes(&tile, &before, None),
+            &field_strokes(&tile, &after, None),
+        ) else {
+            panic!("the new step stays inside the tile");
+        };
+        assert!(rect.w < w || rect.h < h, "the box is the step, not the tile: {rect:?}");
+        let mut patched = full_before.gray;
+        tone_rect(&tile, &after, None, &table, &mut patched, None, rect);
+        assert_eq!(patched, full_after.gray);
     }
 }

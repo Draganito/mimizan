@@ -714,6 +714,103 @@ pub fn turned(strokes: &[Stroke], quarters: u8) -> Vec<Stroke> {
     strokes.iter().map(|s| s.turned(quarters)).collect()
 }
 
+/// Where `after` can print differently from `before`, in the normalised
+/// coordinates the strokes are stored in. A hand that grew is the box of
+/// the new steps. A card, or two strokes at once, is the whole field:
+/// a card has no edge that stays inside a box.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Touch {
+    /// The two lists read the same at every point.
+    Same,
+    /// Closed box `(x0, y0, x1, y1)`. Only points inside it can differ.
+    Box(f64, f64, f64, f64),
+    /// The whole field.
+    Whole,
+}
+
+/// What of `before` the list `after` can have changed.
+pub fn touched(before: &[Stroke], after: &[Stroke]) -> Touch {
+    if before == after {
+        return Touch::Same;
+    }
+    if before.len() + 1 == after.len() && before == &after[..before.len()] {
+        return box_of(&after[before.len()])
+            .map(|(x0, y0, x1, y1)| Touch::Box(x0, y0, x1, y1))
+            .unwrap_or(Touch::Whole);
+    }
+    if before.len() != after.len() {
+        return Touch::Whole;
+    }
+    let mut changed = None;
+    for (i, (a, b)) in before.iter().zip(after.iter()).enumerate() {
+        if a != b {
+            if changed.is_some() {
+                return Touch::Whole;
+            }
+            changed = Some(i);
+        }
+    }
+    let Some(i) = changed else {
+        return Touch::Same;
+    };
+    match grown_box(&before[i], &after[i]) {
+        Some((x0, y0, x1, y1)) => Touch::Box(x0, y0, x1, y1),
+        None => Touch::Whole,
+    }
+}
+
+/// The box a hand can darken or lighten. `None` for a card.
+fn box_of(stroke: &Stroke) -> Option<(f64, f64, f64, f64)> {
+    let Stroke::Hand { tip, points, .. } = stroke else {
+        return None;
+    };
+    points_box(tip, points)
+}
+
+fn points_box(tip: &Tip, points: &[[f64; 2]]) -> Option<(f64, f64, f64, f64)> {
+    if points.is_empty() {
+        return None;
+    }
+    let r = tip.reach();
+    let (mut x0, mut y0, mut x1, mut y1) =
+        (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for [x, y] in points {
+        x0 = x0.min(x - r);
+        y0 = y0.min(y - r);
+        x1 = x1.max(x + r);
+        y1 = y1.max(y + r);
+    }
+    (x0.is_finite() && y1.is_finite()).then_some((x0, y0, x1, y1))
+}
+
+fn union_box(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> (f64, f64, f64, f64) {
+    (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))
+}
+
+/// The box that can differ when `after` continues `before`, or the union
+/// of both hands when it does not. `None` unless both are hands.
+fn grown_box(before: &Stroke, after: &Stroke) -> Option<(f64, f64, f64, f64)> {
+    let Stroke::Hand { tip, stops, light, points: old } = before else {
+        return None;
+    };
+    let Stroke::Hand { tip: tip2, stops: stops2, light: light2, points: new } = after else {
+        return None;
+    };
+    let continues = tip == tip2
+        && stops == stops2
+        && light == light2
+        && old.len() <= new.len()
+        && new.get(..old.len()) == Some(old.as_slice());
+    if !continues {
+        return Some(union_box(box_of(before)?, box_of(after)?));
+    }
+    if old.len() == new.len() {
+        return box_of(after);
+    }
+    let start = old.len().saturating_sub(1);
+    points_box(tip2, &new[start..])
+}
+
 /// The time factors at one point: of the soft pass, of the hard pass, and
 /// of a print with one light (a look), each 1 where nothing is burned.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1112,15 +1209,26 @@ impl Raster {
             let i1 = (((s.x + ex - self.x0) / self.h).ceil().max(0.0) as usize).min(self.nx - 1);
             let j0 = (((s.y - ey - self.y0) / self.h).floor().max(0.0) as usize).min(self.ny - 1);
             let j1 = (((s.y + ey - self.y0) / self.h).ceil().max(0.0) as usize).min(self.ny - 1);
-            for j in j0..=j1 {
-                let y = self.y0 + j as f64 * self.h;
-                let row = &mut self.w[j * self.nx..(j + 1) * self.nx];
+            let (sx, sy, sw) = (s.x, s.y, s.w);
+            let (nx, x0, y0, h) = (self.nx, self.x0, self.y0, self.h);
+            let stamp = |row: &mut [f32], j: usize| {
+                let y = y0 + j as f64 * h;
                 for (i, o) in row.iter_mut().enumerate().take(i1 + 1).skip(i0) {
-                    let x = self.x0 + i as f64 * self.h;
-                    let w = tip.weight(x - s.x, y - s.y);
+                    let x = x0 + i as f64 * h;
+                    let w = tip.weight(x - sx, y - sy);
                     if w > 0.0 {
-                        *o += (w * s.w) as f32;
+                        *o += (w * sw) as f32;
                     }
+                }
+            };
+            let rows = &mut self.w[j0 * nx..(j1 + 1) * nx];
+            // Each row is its own cells, so the rows of one stamp do not
+            // meet. A short stamp stays on this thread.
+            if j1 - j0 >= 32 {
+                rows.par_chunks_mut(nx).enumerate().for_each(|(k, row)| stamp(row, j0 + k));
+            } else {
+                for (k, row) in rows.chunks_mut(nx).enumerate() {
+                    stamp(row, j0 + k);
                 }
             }
         }
@@ -1698,6 +1806,47 @@ impl Field {
         let ready: Arc<[Arc<Ready>]> = strokes.iter().map(prepared).collect();
         let index = Arc::new(Index::new(&ready));
         Some(Self { ready, index, to_norm })
+    }
+
+    /// Pixels of a `width`×`height` plane whose centres can fall in the
+    /// normalised box, plus one pixel, so a sample on the edge is inside.
+    /// `None` when the map does not invert or the box misses the plane.
+    pub fn pixels(
+        &self,
+        x0: f64,
+        y0: f64,
+        x1: f64,
+        y1: f64,
+        width: usize,
+        height: usize,
+    ) -> Option<(usize, usize, usize, usize)> {
+        if width == 0 || height == 0 {
+            return None;
+        }
+        let (x0, x1) = (x0.min(x1), x0.max(x1));
+        let (y0, y1) = (y0.min(y1), y0.max(y1));
+        let inv = self.to_norm.inverse()?;
+        let mut minx = f64::INFINITY;
+        let mut miny = f64::INFINITY;
+        let mut maxx = f64::NEG_INFINITY;
+        let mut maxy = f64::NEG_INFINITY;
+        for (x, y) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
+            let (u, v) = inv.apply(x, y);
+            if !u.is_finite() || !v.is_finite() {
+                return None;
+            }
+            minx = minx.min(u);
+            miny = miny.min(v);
+            maxx = maxx.max(u);
+            maxy = maxy.max(v);
+        }
+        // Pixel `i` is centred at `i + ½`. One pixel past the mapped
+        // corners covers the rounding of that centre.
+        let x_start = ((minx - 0.5).floor() as isize - 1).clamp(0, width as isize) as usize;
+        let y_start = ((miny - 0.5).floor() as isize - 1).clamp(0, height as isize) as usize;
+        let x_end = ((maxx - 0.5).ceil() as isize + 2).clamp(0, width as isize) as usize;
+        let y_end = ((maxy - 0.5).ceil() as isize + 2).clamp(0, height as isize) as usize;
+        (x_end > x_start && y_end > y_start).then_some((x_start, y_start, x_end - x_start, y_end - y_start))
     }
 
     /// The times at the centre of pixel `(px, py)` of the plane.
@@ -3100,5 +3249,46 @@ mod tests {
         assert_eq!(a.h, b.h);
         assert_eq!((a.nx, a.ny), (b.nx, b.ny));
         assert!(screen_h > a.h, "the screen's step {screen_h} is the file's {}", a.h);
+    }
+
+    /// A hand that grew is the box of the new steps, not of the path it
+    /// already had. A card, and two hands at once, are the whole field.
+    #[test]
+    fn a_grown_hand_touches_only_its_new_steps() {
+        let tip = Tip { rx: 0.05, ry: 0.05, angle: 0.0, feather: 0.0 };
+        let hand = |points: &[[f64; 2]]| Stroke::Hand {
+            tip,
+            stops: 1.0,
+            light: Light::Both,
+            points: points.to_vec(),
+        };
+        let first = hand(&[[-0.4, 0.0], [0.0, 0.0]]);
+        let grown = hand(&[[-0.4, 0.0], [0.0, 0.0], [0.2, 0.0]]);
+        let Touch::Box(x0, y0, x1, y1) = touched(std::slice::from_ref(&first), std::slice::from_ref(&grown))
+        else {
+            panic!("a grown hand is a box");
+        };
+        assert!(x0 <= -0.05 && x1 >= 0.25 && y0 <= -0.05 && y1 >= 0.05);
+        assert!(x0 > -0.4, "the step already drawn stays outside the box: {x0}");
+        assert!(matches!(touched(std::slice::from_ref(&grown), std::slice::from_ref(&grown)), Touch::Same));
+        let card = Stroke::Card {
+            x: 0.0,
+            y: 0.0,
+            angle: 0.0,
+            travel: 0.2,
+            feather: 0.0,
+            stops: 1.0,
+            light: Light::Both,
+        };
+        assert!(matches!(touched(std::slice::from_ref(&first), &[first.clone(), card]), Touch::Whole));
+        let other = hand(&[[0.0, 0.3]]);
+        let Touch::Box(u0, _, u1, _) = touched(&[first.clone(), grown.clone()], &[other, grown.clone()])
+        else {
+            panic!("one hand replaced is the union of the two");
+        };
+        assert!(u0 <= -0.45 && u1 >= 0.05, "{u0}..{u1}");
+        let field = Field::new(std::slice::from_ref(&grown), Affine::IDENTITY).unwrap();
+        let (x, y, w, h) = field.pixels(x0, y0, x1, y1, 40, 30).unwrap();
+        assert!(w < 40 && h < 30 && w > 0 && h > 0, "{x},{y} {w}x{h}");
     }
 }

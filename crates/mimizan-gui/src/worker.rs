@@ -17,12 +17,14 @@
 //! The thumbnail thread and the folder counter live in `browser`.
 
 use crate::session::{
-    cover_detail, kept_negative, negative_params, next_session_id, preview_planes, render_detail_linear,
-    render_preview, render_print_linear, render_sharpen_loupe, tone_tile, DetailAsk, DetailImage, DetailRect,
-    DetailTile, HistCache, LinearTile, PlateView, PreviewHistograms, PreviewImage, PreviewStages,
-    RawHistogram, Session, SharpenLoupe, ToneHold, ViewParams,
+    cover_detail, detail_repaint, extract_rect, field_strokes, kept_negative, negative_params,
+    next_session_id, paint_preview_rect, preview_planes, preview_repaint, render_detail_linear,
+    render_preview, render_print_linear, render_sharpen_loupe, tone_rect, tone_tile, DetailAsk, DetailImage,
+    DetailRect, DetailTile, HistCache, LinearTile, PlateView, PreviewHistograms, PreviewImage, PreviewStages,
+    RawHistogram, Repaint, Session, SharpenLoupe, ToneHold, ToneTable, ViewParams,
 };
 use anyhow::{Context, Result};
+use mimizan_core::burn::Stroke;
 use mimizan_core::calib::CameraFile;
 use mimizan_core::cfa::BayerPhase;
 use mimizan_core::decode::SensorKind;
@@ -1053,9 +1055,45 @@ struct PreviewHold {
     /// The linear picture of the held tile, when it was rendered whole:
     /// the next tone, placing or stroke re-tones it instead of rendering.
     linear: Option<(LinearKey, LinearTile)>,
+    /// The last full tone of the sharp window. A stroke being painted
+    /// rewrites only the new step of it; the rest is already on screen.
+    detail_face: Option<DetailFace>,
+    /// The last full tone of the small preview, the same way.
+    preview_face: Option<PreviewFace>,
     hists: HistCache,
     tones: ToneHold,
     stages: PreviewStages,
+}
+
+/// The toned sharp window a stroke is painted into. The strokes are in
+/// the coordinates the tile's field reads.
+struct DetailFace {
+    ask: DetailAsk,
+    place: f64,
+    tone: Tone,
+    lamps: Option<[f64; 3]>,
+    strokes: Vec<Stroke>,
+    gray: Vec<u8>,
+    rgb: Option<Vec<u8>>,
+}
+
+/// The toned small preview a stroke is painted into. The strokes are
+/// turned with the picture, as the preview's field reads them.
+struct PreviewFace {
+    session: u64,
+    rotation: u8,
+    angle: f64,
+    crop: Option<CropRect>,
+    weights: Weights,
+    place: f64,
+    tone: Tone,
+    lamps: Option<[f64; 3]>,
+    plate: Option<PlateWeights>,
+    width: usize,
+    height: usize,
+    strokes: Vec<Stroke>,
+    gray: Vec<u8>,
+    rgb: Option<Vec<u8>>,
 }
 
 /// Everything the linear picture of a detail tile depends on: the picture,
@@ -1179,6 +1217,176 @@ fn held_tile_stale(view_changed: bool, print_kind_changed: bool, inspect_changed
     view_changed || print_kind_changed || inspect_changed
 }
 
+/// What a stroke being painted did to a picture already on screen.
+enum Live {
+    /// The new strokes miss this plane.
+    Stand,
+    /// These bytes replace one rectangle of it.
+    Patch(Box<PreviewImage>),
+    /// Tone the whole plane.
+    Full,
+}
+
+enum DetailDraw {
+    Stand,
+    Patch(DetailImage),
+    Whole,
+}
+
+/// The small preview, rewritten over the new step when the face is still
+/// the picture on screen. The face keeps the strokes either way, so the
+/// next step is only its own box.
+fn live_preview(
+    face: &mut Option<PreviewFace>,
+    stages: &mut PreviewStages,
+    req: &PreviewRequest,
+    table: &ToneTable,
+) -> Live {
+    let Some(face) = face.as_mut() else {
+        return Live::Full;
+    };
+    let v = &req.view;
+    let colour = v.plate.filter(|_| !req.session.is_mono());
+    let same = face.session == req.session.id
+        && face.rotation == v.rotation
+        && face.angle == v.angle
+        && face.crop == v.crop
+        && face.weights == v.weights
+        && face.place == v.place
+        && face.tone == v.tone
+        && face.lamps == colour.map(|p| p.lamps)
+        && face.plate == colour.map(|p| p.weights)
+        && face.gray.len() == face.width.saturating_mul(face.height);
+    if !same {
+        return Live::Full;
+    }
+    let now = mimizan_core::burn::turned(&v.burns, v.rotation);
+    match preview_repaint(stages, &req.session, v, &face.strokes, &now, face.width, face.height) {
+        Repaint::Whole => Live::Full,
+        Repaint::Stand => {
+            face.strokes = now;
+            Live::Stand
+        }
+        Repaint::Rect(rect) => {
+            if colour.is_some() && face.rgb.is_none() {
+                return Live::Full;
+            }
+            let painted = {
+                let PreviewFace { gray, rgb, .. } = &mut *face;
+                let rgb = rgb.as_deref_mut().filter(|_| colour.is_some());
+                paint_preview_rect(stages, &req.session, v, table, gray, rgb, rect)
+            };
+            if !painted {
+                return Live::Full;
+            }
+            let gray = extract_rect(&face.gray, face.width, rect, 1);
+            let rgb = face.rgb.as_ref().map(|c| extract_rect(c, face.width, rect, 3));
+            face.strokes = now;
+            Live::Patch(Box::new(PreviewImage {
+                width: face.width,
+                height: face.height,
+                rotation: v.rotation,
+                gray,
+                rgb,
+                hist_rgb: None,
+                patch: Some(rect),
+            }))
+        }
+    }
+}
+
+fn remember_preview(face: &mut Option<PreviewFace>, req: &PreviewRequest, image: &PreviewImage) {
+    if image.patch.is_some()
+        || image.width == 0
+        || image.gray.len() != image.width.saturating_mul(image.height)
+    {
+        return;
+    }
+    let v = &req.view;
+    let colour = v.plate.filter(|_| !req.session.is_mono());
+    *face = Some(PreviewFace {
+        session: req.session.id,
+        rotation: v.rotation,
+        angle: v.angle,
+        crop: v.crop,
+        weights: v.weights,
+        place: v.place,
+        tone: v.tone.clone(),
+        lamps: colour.map(|p| p.lamps),
+        plate: colour.map(|p| p.weights),
+        width: image.width,
+        height: image.height,
+        strokes: mimizan_core::burn::turned(&v.burns, v.rotation),
+        gray: image.gray.clone(),
+        rgb: image.rgb.clone(),
+    });
+}
+
+/// The sharp window, rewritten over the new step. `lin` is the linear
+/// tile the face was toned from.
+fn live_detail(
+    face: &mut Option<DetailFace>,
+    lin: &LinearTile,
+    view: &ViewParams,
+    recipe: Option<&Recipe>,
+    table: &ToneTable,
+) -> DetailDraw {
+    let Some(face) = face.as_mut() else {
+        return DetailDraw::Whole;
+    };
+    let lamps = view.plate.map(|p| p.lamps);
+    let want_rgb = lin.rgb.is_some() && view.plate.is_some();
+    let same = face.ask == lin.ask
+        && face.place == view.place
+        && face.tone == view.tone
+        && face.lamps == lamps
+        && face.gray.len() == lin.gray.width.saturating_mul(lin.gray.height)
+        && face.rgb.is_some() == want_rgb;
+    if !same {
+        return DetailDraw::Whole;
+    }
+    let now = field_strokes(lin, view, recipe);
+    match detail_repaint(lin, view, recipe, &face.strokes, &now) {
+        Repaint::Whole => DetailDraw::Whole,
+        Repaint::Stand => {
+            face.strokes = now;
+            DetailDraw::Stand
+        }
+        Repaint::Rect(rect) => {
+            {
+                let DetailFace { gray, rgb, .. } = &mut *face;
+                tone_rect(lin, view, recipe, table, gray, rgb.as_deref_mut(), rect);
+            }
+            let gray = extract_rect(&face.gray, lin.gray.width, rect, 1);
+            let rgb = face.rgb.as_ref().map(|c| extract_rect(c, lin.gray.width, rect, 3));
+            face.strokes = now;
+            DetailDraw::Patch(DetailImage { ask: lin.ask, gray, rgb, patch: Some(rect) })
+        }
+    }
+}
+
+fn remember_detail(
+    face: &mut Option<DetailFace>,
+    lin: &LinearTile,
+    view: &ViewParams,
+    recipe: Option<&Recipe>,
+    image: &DetailImage,
+) {
+    if image.patch.is_some() || image.gray.len() != lin.gray.width.saturating_mul(lin.gray.height) {
+        *face = None;
+        return;
+    }
+    *face = Some(DetailFace {
+        ask: lin.ask,
+        place: view.place,
+        tone: view.tone.clone(),
+        lamps: view.plate.map(|p| p.lamps),
+        strokes: field_strokes(lin, view, recipe),
+        gray: image.gray.clone(),
+        rgb: image.rgb.clone(),
+    });
+}
+
 /// One request: the whole picture first, sent as soon as it is done, then
 /// the detail window, unless a newer request has arrived meanwhile
 /// (`stale`), which will ask for its own.
@@ -1202,17 +1410,31 @@ fn paint_preview(
     // view differs then, and it is rendered), the window follows the hand.
     let window_covers = req.view.burn_live && req.detail.is_some();
     if view_changed && !window_covers {
-        let image = render_preview(&req.session, &req.view, &mut hold.stages, table);
-        hold.last = Some(key);
-        send(PreviewResult {
-            generation: req.generation,
-            session: req.session.id,
-            image: Some(image),
-            detail: None,
-            histograms: None,
-            ms: t.elapsed().as_millis(),
-            failed: None,
-        });
+        let drawn = live_preview(&mut hold.preview_face, &mut hold.stages, &req, table);
+        // The picture outside a new step already shows it. An off-tile
+        // step changes nothing on this plane, and the next one is only
+        // its own box because the strokes were stored.
+        let image = match drawn {
+            Live::Stand => None,
+            Live::Patch(image) => Some(*image),
+            Live::Full => {
+                let image = render_preview(&req.session, &req.view, &mut hold.stages, table);
+                remember_preview(&mut hold.preview_face, &req, &image);
+                Some(image)
+            }
+        };
+        if let Some(image) = image {
+            send(PreviewResult {
+                generation: req.generation,
+                session: req.session.id,
+                image: Some(image),
+                detail: None,
+                histograms: None,
+                ms: t.elapsed().as_millis(),
+                failed: None,
+            });
+        }
+        hold.last = Some(key.clone());
         // The count walks the whole negative. It follows the picture. A
         // stroke being painted does not take it: the last count stays, and
         // the release asks for the picture again.
@@ -1262,11 +1484,47 @@ fn paint_preview(
     let same_linear = hold.linear.as_ref().is_some_and(|(k, _)| *k == linear_key);
     let tile = if same_linear {
         // Only the tone, the placing or the strokes changed: re-tone the
-        // held linear picture.
-        let (_, lin) = hold.linear.as_ref().unwrap();
-        let d = tone_tile(lin, &req.view, req.inspect.as_ref(), table);
-        DetailTile { ask: d.ask, gray: d.gray, rgb: d.rgb }
+        // held linear picture. A stroke being painted rewrites the new
+        // step of the face already on screen.
+        let drawn = {
+            let (_, lin) = hold.linear.as_ref().unwrap();
+            live_detail(&mut hold.detail_face, lin, &req.view, req.inspect.as_ref(), table)
+        };
+        match drawn {
+            DetailDraw::Stand => {
+                hold.last_detail = req.detail;
+                hold.last_inspect = req.inspect;
+                if window_covers {
+                    hold.last = Some(key);
+                }
+                return;
+            }
+            DetailDraw::Patch(image) => {
+                hold.last_detail = req.detail;
+                hold.last_inspect = req.inspect;
+                if window_covers {
+                    hold.last = Some(key);
+                }
+                send(PreviewResult {
+                    generation: req.generation,
+                    session: req.session.id,
+                    image: None,
+                    detail: Some(image),
+                    histograms: None,
+                    ms: t.elapsed().as_millis(),
+                    failed: None,
+                });
+                return;
+            }
+            DetailDraw::Whole => {
+                let (_, lin) = hold.linear.as_ref().unwrap();
+                let d = tone_tile(lin, &req.view, req.inspect.as_ref(), table);
+                remember_detail(&mut hold.detail_face, lin, &req.view, req.inspect.as_ref(), &d);
+                DetailTile { ask: d.ask, gray: d.gray, rgb: d.rgb }
+            }
+        }
     } else {
+        hold.detail_face = None;
         // Rendered whole, the linear picture is kept; a strip of a pan is
         // not, and the next change renders whole once.
         let mut linear: Option<LinearTile> = None;
@@ -1292,9 +1550,14 @@ fn paint_preview(
             })
         };
         hold.linear = linear.map(|l| (linear_key, l));
+        if let Some((_, lin)) = hold.linear.as_ref() {
+            let d =
+                DetailImage { ask: tile.ask, gray: tile.gray.clone(), rgb: tile.rgb.clone(), patch: None };
+            remember_detail(&mut hold.detail_face, lin, &req.view, req.inspect.as_ref(), &d);
+        }
         tile
     };
-    let image = DetailImage { ask: tile.ask, gray: tile.gray.clone(), rgb: tile.rgb.clone() };
+    let image = DetailImage { ask: tile.ask, gray: tile.gray.clone(), rgb: tile.rgb.clone(), patch: None };
     hold.held = Some(tile);
     hold.last_detail = req.detail;
     hold.last_inspect = req.inspect;
@@ -1307,6 +1570,12 @@ fn paint_preview(
         ms: t.elapsed().as_millis(),
         failed: None,
     });
+    // While the sharp window covers the stage the small picture is not
+    // rendered, so nothing else records that this view was painted. The
+    // next identical frame then does no work.
+    if window_covers {
+        hold.last = Some(key);
+    }
 }
 
 /// One 1:1 box of the print. Coalesced like the preview: a slider drag
