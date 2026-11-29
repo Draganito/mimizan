@@ -14,7 +14,7 @@ You can crop, straighten, and dodge and burn. I do those in the darkroom too.
 
 I put three taking filters with the enlarger. *Camera* is the manufacturer's matrix. *Channels* is neutral. *Wratten* stands in for the old filters.
 
-I read a Bayer file by frequency separation, and this is the first application that prints that way. The colour is lifted off and the measured light is kept, so the grey holds what the lens drew and nothing guessed, and the drawing stays finer. On a Fuji file I estimate the colour, and I do the same when you turn a demosaic on, because you would rather take the classic path. The darkroom stays.
+I read a Bayer file by frequency separation, and this is the first application that prints that way. The colour is lifted off and the measured light is kept, so the grey holds what the lens drew and nothing guessed, and the drawing stays finer. On a Fuji file I estimate the colour, and the tests so far suggest this may be the best Fuji RAW demosaicer. I do the same when you turn a demosaic on, because you would rather take the classic path. The darkroom stays.
 
 I kept the enlarger small on purpose. At it you have the grade, the time, the tint, and the work of your hands. Those can make a stronger print of a weak negative. They cannot conjure a photograph that was never taken. I want the thinking done when you release the shutter.
 
