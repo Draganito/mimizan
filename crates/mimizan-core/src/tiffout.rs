@@ -256,19 +256,28 @@ where
         if let Some(icc) = tags.icc {
             d.write_tag(Tag::IccProfile, icc)?;
         }
-        // The description is stored as it stands. A classic entry holds
-        // four bytes and a BigTIFF entry eight. The encoder adds a NUL and
+        // The description is stored as it stands, and the software string
+        // is this program and its version. A classic entry holds four
+        // bytes and a BigTIFF entry eight. The encoder adds a NUL and
         // writes the next value immediately, so a value that does not fit
         // and is odd with that NUL would leave the next one on an odd
         // offset. One zero byte, which is not a tag, follows it. A value
-        // that fits in the entry is not followed by a pad byte.
+        // that fits in the entry is not followed by a pad byte. The
+        // version's length changes, so the software string is padded the
+        // same way.
+        let pad_ascii = |d: &mut tiff::encoder::DirectoryEncoder<'_, W, K>, text: &str| -> Result<()> {
+            let with_nul = text.len() + 1;
+            if with_nul > std::mem::size_of::<K::OffsetType>() && !with_nul.is_multiple_of(2) {
+                d.write_data(0u8)?;
+            }
+            Ok(())
+        };
         d.write_tag(Tag::ImageDescription, description)?;
-        let with_nul = description.len() + 1;
-        if with_nul > std::mem::size_of::<K::OffsetType>() && !with_nul.is_multiple_of(2) {
-            d.write_data(0u8)?;
-        }
+        pad_ascii(d, description)?;
         if tags.software {
-            d.write_tag(Tag::Software, concat!("mimizan ", env!("CARGO_PKG_VERSION")))?;
+            let software = concat!("mimizan ", env!("CARGO_PKG_VERSION"));
+            d.write_tag(Tag::Software, software)?;
+            pad_ascii(d, software)?;
         }
         if tags.orientation >= 1 && tags.orientation <= 8 {
             d.write_tag(Tag::Orientation, tags.orientation)?;
@@ -417,10 +426,11 @@ mod tests {
     }
 
     /// TIFF wants a value and a directory on a word boundary. A description
-    /// is stored as it was given. One that does not fit in the entry and is
-    /// odd with the NUL is followed by one zero byte, which is not a tag. A
-    /// value that fits is not. An 8-bit strip with an odd number of bytes is
-    /// followed by one zero byte, which is not a sample.
+    /// is stored as it was given, and the software string is the version.
+    /// One that does not fit in the entry and is odd with the NUL is
+    /// followed by one zero byte, which is not a tag. A value that fits is
+    /// not. An 8-bit strip with an odd number of bytes is followed by one
+    /// zero byte, which is not a sample.
     #[test]
     fn a_value_and_the_directory_start_on_a_word_boundary() {
         // Even length: the NUL makes it odd, and the text is longer than an
@@ -447,7 +457,6 @@ mod tests {
         assert_eq!(raw, even);
         assert_eq!(serde_json::from_str::<serde_json::Value>(&raw).unwrap(), serde_json::json!({"k": "vv"}));
         let software = concat!("mimizan ", env!("CARGO_PKG_VERSION"));
-        assert!((software.len() + 1).is_multiple_of(2), "{software}");
         assert_eq!(ascii_tag(&grey, Tag::Software), software);
 
         let mask = tmp("odd-grey8.tif");
