@@ -355,7 +355,9 @@ bis zum Ende.
 **Nachher.** Es gelten die vier Namen, die der Kern liest. Jedes
 Fenster schreibt seine eigenen Summen. Eine Ebene wird fallengelassen,
 sobald nichts sie liest. Die Zf-DNG dieser Rechnung hat denselben
-Hash. Commits `695842a`, `96573a4`, `6d6ae7a`.
+Hash. Commits `695842a`, `96573a4`, `6d6ae7a`. Der Löser selbst ist
+nicht mehr im Baum. Die vier Namen liest der Kern weiter, beim Öffnen
+der Datei.
 
 ### `bench bayer` misst die Bedingung, die man ihm gibt
 
@@ -368,7 +370,8 @@ nach einem scharfen Lauf nannte Zahlen, die nicht zu dieser Bedingung
 gehörten.
 
 **Nachher.** Jeder Lauf schreibt das Mosaik und lässt jeden Wandler
-laufen. Commit `11e1117`.
+laufen. Commit `11e1117`. Der Befehl `bench bayer` ist mit dem Löser
+gegangen. `bench kodak` und `bench plate` messen weiter.
 
 ## Lesen, ohne das Programm zu beenden
 

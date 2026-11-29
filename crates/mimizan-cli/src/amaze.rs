@@ -32,12 +32,9 @@
 // would be a different number.
 #![allow(clippy::excessive_precision)]
 
-use crate::bayer_ls::{bayer_phase, BAYER6};
 use mimizan_core::cfa::{BayerPhase, Color};
 use mimizan_core::decode::{RawData, RawFrame, Rect, SensorKind};
-use mimizan_lab_xtrans::convert::{Developed, Frame, WHITE};
-use mimizan_lab_xtrans::xtrans::{Prior, XTile};
-use rawler::{RawImage, RawImageData};
+use mimizan_lab_xtrans::convert::WHITE;
 use rayon::prelude::*;
 
 /// Red, green, and blue. One sample a photosite, on the scale the source uses.
@@ -1414,17 +1411,6 @@ fn red_site(phase: BayerPhase) -> (usize, usize) {
     (i % 2, i / 2)
 }
 
-fn crop_of(img: &RawImage) -> Result<(usize, usize, usize, usize), String> {
-    let crop = img
-        .crop_area
-        .or(img.active_area)
-        .map_or((0, 0, img.width, img.height), |r| (r.p.x, r.p.y, r.d.w, r.d.h));
-    if crop.0 + crop.2 > img.width || crop.1 + crop.3 > img.height || crop.2 == 0 || crop.3 == 0 {
-        return Err("the file's crop lies outside its mosaic".into());
-    }
-    Ok(crop)
-}
-
 /// 0 red, 1 green, 2 blue, on a frame whose corner is red.
 fn channel_at(x: usize, y: usize) -> usize {
     match (x % 2, y % 2) {
@@ -1432,106 +1418,6 @@ fn channel_at(x: usize, y: usize) -> usize {
         (1, 1) => 2,
         _ => 1,
     }
-}
-
-/// The picture, in the camera's own channels. The frame's corner is a red
-/// photosite, so the crop is the one a Bayer file uses. White balance goes in the way RawTherapee applies it
-/// before this demosaic, the strongest channel's white at 1, and comes
-/// back out, so the file keeps the camera's channels. `tell` hears the step.
-pub fn develop(img: &RawImage, tell: &dyn Fn(String)) -> Result<Developed, String> {
-    let (rx, ry) = red_site(bayer_phase(img).ok_or("the file holds no Bayer mosaic")?);
-    let (cx, cy, cw, ch) = crop_of(img)?;
-    let x0 = cx + usize::from(cx % 2 != rx);
-    let y0 = cy + usize::from(cy % 2 != ry);
-    let width = (cx + cw).saturating_sub(x0);
-    let height = (cy + ch).saturating_sub(y0);
-    if width < MIN_SIDE || height < MIN_SIDE {
-        return Err("the frame is too small for AMaZE".into());
-    }
-    let RawImageData::Integer(raw) = &img.data else {
-        return Err("the mosaic is not in whole numbers".into());
-    };
-    if img.cpp != 1 || raw.len() != img.width * img.height {
-        return Err("the mosaic does not have one value per photosite".into());
-    }
-    let white = f64::from(*img.whitelevel.0.first().ok_or("the file gives no white level")?);
-    let levels = &img.blacklevel;
-    if levels.cpp != 1 || levels.levels.len() != levels.width * levels.height || levels.levels.is_empty() {
-        return Err("the file's black levels are not per photosite".into());
-    }
-    let blacks: Vec<f64> = levels.levels.iter().map(|l| f64::from(l.as_f32())).collect();
-    let black_at = |x: usize, y: usize| blacks[(y % levels.height) * levels.width + x % levels.width];
-    let black = blacks.iter().sum::<f64>() / blacks.len() as f64;
-    if !(white.is_finite() && black.is_finite() && white > black && black >= 0.0 && white <= 65535.0) {
-        return Err(format!("black {black} and white {white} are no range"));
-    }
-    let from_file = [img.wb_coeffs[0], img.wb_coeffs[1], img.wb_coeffs[2]].map(f64::from);
-    let balance_from_file = from_file.iter().all(|v| v.is_finite() && *v > 0.0);
-    let mut linear = vec![0.0f64; width * height];
-    for y in 0..height {
-        let src = y0 + y;
-        let line = &raw[src * img.width + x0..][..width];
-        for (x, sample) in line.iter().enumerate() {
-            linear[y * width + x] = (f64::from(*sample) - black_at(x0 + x, src)) / (white - black);
-        }
-    }
-    let burnt = (0..height)
-        .map(|y| {
-            let src = y0 + y;
-            raw[src * img.width + x0..][..width].iter().filter(|v| f64::from(**v) >= white - 1.0).count()
-        })
-        .sum::<usize>();
-    let balance = if balance_from_file {
-        [from_file[0] / from_file[1], 1.0, from_file[2] / from_file[1]]
-    } else {
-        let mut sums = [(0.0, 0.0); 3];
-        for (i, v) in linear.iter().enumerate() {
-            let c = channel_at(i % width, i / width);
-            sums[c] = (sums[c].0 + v, sums[c].1 + 1.0);
-        }
-        let mean = sums.map(|(s, n)| (s / n).max(1e-6));
-        [mean[1] / mean[0], 1.0, mean[1] / mean[2]]
-    };
-    // RawTherapee divides the multipliers by their largest, so the strongest
-    // channel's white is 1, and the gain is that white over the weakest.
-    let peak = balance.into_iter().fold(0.0_f64, f64::max);
-    let pre = balance.map(|b| b / peak);
-    let initial_gain = 1.0 / pre.into_iter().fold(f64::INFINITY, f64::min);
-    let mut mosaic = vec![0.0f32; width * height];
-    for (i, v) in linear.iter().enumerate() {
-        mosaic[i] = (*v * pre[channel_at(i % width, i / width)] * 65535.0) as f32;
-    }
-    tell("demosaicing with AMaZE".into());
-    let started = std::time::Instant::now();
-    // The frame's corner is red: the pattern AMaZE sees is RGGB.
-    let (red, green, blue) = demosaic(&mosaic, width, height, [[0, 1], [1, 2]], initial_gain)?;
-    let seconds = started.elapsed().as_secs_f64();
-    let mut data = vec![0u16; width * height * 3];
-    let planes = [&red, &green, &blue];
-    let mut below = 0usize;
-    for y in 0..height {
-        for x in 0..width {
-            for c in 0..3 {
-                let level = (f64::from(planes[c][y * width + x]) / 65535.0 * peak / balance[c]
-                    * f64::from(WHITE))
-                .round();
-                below += usize::from(level < 0.0);
-                data[(y * width + x) * 3 + c] = level.clamp(0.0, f64::from(WHITE)) as u16;
-            }
-        }
-    }
-    let tile = XTile::from_name(BAYER6).expect("the Bayer tile");
-    Ok(Developed {
-        frame: Frame { x: x0, y: y0, width, height, tile },
-        data,
-        below,
-        balance,
-        balance_from_file,
-        prior: Prior::default(),
-        burnt,
-        sums: [0.0; 3],
-        seconds: [seconds, 0.0, 0.0],
-    })
 }
 
 /// The three channels AMaZE makes from a decoded Bayer frame, and how long

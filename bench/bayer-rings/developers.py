@@ -9,7 +9,6 @@ programs; `metrics.fit_colour` takes that out afterwards with one 3x3.
 Programs are looked up through environment variables, then on PATH:
 
     MIMIZAN            target/release/mimizan of this checkout
-    MIMIZAN_LS         target/release/examples/bayer_ls_develop
     DCRAW_EMU          dcraw_emu (LibRaw)
     RAWTHERAPEE_CLI    rawtherapee-cli
     DARKTABLE_CLI      darktable-cli
@@ -52,7 +51,6 @@ METHODS = [
     Method("mz_dubois", "Mimizan Dubois", "mimizan", "dubois"),
     Method("mz_adaptive", "Mimizan Adaptive", "mimizan", "adaptive"),
     Method("mz_off", "Mimizan Off", "mimizan", "off"),
-    Method("mz_ls", "Mimizan LS-Demosaic", "mimizan", "ls"),
     Method("lr_bilinear", "LibRaw bilinear", "libraw", "0"),
     Method("lr_vng", "LibRaw VNG", "libraw", "1"),
     Method("lr_ppg", "LibRaw PPG", "libraw", "2"),
@@ -91,7 +89,6 @@ def _program(env: str, default: str) -> str | None:
 def programs() -> dict:
     return {
         "mimizan": _program("MIMIZAN", str(REPO / "target/release/mimizan")),
-        "mimizan_ls": _program("MIMIZAN_LS", str(REPO / "target/release/examples/bayer_ls_develop")),
         "libraw": _program("DCRAW_EMU", "dcraw_emu"),
         "rawtherapee": _program("RAWTHERAPEE_CLI", "rawtherapee-cli"),
         "darktable": _program("DARKTABLE_CLI", "darktable-cli"),
@@ -142,7 +139,7 @@ def versions(progs: dict) -> dict:
 
 def available(method: Method, progs: dict) -> bool:
     if method.program == "mimizan":
-        return bool(progs["mimizan_ls"] if method.arg == "ls" else progs["mimizan"])
+        return bool(progs["mimizan"])
     if method.program == "reference":
         try:
             import colour_demosaicing  # noqa: F401
@@ -188,14 +185,6 @@ def read_ppm16(path) -> np.ndarray:
 
 
 def _mimizan(method: Method, raw: Path, work: Path, progs: dict):
-    if method.arg == "ls":
-        out = work / "mz_ls.ppm"
-        p = _run([progs["mimizan_ls"], str(raw), str(out)])
-        info = json.loads(p.stdout.strip().splitlines()[-1])
-        img = read_ppm16(out) * np.asarray(info["balance"], dtype=np.float32)
-        out.unlink()
-        prior = {k: info[k] for k in ("alpha", "alpha_c", "chroma", "noise", "lens") if k in info}
-        return img, {"offset": [info["x"], info["y"]], "balance": info["balance"], "prior": prior}
     out = work / f"{method.key}.dng"
     _run(
         [

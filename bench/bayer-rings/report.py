@@ -20,18 +20,17 @@ import developers as dev
 import metrics
 import montage
 import scenes
-from run_synth import CONTEXT_KEY, LENSES, scene_name
+from run_synth import LENSES, scene_name
 
 LABELS = {m.key: m.label for m in dev.METHODS}
-LABELS[CONTEXT_KEY] = "Mimizan LS-Demosaic im Foto"
-# The demosaicer first, then the plates of the frequency separation, then
-# the other programs as `developers.py` lists them.
-ORDER = [CONTEXT_KEY, "mz_ls"] + [m.key for m in dev.METHODS if m.key != "mz_ls"]
+# The plates of the frequency separation, then the other programs as
+# `developers.py` lists them.
+ORDER = [m.key for m in dev.METHODS]
 MIMIZAN = [k for k in ORDER if k.startswith("mz_")]
 OTHERS = [k for k in ORDER if not k.startswith("mz_")]
 SELECTION = [
-    CONTEXT_KEY, "mz_ls", "mz_dubois", "mz_adaptive", "mz_off", "lr_ahd",
-    "lr_dht", "rt_amaze", "rt_rcd", "rt_lmmse", "dt_rcd",
+    "mz_dubois", "mz_adaptive", "mz_off", "lr_ahd", "lr_dht", "rt_amaze",
+    "rt_rcd", "rt_lmmse", "dt_rcd",
 ]  # fmt: skip
 CHART_NAMES = {
     "dpr": "DPReview-Ringe",
@@ -441,9 +440,8 @@ def conditions(data, ours="mz_dubois"):
     return "\n".join(lines), out
 
 
-# The demosaicer first: it is what is being worked on. The plate of the
-# frequency separation stands beside it for comparison.
-SUBJECTS = [CONTEXT_KEY, "mz_ls", "mz_dubois"]
+# The three plates of the frequency separation.
+SUBJECTS = ["mz_dubois", "mz_adaptive", "mz_off"]
 
 
 def write_tables(data, out: Path):
@@ -521,7 +519,7 @@ class Scene:
         if key not in self._img:
             info = json.loads((self.work / f"{key}.json").read_text())
             img = np.load(self.work / f"{key}.npy").astype(np.float32) * (info.get("scale", 1.0) / 65535.0)
-            ox, oy = (0, 0) if key.startswith(CONTEXT_KEY) else info.get("offset", [0, 0])
+            ox, oy = info.get("offset", [0, 0])
             if (ox, oy) != (0, 0) or img.shape != self.truth.shape:
                 full = np.zeros_like(self.truth)
                 hh, ww = min(img.shape[0], full.shape[0] - oy), min(img.shape[1], full.shape[1] - ox)
@@ -639,8 +637,6 @@ def write_images(out: Path, media: Path, conditions_wanted, pairs_wanted, charts
 # ----------------------------------------------------------------- curves
 
 CURVES = [
-    (CONTEXT_KEY, "#c0392b", "-", 2.6),
-    ("mz_ls", "#c0392b", "--", 1.8),
     ("mz_dubois", "#e08e00", "-", 2.0),
     ("mz_off", "#e08e00", ":", 1.6),
     ("lr_ahd", "#1f77b4", "-", 1.2),

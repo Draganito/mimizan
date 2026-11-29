@@ -161,8 +161,8 @@ impl Work {
                 }
             }
         }
-        for c in 0..3 {
-            work.channel_minimum[c] += 0.5;
+        for minimum in &mut work.channel_minimum {
+            *minimum += 0.5;
         }
         work
     }

@@ -1,10 +1,10 @@
 # Colour rings: the Bayer separation against other RAW developers
 
 A measurement, not a part of the packages. It asks how Mimizan's colour
-plate (`--mask dubois`, `adaptive`, `off`) and its least-squares demosaic
-stand on extreme colour geometry: fine rings, sectors, stars, edges and
-grids in pairs of saturated colours, up to the Nyquist limit and past it.
-The reference is the ring target in the DPReview studio scene.
+plate (`--mask dubois`, `adaptive`, `off`) stands on extreme colour
+geometry: fine rings, sectors, stars, edges and grids in pairs of
+saturated colours, up to the Nyquist limit and past it. The reference is
+the ring target in the DPReview studio scene.
 
 ## What it does
 
@@ -37,7 +37,7 @@ the original's; on the synthetic files it stays within 0.001 of identity.
 
 | Program | Methods |
 |---|---|
-| Mimizan | plate with mask Dubois, Adaptive, Off (`mimizan negative --dng`); least-squares demosaic (`examples/bayer_ls_develop.rs`), alone and with the chart lying in a frame of photographs |
+| Mimizan | plate with mask Dubois, Adaptive, Off (`mimizan negative --dng`) |
 | LibRaw (`dcraw_emu`) | bilinear, VNG, PPG, AHD, DCB, DHT, AAHD |
 | RawTherapee | AMaZE, RCD, DCB, LMMSE, IGV, AHD, EAHD, HPHD, VNG4, Fast |
 | darktable | RCD, AMaZE, LMMSE, PPG, VNG4 |
@@ -54,71 +54,28 @@ edges, and the resolved frequency (where the normalised error first passes
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -r bench/bayer-rings/requirements.txt
 cargo build --release -p mimizan-cli
-cargo build --release -p mimizan-cli --example bayer_ls_develop
 
 .venv/bin/python bench/bayer-rings/run_synth.py --out out/bayer-rings
 .venv/bin/python bench/bayer-rings/report.py --out out/bayer-rings
 ```
 
-The programs are found on `PATH`, or named by `MIMIZAN`, `MIMIZAN_LS`,
-`DCRAW_EMU`, `RAWTHERAPEE_CLI` and `DARKTABLE_CLI`; one that is missing is
-left out. The versions used are written to `out/bayer-rings/versions.json`.
-All 36 scenes take about two hours on four cores; everything is cached
-under `--out`, which git ignores. `report.py` writes
+The programs are found on `PATH`, or named by `MIMIZAN`, `DCRAW_EMU`,
+`RAWTHERAPEE_CLI` and `DARKTABLE_CLI`; one that is missing is left out.
+The versions used are written to `out/bayer-rings/versions.json`. All 36
+scenes take about two hours on four cores; everything is cached under
+`--out`, which git ignores. `report.py` writes
 `out/bayer-rings/report/tables.md` and the comparison images to
 `out/bayer-rings/media/`.
 
-Two more tables come from the same cache:
+One more table comes from the same cache:
 
 ```sh
 .venv/bin/python bench/bayer-rings/programs.py --out out/bayer-rings
-.venv/bin/python bench/bayer-rings/ls_prior.py --out out/bayer-rings
 ```
 
-`programs.py` sets the least-squares demosaic and the Dubois plate beside
-what each program does by default (LibRaw AHD, RawTherapee AMaZE, darktable
-RCD) and beside the best each program can do, scene by scene
-(`report/programs.md`). `ls_prior.py` develops one chart alone and inside
-frames of photographs two, three and five times its size with the
-least-squares demosaic, and writes the prior the frame-wide search settled
-on beside the error on the chart (`report/ls-prior.md`). The chart is the
-same in every frame; figures that differ show how far the result hangs on
-the rest of the picture.
-
-## Changing the least-squares demosaic
-
-```sh
-cargo build --release -p mimizan-cli --example bayer_ls_lab
-.venv/bin/python bench/bayer-rings/lab.py --cases rings-cam-lens:3,kodak:08 \
-    --variants "now: bank=default; before: bank=before"
-.venv/bin/python bench/bayer-rings/lab_matrix.py --variants "now: bank=default; before: bank=before"
-```
-
-`examples/bayer_ls_lab.rs` is that demosaic taken apart: the found
-spectrum can be changed, the bank spelt out item by item, a spectrum put
-behind the others, and the second step left off. `lab.py` keeps the search
-of each frame and separates only the chart again, so a variant takes
-seconds. A case is a chart in a frame of photographs (`rings-cam-lens:3`
-in the six photographs enlarged twice, `:3n` in ten at their own size
-behind the chart's lens, `:1` alone) or a Kodak picture (`kodak:08`,
-`kodak2:08` enlarged twice). `lab_matrix.py` prints one line a variant
-across charts and the change on the Kodak pictures.
-
-When a change is in the demosaic itself, the 36 scenes before and after:
-
-```sh
-.venv/bin/python bench/bayer-rings/before_after.py --keep
-cargo build --release -p mimizan-cli --example bayer_ls_develop
-.venv/bin/python bench/bayer-rings/run_synth.py --methods mz_ls
-.venv/bin/python bench/bayer-rings/before_after.py --media out/bayer-rings/media-before-after
-```
-
-`--keep` puts the cached results of the demosaic aside as the ones
-before; the last line writes `report/before-after.md` and strips of the
-original, both, and three other developers, of the chart among
-photographs and of the chart alone. After another change `--drop` throws
-the results away that are not put aside. `before_after_real.py` does the
-same for camera files `run_real.py` has run on.
+`programs.py` sets the three plates beside what each program does by
+default (LibRaw AHD, RawTherapee AMaZE, darktable RCD) and beside the best
+each program can do, scene by scene (`report/programs.md`).
 
 ## Camera files
 

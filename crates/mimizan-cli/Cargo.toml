@@ -15,10 +15,8 @@ path = "src/main.rs"
 mimizan-core = { path = "../mimizan-core" }
 rawler.workspace = true
 rayon.workspace = true
-# The second step of the Bayer demosaic, and the X-Trans path. The Bayer
-# solve itself is the 2×2 one in this crate.
+# The white of a developed frame, and the X-Trans path.
 mimizan-lab-xtrans.workspace = true
-rustfft.workspace = true
 clap.workspace = true
 anyhow.workspace = true
 image.workspace = true

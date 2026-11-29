@@ -4,10 +4,10 @@
     python bench/bayer-rings/programs.py --out out/bayer-rings
 
 Reads the measured scenes and writes OUT/report/programs.md: for every
-chart and condition the CPSNR of the colour pairs of the least-squares
-demosaic (the chart lying in a photograph) and of the Dubois plate, beside
-the default and the best method of LibRaw, RawTherapee and darktable; then
-how often Mimizan is ahead of each, and compact tables of one condition.
+chart and condition the CPSNR of the colour pairs of the three plates,
+beside the default and the best method of LibRaw, RawTherapee and
+darktable; then how often each plate is ahead, and compact tables of one
+condition.
 """
 
 from __future__ import annotations
@@ -21,18 +21,18 @@ import numpy as np
 import developers as dev
 import report
 import scenes
-from report import BW, CHART_NAMES, CONTEXT_KEY, LABELS, LENS_NAMES, PALETTE_NAMES, colour, num, pool, whole
+from report import BW, CHART_NAMES, LABELS, LENS_NAMES, PALETTE_NAMES, colour, num, pool, whole
 
 PROGRAMS = {
     "LibRaw": ("lr_", "lr_ahd"),
     "RawTherapee": ("rt_", "rt_amaze"),
     "darktable": ("dt_", "dt_rcd"),
 }
-SUBJECTS = [CONTEXT_KEY, "mz_ls", "mz_dubois"]
+SUBJECTS = ["mz_dubois", "mz_adaptive", "mz_off"]
 FIELDS = [("psnr", "CPSNR", True), ("de", "ΔE00", False), ("fc", "Falschfarbe", False), ("zipper", "Zipper", False)]
 COMPACT = [
-    CONTEXT_KEY, "mz_ls", "mz_dubois", "mz_adaptive", "mz_off", "lr_bilinear", "lr_vng", "lr_ahd", "lr_dcb",
-    "lr_dht", "rt_amaze", "rt_rcd", "rt_lmmse", "rt_igv", "dt_rcd", "dt_amaze", "dt_vng4",
+    "mz_dubois", "mz_adaptive", "mz_off", "lr_bilinear", "lr_vng", "lr_ahd", "lr_dcb", "lr_dht",
+    "rt_amaze", "rt_rcd", "rt_lmmse", "rt_igv", "dt_rcd", "dt_amaze", "dt_vng4",
 ]  # fmt: skip
 
 
