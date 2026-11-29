@@ -21,8 +21,8 @@ store = ["mimizan-mac/store"]
 
 [dependencies]
 mimizan-core = { path = "../mimizan-core" }
-# The least-squares demosaic the Negative window can write out. The bench
-# that measured it lives in the same crate.
+# AMaZE, RCD and LMMSE, computed as a Bayer file opens. The bench that measured
+# the least-squares demosaic lives in the same crate.
 mimizan-cli = { path = "../mimizan-cli" }
 # The X-Trans conversion. The desktop writes its DNG and then opens that
 # file on the ordinary linear path. Pinned to the measured program.

@@ -11,9 +11,9 @@ No account. No network. The pictures stay on your computer.
 
 **Computer**
 
-- [Linux (Debian/Ubuntu)](https://github.com/Draganito/mimizan/releases/download/v0.30.1/mimizan_0.30.1-1_amd64.deb) — open the file, or `sudo apt install ./mimizan_0.30.1-1_amd64.deb`
-- [Windows](https://github.com/Draganito/mimizan/releases/download/v0.30.1/mimizan-0.30.1-x86_64-windows.zip) — unzip it and start `mimizan-gui.exe`. `mimizan-compare.exe` is in the same folder; the Store package has no loupe. Leave `cameras` and `look` next to the programs. Or the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5).
-- [Mac, Apple silicon](https://github.com/Draganito/mimizan/releases/download/v0.30.1/mimizan-0.30.1-aarch64-macos.zip) — unzip it. `mimizan-compare` sits next to `Mimizan Lab.app`. macOS blocks the unsigned download and says the app is damaged. Open a Terminal next to the app and run:
+- [Linux (Debian/Ubuntu)](https://github.com/Draganito/mimizan/releases/download/v0.31.0/mimizan_0.31.0-1_amd64.deb) — open the file, or `sudo apt install ./mimizan_0.31.0-1_amd64.deb`
+- [Windows](https://github.com/Draganito/mimizan/releases/download/v0.31.0/mimizan-0.31.0-x86_64-windows.zip) — unzip it and start `mimizan-gui.exe`. `mimizan-compare.exe` is in the same folder; the Store package has no loupe. Leave `cameras` and `look` next to the programs. Or the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5).
+- [Mac, Apple silicon](https://github.com/Draganito/mimizan/releases/download/v0.31.0/mimizan-0.31.0-aarch64-macos.zip) — unzip it. `mimizan-compare` sits next to `Mimizan Lab.app`. macOS blocks the unsigned download and says the app is damaged. Open a Terminal next to the app and run:
 
 ```bash
 xattr -cr "Mimizan Lab.app" mimizan-compare && codesign --force --deep -s - "Mimizan Lab.app" && codesign --force -s - mimizan-compare
@@ -37,13 +37,17 @@ Three panels around the picture. The keys 1, 2 and 3 show or hide
 them: Negative, Enlarger, Print.
 
 **Negative** (left) is the file. Leave the white balance on *as shot*
-most of the time. *least-squares demosaic* writes a Bayer file out as a
-linear DNG beside it and opens that DNG, the same way a Fuji X-Trans file
-is opened. On, a one-pixel checker along a horizontal line is taken off, and the line stays. Leave it off and the file
-stays the measured separation, every pixel a sum of photosites. *Apply*
-develops again when you have changed something.
-What you chose stays with this file, in its recipe; the next file opens
-with its own. The demosaic checkbox is the program's, and it is remembered. A newer version writes the DNG again.
+most of the time. *AMaZE demosaic*, *RCD demosaic* and *LMMSE demosaic* are
+there so a Bayer file can be set beside the frequency separation, and if
+you would rather take a demosaicer's path. One of them on, the picture is
+three colour values a pixel and the RAW stays the file. Leave all three off
+and the file stays the measured separation, every pixel a sum of photosites.
+*Apply* develops again when you have changed something. What you chose stays
+with this file, in its recipe; the next file opens with its own. The three
+demosaic checkboxes are the program's, and they are remembered. One of them
+is on at a time. A Fuji X-Trans RAF has one path, this program's own
+demosaic: the first open writes a linear DNG beside the RAF, and after that
+the DNG is what opens.
 
 **Enlarger** (below) is the paper.
 

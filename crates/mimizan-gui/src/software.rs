@@ -1,6 +1,5 @@
-//! The Software tag of a TIFF. A DNG says who wrote it there, and both
-//! the X-Trans conversion and the Bayer least-squares file are read
-//! through this one function.
+//! The Software tag of a TIFF. A DNG says who wrote it there, and the
+//! X-Trans conversion is read through this one function.
 
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};

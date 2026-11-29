@@ -888,16 +888,41 @@ fn grey_export_memory(w: usize, h: usize, params: &mimizan_core::print::PrintPar
 /// size when the strip has read it, else the current session's own, the
 /// next file being most often from the same camera. Nothing to go by
 /// without either.
-fn opening_memory(target: Option<(usize, usize, bool)>, current: Option<u64>, bayer_ls: bool) -> Option<u64> {
+fn opening_memory(
+    target: Option<(usize, usize, bool)>,
+    current: Option<u64>,
+    bayer_demosaic: bool,
+    lmmse: bool,
+) -> Option<u64> {
     target
         .map(|(w, h, xtrans)| {
-            if xtrans || bayer_ls {
+            if xtrans {
                 crate::fuji::convert_memory(w, h)
+            } else if bayer_demosaic {
+                let develop =
+                    mimizan_core::pipeline::develop_memory(w, h, mimizan_core::decode::SensorKind::Rgb);
+                if lmmse {
+                    develop.saturating_add(mimizan_cli::lmmse::working_bytes(w, h))
+                } else {
+                    develop
+                }
             } else {
                 develop_memory_of_size(w, h)
             }
         })
         .or(current)
+}
+
+/// AMaZE, RCD and LMMSE are one choice. A settings file that asks for
+/// more than one keeps AMaZE, and otherwise RCD.
+fn one_bayer_demosaic(amaze: bool, rcd: bool, lmmse: bool) -> (bool, bool, bool) {
+    if amaze {
+        (true, false, false)
+    } else if rcd {
+        (false, true, false)
+    } else {
+        (false, false, lmmse)
+    }
 }
 
 /// The print box has a newer exposure than the picture on screen.
@@ -958,9 +983,8 @@ pub struct App {
     /// The listing under way. A newer ask replaces it, so the older
     /// result is never read.
     folder_list: Option<std::sync::mpsc::Receiver<browser::Listed>>,
-    /// The checkbox and the sort the listing under way was started with.
-    /// A change while it reads is applied when the folder arrives.
-    listing_ls: bool,
+    /// The sort the listing under way was started with. A change while it
+    /// reads is applied when the folder arrives.
     listing_sort: Sort,
     /// A file opened while its folder was still being read: the lines
     /// about files that share its recipe are logged when the listing comes.
@@ -976,10 +1000,14 @@ pub struct App {
     /// next file without a recipe opens in, and what the switch shows
     /// with nothing open.
     plate_default: bool,
-    /// Bayer files open through the least-squares demosaic: a linear DNG
-    /// beside the RAW, then the three channels, as an X-Trans file does.
-    /// Off, the file stays the measured separation.
-    bayer_ls: bool,
+    /// Bayer files open through AMaZE. The three channels are computed as
+    /// the file opens and the RAW stays the file. Off, the measured separation.
+    bayer_amaze: bool,
+    /// Bayer files open through RCD, the same way. AMaZE, RCD and LMMSE
+    /// are one choice: turning one on turns the others off.
+    bayer_rcd: bool,
+    /// Bayer files open through LMMSE, the same way.
+    bayer_lmmse: bool,
     /// The plate's filters and primaries last chosen, so switching the
     /// process back on returns to them.
     plate_last: PlateParams,
@@ -1305,6 +1333,11 @@ impl App {
         let persisted = loaded.settings;
         let unread_settings = loaded.unread;
         let strip_height = persisted.strip_height.unwrap_or(STRIP_HEIGHT).clamp(STRIP_MIN_H, STRIP_MAX_H);
+        let (bayer_amaze, bayer_rcd, bayer_lmmse) = one_bayer_demosaic(
+            persisted.bayer_amaze.unwrap_or(false),
+            persisted.bayer_rcd.unwrap_or(false),
+            persisted.bayer_lmmse.unwrap_or(false),
+        );
         let mut app = Self {
             heavy: Heavy::spawn(cc.egui_ctx.clone()),
             preview: Preview::spawn(cc.egui_ctx.clone()),
@@ -1318,7 +1351,6 @@ impl App {
             folder_asked: None,
             folder_stored: persisted.folder.clone(),
             folder_list: None,
-            listing_ls: persisted.bayer_ls.unwrap_or(false),
             listing_sort: persisted.sort,
             shared_recipe_owed: false,
             sort: persisted.sort,
@@ -1326,7 +1358,9 @@ impl App {
             strip_negative: persisted.strip_negative.unwrap_or(true),
             strip_negative_plate: persisted.strip_negative_plate.unwrap_or(false),
             plate_default: persisted.plate.unwrap_or(false),
-            bayer_ls: persisted.bayer_ls.unwrap_or(false),
+            bayer_amaze,
+            bayer_rcd,
+            bayer_lmmse,
             plate_last: PlateParams {
                 filters: persisted.plate_filters.unwrap_or_default(),
                 space: persisted.plate_space.unwrap_or_default(),
@@ -1499,7 +1533,9 @@ impl App {
             panels: Some(self.panels),
             strip_height: Some(self.strip_height),
             plate: Some(self.plate_default),
-            bayer_ls: Some(self.bayer_ls),
+            bayer_amaze: Some(self.bayer_amaze),
+            bayer_rcd: Some(self.bayer_rcd),
+            bayer_lmmse: Some(self.bayer_lmmse),
             plate_filters: Some(self.plate_last.filters),
             plate_space: Some(self.plate_last.space),
             ruler: Some(self.ruler),
@@ -1710,7 +1746,7 @@ impl App {
     /// or the inversion is not the one they were made for).
     fn strip_textures_drop(&mut self) {
         if let Some(f) = &mut self.folder {
-            for e in f.entries.iter_mut().chain(f.aside.iter_mut()) {
+            for e in &mut f.entries {
                 e.texture = None;
             }
         }
@@ -1744,15 +1780,9 @@ impl App {
     fn set_folder(&mut self, path: &Path) {
         self.folder_generation += 1;
         self.folder_asked = Some(path.to_path_buf());
-        self.listing_ls = self.bayer_ls;
         self.listing_sort = self.sort;
-        self.folder_list = Some(browser::list(
-            self.folder_generation,
-            path.to_path_buf(),
-            self.sort,
-            self.bayer_ls,
-            self.ctx.clone(),
-        ));
+        self.folder_list =
+            Some(browser::list(self.folder_generation, path.to_path_buf(), self.sort, self.ctx.clone()));
     }
 
     /// The listing failed, or the thread ended without an answer. The
@@ -1799,12 +1829,10 @@ impl App {
         }
         match listed.result {
             Ok(mut f) => {
-                // The count is every file the scan found. The checkbox has
-                // already moved some of them aside.
-                let files = f.entries.len() + f.aside.len();
+                let files = f.entries.len();
                 self.log(format!("{}: {} RAW files, {} folders", f.path.display(), files, f.subdirs.len()));
-                if self.bayer_ls != self.listing_ls || self.sort != self.listing_sort {
-                    f.retile(self.bayer_ls, self.sort);
+                if self.sort != self.listing_sort {
+                    f.resort(self.sort);
                 }
                 self.dir_counts = (!f.subdirs.is_empty()).then(|| {
                     browser::count_raws(f.generation, f.subdirs.iter().map(|d| d.path.clone()).collect())
@@ -3363,7 +3391,7 @@ impl App {
     }
 
     /// Open `path` although it may be the file on the stage: the way it
-    /// is opened has changed (*least-squares demosaic*), so it is another
+    /// is opened has changed (a Bayer demosaic), so it is another picture.
     /// picture, with another recipe beside it. An unsaved recipe is asked
     /// about first, as for any other file.
     fn open_anew(&mut self, path: PathBuf) {
@@ -3399,7 +3427,12 @@ impl App {
             .and_then(|e| e.meta.as_ref())
             .map(|m| (m.width, m.height, m.xtrans));
         let current = self.session.as_ref().map(|s| develop_memory(&s.frame));
-        if let Some(need) = opening_memory(target, current, self.bayer_ls) {
+        if let Some(need) = opening_memory(
+            target,
+            current,
+            self.bayer_amaze || self.bayer_rcd || self.bayer_lmmse,
+            self.bayer_lmmse,
+        ) {
             self.make_room(need);
         }
         // The worker takes the development from the recipe beside the
@@ -3410,7 +3443,9 @@ impl App {
             path,
             own,
             cameras_dir: self.cameras_dir.clone(),
-            bayer_ls: self.bayer_ls,
+            bayer_amaze: self.bayer_amaze,
+            bayer_rcd: self.bayer_rcd,
+            bayer_lmmse: self.bayer_lmmse,
         });
     }
 
@@ -4919,7 +4954,7 @@ impl App {
         let Some(s) = self.session.clone() else {
             ui.label("Open a RAW file or drop it here.");
             ui.add_space(8.0);
-            ui.label(RichText::new("Bayer sensors: Nikon Z f (NEF) and other rawler-supported cameras, in either process, the monochrome negative or the three-colour plate. Monochrome sensors (DNG without CFA) pass through without separation, and so does a linear DNG, which has its three channels already. A Fuji X-Trans RAF is written out as that kind of DNG the first time it is opened. *least-squares demosaic* in Development does the same for a Bayer file.").weak());
+            ui.label(RichText::new("Bayer sensors: Nikon Z f (NEF) and other rawler-supported cameras, in either process, the monochrome negative or the three-colour plate. Monochrome sensors (DNG without CFA) pass through without separation, and so does a linear DNG, which has its three channels already. A Fuji X-Trans RAF has one path, this program's own demosaic, written out as that kind of DNG the first time it is opened. *AMaZE demosaic*, *RCD demosaic* and *LMMSE demosaic* in Development are there so a Bayer file can be set beside the frequency separation, and if you would rather take a demosaicer's path. One of them can be on, and all three stay off until one is turned on. Nothing is written beside the RAW.").weak());
             return;
         };
         let n = &s.negative;
@@ -5079,15 +5114,25 @@ impl App {
                     );
                     return;
                 }
-                if !s.is_channels() || crate::bayer::is_ours(&s.path) {
+                if !s.is_channels() || s.from_amaze || s.from_rcd || s.from_lmmse {
                     self.bayer_demosaic_box(ui, &s);
                 }
                 ui.label(RichText::new("Changes here recompute the picture.").weak());
                 ui.label(
-                    RichText::new(if s.is_channels() {
+                    RichText::new(if s.from_amaze {
+                        "AMaZE demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
+                    } else if s.from_rcd {
+                        "RCD demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
+                    } else if s.from_lmmse {
+                        "LMMSE demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
+                    } else if s.is_channels() {
                         "The file's three channels: nothing to separate, the mask does not apply."
-                    } else if self.bayer_ls {
-                        "Least-squares demosaic: three colour values a pixel, written beside the file as a DNG."
+                    } else if self.bayer_amaze {
+                        "AMaZE demosaic: three colour values a pixel, computed as this file opens. Nothing is written beside it."
+                    } else if self.bayer_rcd {
+                        "RCD demosaic: three colour values a pixel, computed as this file opens. Nothing is written beside it."
+                    } else if self.bayer_lmmse {
+                        "LMMSE demosaic: three colour values a pixel, computed as this file opens. Nothing is written beside it."
                     } else {
                         "Separation, no demosaic."
                     })
@@ -5163,73 +5208,61 @@ impl App {
         ui.collapsing("CPU", |ui| self.cpu_section(ui));
     }
 
-    /// *least-squares demosaic*. On, a Bayer file is written out as a linear
-    /// DNG and opened as that DNG, the way an X-Trans file is. Off, the RAW
-    /// stays on the measured separation. The choice is the darkroom's, and
-    /// the strip follows it.
+    /// *AMaZE demosaic*, *RCD demosaic* and *LMMSE demosaic*. On, a Bayer
+    /// file is demosaiced as it opens and the RAW stays the file. One of
+    /// them is on at a time. All off, the measured separation.
     fn bayer_demosaic_box(&mut self, ui: &mut egui::Ui, s: &Session) {
-        let mut on = self.bayer_ls;
-        let changed = ui
-            .add_enabled(self.busy.is_none(), egui::Checkbox::new(&mut on, "least-squares demosaic"))
+        let mut amaze = self.bayer_amaze;
+        let mut rcd = self.bayer_rcd;
+        let mut lmmse = self.bayer_lmmse;
+        let amaze_changed = ui
+            .add_enabled(self.busy.is_none(), egui::Checkbox::new(&mut amaze, "AMaZE demosaic"))
             .on_hover_text(
-                "Write a linear DNG beside this file by the least-squares separation, and open that \
-                 DNG. The darkroom then treats it as it treats a Fuji X-Trans file: three colour values \
-                 a pixel, and the plate prints those channels. Nothing is separated a second time. Off, \
-                 the file stays the measured separation, every pixel a sum of photosites. The DNG is \
-                 named with .mimizan before .dng. A later open with this on reads it. A newer \
-                 version of the program writes it again.",
+                "Demosaic this Bayer file with AMaZE when it opens. The picture is three colour values \
+                 a pixel, and the file stays the RAW: nothing is written beside it. The darkroom then \
+                 treats those channels as it treats a linear DNG. Optional, and off until it is turned \
+                 on. RCD and LMMSE turn off. Off, with the other two off too, the file stays the measured \
+                 separation, every pixel a sum of photosites.",
             )
             .changed();
-        if !changed {
+        let rcd_changed = ui
+            .add_enabled(self.busy.is_none(), egui::Checkbox::new(&mut rcd, "RCD demosaic"))
+            .on_hover_text(
+                "Demosaic this Bayer file with RCD when it opens. The picture is three colour values \
+                 a pixel, and the file stays the RAW: nothing is written beside it. The darkroom then \
+                 treats those channels as it treats a linear DNG. Optional, and off until it is turned \
+                 on. AMaZE and LMMSE turn off. Off, with the other two off too, the file stays the measured \
+                 separation, every pixel a sum of photosites.",
+            )
+            .changed();
+        let lmmse_changed = ui
+            .add_enabled(self.busy.is_none(), egui::Checkbox::new(&mut lmmse, "LMMSE demosaic"))
+            .on_hover_text(
+                "Demosaic this Bayer file with LMMSE when it opens. The picture is three colour values \
+                 a pixel, and the file stays the RAW: nothing is written beside it. The darkroom then \
+                 treats those channels as it treats a linear DNG. Optional, and off until it is turned \
+                 on. AMaZE and RCD turn off. Off, with the other two off too, the file stays the measured \
+                 separation, every pixel a sum of photosites.",
+            )
+            .changed();
+        if !amaze_changed && !rcd_changed && !lmmse_changed {
             return;
         }
-        self.bayer_ls = on;
+        if amaze_changed && amaze {
+            rcd = false;
+            lmmse = false;
+        } else if rcd_changed && rcd {
+            amaze = false;
+            lmmse = false;
+        } else if lmmse_changed && lmmse {
+            amaze = false;
+            rcd = false;
+        }
+        self.bayer_amaze = amaze;
+        self.bayer_rcd = rcd;
+        self.bayer_lmmse = lmmse;
         self.persist();
-        self.retile_bayer();
-        let path = s.path.clone();
-        if on {
-            // The RAW on the stage, under its own path: `open` would stay.
-            if !crate::bayer::is_ours(&path) {
-                self.open_anew(path);
-            }
-        } else {
-            match self.folder.as_ref().and_then(|f| f.dng_source(&path).cloned()) {
-                Some(crate::bayer::DngSource::One(raw)) => {
-                    if raw != path {
-                        self.open(raw);
-                    }
-                }
-                Some(crate::bayer::DngSource::Several) => {
-                    self.log("two RAWs beside this DNG have the same name, so neither of them is opened");
-                }
-                Some(crate::bayer::DngSource::None) => {
-                    self.log("the RAW this DNG was written from is not beside it");
-                }
-                // This folder does not list the file, or none is open yet.
-                // One listing for this click.
-                None => {
-                    if let Some(raw) = crate::bayer::raw_of(&path) {
-                        if raw != path {
-                            self.open(raw);
-                        }
-                    } else if crate::bayer::raws_of(&path).len() > 1 {
-                        self.log("two RAWs beside this DNG have the same name, so neither of them is opened");
-                    } else {
-                        self.log("the RAW this DNG was written from is not beside it");
-                    }
-                }
-            }
-        }
-    }
-
-    /// The strip shows the file the checkbox opens. The listing already
-    /// decided which files give way; this only moves them.
-    fn retile_bayer(&mut self) {
-        let sort = self.sort;
-        let on = self.bayer_ls;
-        if let Some(folder) = self.folder.as_mut() {
-            folder.retile(on, sort);
-        }
+        self.open_anew(s.path.clone());
     }
 
     /// What the process line explains: for a plate, the weights the
@@ -7285,12 +7318,24 @@ fn shared_recipe_lines(opened: &Path, listed: &[PathBuf]) -> Vec<String> {
     };
     listed
         .iter()
-        .filter(|other| crate::bayer::listed_other(opened, other))
+        .filter(|other| shares_the_stem(opened, other))
         .filter_map(|other| other.file_name().map(|n| n.to_string_lossy().into_owned()))
         .map(|name| {
             format!("`{name}` beside this file has the same name: the two share one recipe file, `{recipe}`.")
         })
         .collect()
+}
+
+/// Another listed RAW of `opened`'s stem. The recipe is named by that
+/// stem, so the two files share one recipe file.
+fn shares_the_stem(opened: &Path, other: &Path) -> bool {
+    opened != other
+        && opened.file_stem().and_then(|s| s.to_str()).is_some_and(|stem| {
+            other
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .is_some_and(|name| name.eq_ignore_ascii_case(stem) && crate::browser::is_raw(other))
+        })
 }
 
 /// Strip: folder bar, film tiles, horizontal scrollbar. A tile is one frame
@@ -7836,7 +7881,6 @@ impl App {
                         size: e.size,
                         modified: e.modified,
                         ask: e.ask,
-                        bayer_ls: self.bayer_ls,
                     }
                 })
                 .collect();
@@ -9366,9 +9410,10 @@ mod sheet_tests {
 mod crop_drag_tests {
     use super::{
         baseline_after_open, dress_to_hold, histograms_of_the_picture, hit_crop, moved_crop, must_make_room,
-        open_step, opened_is_fresh, opening_memory, peak_held_after_redevelopment, peak_rearm_after_reset,
-        picture_terms, recipe_for_window, recipe_needs_saving, released_after_failure, stage_black_px,
-        tile_must_wait, CropHit, OpenStep, PaperFormat, Released, Rings, StageDress,
+        one_bayer_demosaic, open_step, opened_is_fresh, opening_memory, peak_held_after_redevelopment,
+        peak_rearm_after_reset, picture_terms, recipe_for_window, recipe_needs_saving,
+        released_after_failure, stage_black_px, tile_must_wait, CropHit, OpenStep, PaperFormat, Released,
+        Rings, StageDress,
     };
     use crate::edit::Edit;
     use crate::worker::{develop_memory_of_size, memory_fits, MEMORY_HEADROOM};
@@ -9428,17 +9473,26 @@ mod crop_drag_tests {
         // 24 MP picture on the stage. Without the strip's size the session's
         // own stands in; without either there is nothing to go by.
         let small = develop_memory_of_size(6048, 4032);
-        let big = opening_memory(Some((9504, 6336, false)), Some(small), false).unwrap();
+        let big = opening_memory(Some((9504, 6336, false)), Some(small), false, false).unwrap();
         assert!(big > small * 2, "{big} vs {small}");
         // An X-Trans file of the same pixels is the conversion, which
-        // holds about four times a Bayer development. The least-squares
-        // Bayer path writes a DNG of the same kind, and holds the same.
-        let writing = opening_memory(Some((6048, 4032, true)), Some(small), false).unwrap();
+        // holds about four times a Bayer development. A demosaic holds the
+        // three-channel development, and no DNG. LMMSE holds its working
+        // planes on top of that.
+        let writing = opening_memory(Some((6048, 4032, true)), Some(small), false, false).unwrap();
         assert!(writing > small * 3, "{writing} vs {small}");
-        let bayer = opening_memory(Some((6048, 4032, false)), Some(small), true).unwrap();
-        assert_eq!(bayer, writing);
-        assert_eq!(opening_memory(None, Some(small), false), Some(small));
-        assert_eq!(opening_memory(None, None, true), None);
+        let amaze = opening_memory(Some((6048, 4032, false)), Some(small), true, false).unwrap();
+        assert!(amaze > small, "{amaze} vs {small}");
+        assert!(amaze < writing, "{amaze} vs {writing}");
+        let lmmse = opening_memory(Some((6048, 4032, false)), Some(small), true, true).unwrap();
+        assert!(lmmse > amaze, "{lmmse} vs {amaze}");
+        assert_eq!(opening_memory(None, Some(small), false, false), Some(small));
+        assert_eq!(opening_memory(None, None, true, true), None);
+        assert_eq!(one_bayer_demosaic(true, true, true), (true, false, false));
+        assert_eq!(one_bayer_demosaic(false, true, true), (false, true, false));
+        assert_eq!(one_bayer_demosaic(false, false, true), (false, false, true));
+        assert_eq!(one_bayer_demosaic(true, false, false), (true, false, false));
+        assert_eq!(one_bayer_demosaic(false, false, false), (false, false, false));
     }
 
     /// A re-development the machine cannot hold takes the picture with

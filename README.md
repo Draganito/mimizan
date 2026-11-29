@@ -4,24 +4,23 @@
 
 A darkroom for the digital negative, with two processes.
 
-You open a colour RAW. Mimizan Lab reads the mosaic as a signal: the luminance in the low frequencies, the colour on carriers above it. There are three ways from that signal to the negative, and each takes it apart by frequency.
+You open a colour RAW. Mimizan Lab reads the mosaic as a signal: the luminance in the low frequencies, the colour on carriers above it. There are five ways from that mosaic to the negative.
 
 **The frequency separation** is the path for a Bayer file. It lifts the colour off its carriers and keeps the luminance underneath: a negative in which every pixel is a sum of photosites the sensor measured. No demosaicing, in either process. That is true of a Bayer file until you ask otherwise.
 
-**The least-squares demosaic for Bayer** is the alternative, and it stays off. *least-squares demosaic* in the Negative window turns it on: it writes a linear DNG beside the RAW, three colour values a pixel, solved from the readings around it, and the darkroom opens that DNG as it opens any linear DNG. The figures are [below](#bayer-the-least-squares-demosaic).
+**AMaZE**, **RCD** and **LMMSE** sit beside that path, so a Bayer file can be opened both ways and compared, and so anyone who would rather take a demosaicer's path can. *AMaZE demosaic*, *RCD demosaic* and *LMMSE demosaic* in the Negative window turn one of them on: three colour values a pixel, computed as the file opens, and the RAW stays the file. Nothing is written beside it. All three stay off until one is turned on. One of them is on at a time.
 
-**The least-squares demosaic for X-Trans** is how a Fuji X-Trans RAF opens, in the same window. The first time, it is written out as a linear DNG beside the RAF, highlights kept, and that file is a demosaic too: the same kind of solve, on the X-Trans tile. The plate then takes those three channels as it takes any linear DNG. The figures are [below](#fuji-x-trans).
+**The least-squares demosaic for X-Trans** is the only way a Fuji X-Trans RAF opens. It is this program's own demosaic, and it stays because of how well it draws. The first time, it is written out as a linear DNG beside the RAF, highlights kept, and that file is a demosaic: the luminance and both chrominances of the 6×6 tile, one least-squares solve. The plate then takes those three channels as it takes any linear DNG. The figures are [below](#fuji-x-trans).
 
-The first measures, the other two estimate. Where this page says that no pixel is invented, it speaks of the frequency separation.
+The first measures, the other four estimate. Where this page says that no pixel is invented, it speaks of the frequency separation.
 
 **The first photographic application that takes the black-and-white negative directly from the luma-chroma separation of the sensor signal ([Alleysson, Süsstrunk and Hérault 2005](https://doi.org/10.1109/TIP.2004.841200), [Dubois 2005](https://doi.org/10.1109/LSP.2005.859503)) without ever reconstructing an RGB image.**
 
-The two demosaics are still in development. The figures below are measured on synthetic mosaics, and they put both among the best. There is still a good deal of fine-tuning to do before either is ready for regular work, and the X-Trans one is much further along than the Bayer one. Both are heavy computing, and slow. That is why each is done once: the first time a file is opened, its DNG is written, and from then on the DNG is what opens.
+The X-Trans demosaic is heavy computing, and slow, and it is the only path for that sensor. That is why it is done once: the first time a Fuji file is opened, its DNG is written, and from then on the DNG is what opens. AMaZE, RCD and LMMSE are computed as a Bayer file opens, so the file can be set beside the frequency separation or opened on a demosaicer's path, and they write nothing beside it.
 
-> **On the 24 Kodak pictures, compared with the original, each of the three leads on every picture.**
+> **On the 24 Kodak pictures, compared with the original, each of the two leads on every picture.**
 >
 > - **The frequency separation**, in the grey of the negative, brought to the band limit of a photograph: by 2.7 dB in the mean before the best of the sixteen demosaicers of libraw and RawTherapee.
-> - **The least-squares demosaic for Bayer**, in colour, pixel-sharp, behind a lens and at twice the size: by 1.6, 5.6 and 4.5 dB in the mean before the best of the same sixteen.
 > - **The least-squares demosaic for X-Trans**, in colour, in the same three conditions: by 5.6, 8.0 and 5.8 dB in the mean before RawTherapee's Markesteijn.
 
 **Monochrome.** The negative is printed the way a split-grade enlarger prints a sheet of paper: one placing, a soft exposure and a hard one. A measured Ilford Multigrade, no hidden curve.
@@ -102,7 +101,7 @@ The print is a sheet of Ilford Multigrade, taken from its datasheet. Soft is gra
 
 On the Kodak set, brought to the band limit of a photograph, the linear negative is 51.8 dB. The best of the sixteen demosaicers we ran, DCB in RawTherapee, is 49.1 dB; RCD is 48.9 dB. All twenty-four pictures are above every one of them: VNG, PPG, AHD, DCB, DHT and AAHD in libraw, and fast, VNG4, AHD, EAHD, HPHD, DCB, LMMSE, IGV, AMaZE and RCD in RawTherapee. On four Nikon Z f files at the sharpness the camera recorded, the mean is 54.0 dB against 50.7 dB for RCD, and all four are above it by 2.4 to 4.3 dB. Where a lens-like picture still reaches the sensor, the mean is 51.6 dB and DCB is 51.5 dB; nine of the twenty-four lead every demosaicer. On detail sharper than any lens delivers, LMMSE in RawTherapee leads, 43.1 dB to 37.3 dB. On the four Z f files made twice as sharp as the camera saw them, RCD leads by 0.5 to 1.9 dB. Those last two conditions are where the removed nonlinear step used to help, and they are conditions no camera produces. The means, and how many pictures lead, are in the paper.
 
-It opens a Bayer RAW, a file from a sensor with no colour filter, a linear DNG, and a Fuji X-Trans RAF. A linear DNG has its three channels already: it is taken as it is, nothing is separated, and its colour is the work of whatever wrote it; the darkroom after that is the same. The X-Trans RAF is written once to that kind of DNG and opened as the DNG, and so is a Bayer RAW while *least-squares demosaic* is on. Not a RAW converter: no noise reduction, no lens correction, no saturation, no hue. Quad-Bayer, Foveon and Nikon HE/HE* are not supported.
+It opens a Bayer RAW, a file from a sensor with no colour filter, a linear DNG, and a Fuji X-Trans RAF. A linear DNG has its three channels already: it is taken as it is, nothing is separated, and its colour is the work of whatever wrote it; the darkroom after that is the same. A Fuji X-Trans RAF has one path, this program's own demosaic: it is written once to a linear DNG and opened as that DNG. *AMaZE demosaic*, *RCD demosaic* and *LMMSE demosaic* are there so a Bayer file can be set beside the frequency separation, and for anyone who would rather take a demosaicer's path. One of them can be on, all three stay off until then, and nothing is written beside the RAW. Not a RAW converter: no noise reduction, no lens correction, no saturation, no hue. Quad-Bayer, Foveon and Nikon HE/HE* are not supported.
 
 ## The plate
 
@@ -122,7 +121,7 @@ The negative is written as one grey TIFF with the three frames stacked, blue, gr
 
 **What it gives.** The drawing of the colour print is, pixel for pixel, the drawing of the monochrome negative: red, green and blue carry the same edges in the same places, so there are no colour fringes, no zippers, no mazes, and the detail a lens put on the mosaic stays where it was. Grey stays grey at every density, since all three channels go through one paper curve from one pair of exposures, which film never managed (crossover). Saturated colours run towards white in the shoulder and darker in the toe, the look of a slide. The colour itself is band-limited to about a quarter of the sampling, half as fine as the drawing, and lies under a sharp luminance as a soft layer: the structure of a tripack film, or of a dye-transfer print, and the reason the pictures read as prints rather than as files. The noise is film's too: fine luminance grain, and under it colour mottle, slow and soft, never a pixel-sized rainbow.
 
-Measured on the Kodak set against sixteen demosaicers of libraw and RawTherapee, CPSNR: behind a lens the plate is 45.0 dB against 46.2 for RCD and LMMSE, ahead of all sixteen on three pictures of the twenty-four; at twice the sampling 47.2 dB against 45.4, ahead on twenty-two. Only on pixel-sharp charts, which no camera produces, does the band limit cost it against the edge-directed demosaicers. The green channel is the plate's best, 3 to 5 dB above its red, and behind a lens and at twice the sampling it is above the green of every one of the sixteen, by 0.3 and 3.4 dB: it is `L̂ + Ĉ1'`, not interpolated. The program's own [least-squares demosaic](#bayer-the-least-squares-demosaic) is not one of the sixteen. In CPSNR it is ahead of the plate, by 6.8 dB behind a lens and 2.6 dB at twice the sampling: it places colour at the pixel, and the plate keeps every pixel a measured sum.
+Measured on the Kodak set against sixteen demosaicers of libraw and RawTherapee, CPSNR: behind a lens the plate is 45.0 dB against 46.2 for RCD and LMMSE, ahead of all sixteen on three pictures of the twenty-four; at twice the sampling 47.2 dB against 45.4, ahead on twenty-two. Only on pixel-sharp charts, which no camera produces, does the band limit cost it against the edge-directed demosaicers. The green channel is the plate's best, 3 to 5 dB above its red, and behind a lens and at twice the sampling it is above the green of every one of the sixteen, by 0.3 and 3.4 dB: it is `L̂ + Ĉ1'`, not interpolated.
 
 **Three palettes.** The taking filters are chosen as a film once was, and what they differ in is how much colour they hand to the paper. The filters on the sensor overlap widely, so its bare channels hold less colour than the scene: *Channels* is the calm palette. *Camera* takes the overlap out with the camera's matrix and hands over the colour of the scene, about half as much again as *Channels*. *Wratten* hands over the least, about a fifth less than *Channels*, since each glass lets its neighbours through. Then the paper takes each plate on its own. Around the grey card and below it the paper is steeper than the scene, half as steep again at the card and more than twice in the shadows, so the colour grows deeper there; in the lights it is flatter than the scene, and the colour pales towards paper white. That is why *Camera* prints vivid and deep, a slide, and why *Channels*, which starts with less, reads as natural on the sheet. None of the three corrects another: *Camera* is the exact one up to the paper, *Channels* keeps the hues of the sensor, *Wratten* those of the glass. (The colour is measured as the saturation in linear light on three Z f files, the paper on a printed wedge, both at the base print.) On a Fuji X-Trans file that matrix is a peculiar one, and *Channels* is the palette to print with until it has been measured, as [below](#fuji-x-trans).
 
@@ -132,9 +131,9 @@ In the window the plate is the second process: *Plate* in the toolbar, next to *
 
 ## Fuji X-Trans
 
-A RAF from an X-Trans sensor opens in the window. While no DNG sits beside it, the strip shows the camera's embedded JPEG. Opening the file writes that DNG once, next to the RAF, with the highlights left as recorded, and the RAF leaves the strip. Every later open reads the DNG and does not look at the RAF again. A Bayer RAF, including one from Fuji, stays on the ordinary path. The writing is the slow part: about three quarters of a minute for 26 megapixels, where RawTherapee's 3-pass takes about five seconds. After that the darkroom is as fast as for any linear DNG.
+A RAF from an X-Trans sensor has one path, this program's own least-squares demosaic, and it stays because of how well it draws. While no DNG sits beside the RAF, the strip shows the camera's embedded JPEG. Opening the file writes that DNG once, next to the RAF, with the highlights left as recorded, and the RAF leaves the strip. Every later open reads the DNG and does not look at the RAF again. A Bayer RAF, including one from Fuji, stays on the ordinary Bayer path. The writing is the slow part: about three quarters of a minute for 26 megapixels, where RawTherapee's 3-pass takes about five seconds. After that the darkroom is as fast as for any linear DNG.
 
-The DNG is a demosaic, and it is not what the frequency separation does with a Bayer file. There, every pixel is a sum of photosites the sensor measured and nothing is estimated. Here, one reading per photosite goes in and three colour values per pixel come out, worked out from the readings around it. Brightness and colour are read off the frequencies where the X-Trans pattern carries them: the luminance and both chrominances of the thirty-six frequencies the 6×6 tile ties together are one least-squares solve, under the prior the mosaic itself makes most probable. The [least-squares demosaic for Bayer](#bayer-the-least-squares-demosaic) is that solve on the 2×2 period. A separation by one filter for each carrier, as Bayer has it, was tried on X-Trans and left out: the carriers lie about half as far apart, and a band narrow enough to keep the neighbours out loses the colour's detail. The plate then prints those three channels as it prints any other linear DNG: nothing is separated a second time.
+The DNG is a demosaic, and it is not what the frequency separation does with a Bayer file. There, every pixel is a sum of photosites the sensor measured and nothing is estimated. Here, one reading per photosite goes in and three colour values per pixel come out, worked out from the readings around it. Brightness and colour are read off the frequencies where the X-Trans pattern carries them: the luminance and both chrominances of the thirty-six frequencies the 6×6 tile ties together are one least-squares solve, under the prior the mosaic itself makes most probable. A separation by one filter for each carrier, as Bayer has it, was tried on X-Trans and left out: the carriers lie about half as far apart, and a band narrow enough to keep the neighbours out loses the colour's detail. The plate then prints those three channels as it prints any other linear DNG: nothing is separated a second time.
 
 *Camera* on one of these files is Fujifilm's own colour matrix, the one the RAF carries, turned toward the output primaries. It is a peculiar matrix. The colours it prints do not read as the scene, and it is not yet clear what Fuji has done wrong in it. That will take the matrices of a dozen Fuji cameras, measured. Until then use *Channels*, which prints the three channels of the DNG as they stand.
 
@@ -190,92 +189,6 @@ Twice the size:
 
 Ahead of Markesteijn on all 24 pictures in each condition: by 5.6 dB pixel-sharp, by 8.0 dB behind a lens, by 5.8 dB at twice the size. The 1-pass sits 0.2 to 0.4 dB under the 3-pass. False colour suppression 3 lowers the figure, and the blue most of all, because it takes out colour the original picture has. Green is this demosaic's best channel. These pictures have no lens of their own: every difference from the original is the demosaic's.
 
-## Bayer, the least-squares demosaic
-
-The frequency separation stays the path: every pixel a sum of photosites the sensor measured, and nothing is estimated. *least-squares demosaic* is the alternative. It places colour at the pixel, where the separation's colour ends at the carriers; its values are solved, not measured. It is in the Negative window, under Development, and it is off. On, a Bayer file is written once as a linear DNG beside the RAW, named with `.mimizan` before `.dng`, highlights kept, and the RAW leaves the strip. Every later open with the checkbox on reads that DNG and does not look at the mosaic again. A newer version of the program writes the DNG again, so the picture is the demosaic that version makes. The darkroom from there is the linear DNG's: three channels, nothing separated a second time, the plate printing them as it prints the X-Trans DNG. Off, the file stays the measured separation, and the DNG is not a tile of the strip. The choice is remembered.
-
-The demosaic is solved on the 2×2 period, as the X-Trans one is on its 6×6 tile. Four frequencies that differ by half a cycle are one solve: the luminance and both chrominances, under the prior the mosaic itself makes most probable. The search counts every such set. Counting every eighth, which is what writing the mosaic out to six and solving that did, leaves a fine colour short of the prior it has. The eight line priors of the X-Trans bank are left out: a Bayer row does not hold red, green and blue, and on a saturated picture they take the colour out. In their place the bank weighs eight directions whose luminance falls only as f¹, held with cos³². The colour stays the share the search found. That share is the whole frame's, and so is everything else the search finds. A few saturated colours side by side in a frame of ordinary pictures hold more colour than sixteen times it, the most the bank had, and their fine detail went to the luminance; how much of it went hung on the rest of the frame. So eight more directions take nothing from the frame: a colour as strong as the luminance at 0.25 c/px, behind a lens of 0.75 px. They start half a unit of the score behind the others: at the sensor's limit a black and white line and a colour are the same mosaic, and without the handicap the line is taken for colour more often. It still is, where it lies beside such colours: black and white rings of 2 px and finer on a chart among photographs lose 1.6 dB to it. At a pixel the bank is weighed by two things in equal parts: how probable a spectrum makes the mosaic there, and how well it tells each photosite from all the others. The frequency separation is not mixed into it.
-
-The search has a Gaussian for the lens. After it the lens is measured, radius by radius, and the noise with it; the noise is taken for no less than a tenth of the luminance at the sensor's limit. The windows of the search and of the measuring fade to their edges, so the step where a window ends is not counted as the picture's.
-
-The mosaic chooses the tone curve it is separated under: the sRGB curve, or one of two powers, 0.6 and 0.7, that lie nearer the light. A power is taken where the mosaic is more probable under it and its photosites are also told better from the others, the error measured under the sRGB curve. A picture a lens has drawn smooth takes a power. A picture as sharp as its pixels stays under sRGB. A one-pixel checker that runs along a horizontal line is taken off; the line stays.
-
-### On the Kodak set
-
-The 24 pictures of the Kodak set, the same three conditions as the plate and the X-Trans note, against the sixteen demosaicers of libraw and RawTherapee. CPSNR, and the PSNR of red, green and blue, in dB on sRGB-encoded values; 16 px of the edge are left out. The last column is how many of the 24 pictures a method leads. The bench is `mimizan bench bayer`. It is not part of the packages.
-
-Pixel-sharp:
-
-| Method | CPSNR | R | G | B | leads |
-|---|---|---|---|---|---|
-| Mimizan Bayer LS | 41.02 | 40.85 | 43.70 | 39.61 | 24/24 |
-| VNG (libraw) | 33.26 | 32.94 | 36.60 | 31.77 | 0/24 |
-| PPG (libraw) | 33.29 | 34.08 | 36.20 | 31.27 | 0/24 |
-| AHD (libraw) | 33.83 | 34.78 | 37.64 | 31.50 | 0/24 |
-| DCB (libraw) | 32.49 | 33.11 | 34.52 | 30.83 | 0/24 |
-| DHT (libraw) | 35.35 | 34.78 | 37.13 | 34.75 | 0/24 |
-| AAHD (libraw) | 34.26 | 35.21 | 37.55 | 32.04 | 0/24 |
-| fast (RawTherapee) | 33.70 | 33.56 | 35.17 | 33.11 | 0/24 |
-| VNG4 (RawTherapee) | 33.24 | 33.23 | 34.39 | 32.69 | 0/24 |
-| AHD (RawTherapee) | 34.65 | 34.07 | 37.75 | 33.78 | 0/24 |
-| EAHD (RawTherapee) | 34.88 | 34.43 | 37.83 | 33.99 | 0/24 |
-| HPHD (RawTherapee) | 35.60 | 35.46 | 37.96 | 34.78 | 0/24 |
-| DCB (RawTherapee) | 35.87 | 35.69 | 38.70 | 34.90 | 0/24 |
-| LMMSE (RawTherapee) | 39.42 | 39.14 | 42.29 | 38.27 | 0/24 |
-| IGV (RawTherapee) | 35.69 | 35.48 | 38.53 | 34.82 | 0/24 |
-| AMaZE (RawTherapee) | 36.49 | 36.04 | 39.93 | 35.42 | 0/24 |
-| RCD (RawTherapee) | 35.46 | 35.32 | 36.91 | 34.88 | 0/24 |
-
-Behind a lens (σ 0.75 px):
-
-| Method | CPSNR | R | G | B | leads |
-|---|---|---|---|---|---|
-| Mimizan Bayer LS | 51.76 | 50.95 | 55.37 | 50.60 | 24/24 |
-| VNG (libraw) | 41.00 | 41.76 | 44.31 | 39.03 | 0/24 |
-| PPG (libraw) | 41.97 | 44.37 | 47.67 | 38.99 | 0/24 |
-| AHD (libraw) | 41.90 | 44.58 | 48.43 | 38.74 | 0/24 |
-| DCB (libraw) | 41.10 | 43.50 | 45.06 | 38.38 | 0/24 |
-| DHT (libraw) | 45.01 | 43.65 | 47.34 | 45.46 | 0/24 |
-| AAHD (libraw) | 42.95 | 44.94 | 48.22 | 40.10 | 0/24 |
-| fast (RawTherapee) | 42.45 | 42.42 | 45.35 | 41.88 | 0/24 |
-| VNG4 (RawTherapee) | 41.12 | 41.24 | 43.32 | 40.61 | 0/24 |
-| AHD (RawTherapee) | 43.55 | 43.34 | 48.09 | 42.53 | 0/24 |
-| EAHD (RawTherapee) | 43.56 | 43.40 | 48.03 | 42.58 | 0/24 |
-| HPHD (RawTherapee) | 42.98 | 43.14 | 45.93 | 42.21 | 0/24 |
-| DCB (RawTherapee) | 46.02 | 46.18 | 51.55 | 44.61 | 0/24 |
-| LMMSE (RawTherapee) | 46.16 | 44.99 | 49.27 | 45.95 | 0/24 |
-| IGV (RawTherapee) | 40.59 | 40.36 | 43.93 | 39.85 | 0/24 |
-| AMaZE (RawTherapee) | 45.61 | 45.55 | 49.64 | 44.51 | 0/24 |
-| RCD (RawTherapee) | 46.19 | 45.91 | 50.05 | 45.18 | 0/24 |
-
-Twice the size:
-
-| Method | CPSNR | R | G | B | leads |
-|---|---|---|---|---|---|
-| Mimizan Bayer LS | 49.88 | 49.57 | 52.67 | 48.51 | 24/24 |
-| VNG (libraw) | 41.01 | 41.76 | 43.95 | 39.09 | 0/24 |
-| PPG (libraw) | 42.65 | 44.24 | 47.89 | 39.93 | 0/24 |
-| AHD (libraw) | 42.43 | 44.06 | 47.89 | 39.65 | 0/24 |
-| DCB (libraw) | 41.63 | 43.68 | 44.37 | 39.27 | 0/24 |
-| DHT (libraw) | 42.19 | 41.72 | 44.46 | 41.51 | 0/24 |
-| AAHD (libraw) | 42.37 | 43.20 | 46.32 | 40.11 | 0/24 |
-| fast (RawTherapee) | 42.33 | 42.20 | 45.16 | 41.58 | 0/24 |
-| VNG4 (RawTherapee) | 41.25 | 41.42 | 43.05 | 40.71 | 0/24 |
-| AHD (RawTherapee) | 43.21 | 42.80 | 47.30 | 42.20 | 0/24 |
-| EAHD (RawTherapee) | 43.21 | 42.83 | 47.27 | 42.21 | 0/24 |
-| HPHD (RawTherapee) | 42.19 | 42.18 | 44.50 | 41.52 | 0/24 |
-| DCB (RawTherapee) | 45.22 | 45.42 | 49.73 | 43.78 | 0/24 |
-| LMMSE (RawTherapee) | 44.75 | 44.09 | 47.65 | 44.04 | 0/24 |
-| IGV (RawTherapee) | 40.34 | 40.16 | 43.49 | 39.37 | 0/24 |
-| AMaZE (RawTherapee) | 44.51 | 44.45 | 47.74 | 43.46 | 0/24 |
-| RCD (RawTherapee) | 45.42 | 45.32 | 49.21 | 44.16 | 0/24 |
-
-The mean leads in each condition: by 1.60 dB pixel-sharp against LMMSE, by 5.58 dB behind a lens against RCD, by 4.46 dB at twice the size against RCD. Every picture leads in each. The least a picture leads by is 0.23 dB pixel-sharp (kodim09 against LMMSE), 2.32 dB behind a lens (kodim08) and 1.53 dB at twice the size (kodim11). Pixel-sharp and behind a lens all 24 stay under the sRGB curve. At twice the size 18 take a power.
-
-The numbers the method has were set on these pictures. The 18 pictures of the McMaster set, 500×500, were the check, and the rule that keeps a power from a picture as sharp as its pixels was made after four of them lost under one. There the mean is 37.37 dB pixel-sharp, 3.36 dB before DHT; 48.55 dB behind a lens, 6.92 dB before RCD; 48.05 dB at twice the size, 6.20 dB before RCD. Every picture leads behind a lens and at twice the size, by 3.15 dB at least. Pixel-sharp 17 of 18 lead, and mcm18 stays behind DHT by 0.02 dB. The pictures are not in the repository; `--images` takes their folder.
-
-Demosaicers that are trained networks are not in this comparison.
-
 ## A session
 
 Drop a RAW file or a folder on the window, or open one. The folder lies along the bottom as a strip of film: negatives in the monochrome process, slides in the plate, either one inverted on request. An X-Trans RAF with no DNG beside it shows the camera's JPEG there until the file has been opened once. It closes when you click the picture and release, or drag the crosshair and release; B brings it back, and the arrow keys still change the file. Tab hides the three panels; 1, 2 and 3 show or hide the one that carries that number in the toolbar.
@@ -284,7 +197,7 @@ Drop a RAW file or a folder on the window, or open one. The folder lies along th
 
 The picture in the middle is the print. A white border can be added around it, a black film edge against the picture, or both, the black inside the white, so the sheet is judged as it will go on the wall. The crosshair marks the spot the 1:1 box in *Print* is reading.
 
-*Negative* is the file and the development. The histogram reads the print, the linear negative, or the raw channels, on a linear or a log axis. The negative's is the file's: its axis ends at 1, the level at which green is full, or at the highest value when highlights stand above it. White balance is as shot, gray world, none, or a manual red and blue; *card* reads a grey card in the picture on the next click, 32×32 photosites averaged without the clipped ones, and puts the balance into manual. The mask is Dubois, adaptive, or off. Apply recomputes the picture. Both are the file's: the recipe next to the RAW keeps them as `develop`, a file opens as its recipe says, and one without a recipe opens as shot with Dubois, whatever the file before it was set to. *least-squares demosaic* is the program's, and it is remembered: on, the Bayer file is written out as a linear DNG and opened the way a Fuji X-Trans file is opened; off, it stays the measured separation. The *defects* line counts the photosites that lie far outside their neighbours; the desktop leaves them as measured, and the command's `--repair-defects` is there for a hot pixel from a long exposure. A monochrome sensor has none of the colour controls: the file is the measurement. The *process* line names what the file is developed in; in the plate, the print histogram carries the three channels as outlines over the mix.
+*Negative* is the file and the development. The histogram reads the print, the linear negative, or the raw channels, on a linear or a log axis. The negative's is the file's: its axis ends at 1, the level at which green is full, or at the highest value when highlights stand above it. White balance is as shot, gray world, none, or a manual red and blue; *card* reads a grey card in the picture on the next click, 32×32 photosites averaged without the clipped ones, and puts the balance into manual. The mask is Dubois, adaptive, or off. Apply recomputes the picture. Both are the file's: the recipe next to the RAW keeps them as `develop`, a file opens as its recipe says, and one without a recipe opens as shot with Dubois, whatever the file before it was set to. *AMaZE demosaic*, *RCD demosaic* and *LMMSE demosaic* are there so a Bayer file can be set beside the frequency separation, and for anyone who would rather take a demosaicer's path. They are the program's, and they are remembered: one of them on, the file is demosaiced as it opens and nothing is written beside it; all three off, it stays the measured separation. The *defects* line counts the photosites that lie far outside their neighbours; the desktop leaves them as measured, and the command's `--repair-defects` is there for a hot pixel from a long exposure. A monochrome sensor has none of the colour controls: the file is the measurement. The *process* line names what the file is developed in; in the plate, the print histogram carries the three channels as outlines over the mix.
 
 *Enlarger* holds the filter in front of the paper and the only tone controls a sheet of paper has. The filter is one row across the window, the same on the phone. In the monochrome process it is the mix: Native, one quarter, one half, one quarter; Pan, the panchromatic response when a camera file is loaded; or a glass in front of that, Y8, YG11, O16, R25, G58, B47, each written in its own colour when it is the one. Click a field or draw the mouse along the row; a word on a field says what the glass does to the picture, and the weights it comes to, R, G and B summing to one, are in the Negative window's process line. Under the row is the paper strip: the scene as a grey wedge, a zone to the stop, from five stops under the grey card to the clip two and a half above it, the card at the mark, each slice printed as the paper stands. A drag on the strip is one more or less second under the enlarger, and moves both exposures together. The wheel over the strip is the grade: up is harder, down is softer, a twelfth of a stop a notch. The mid-grey of the print stays where it is, as when one speed-matched filter is changed for another, and the ramp turns round it; at the base exposure that tone is the grey card. The wheel stops at grade 00 and at grade 5, where the paper has no further grade to give. The drag is three stops of time either side of the speed-matched exposure of the grade in the window, so a grade 5 print can still be made lighter and a grade 00 print darker. A double click is the base print, and a second one brings the pair back; the frame is amber whenever the pair is off the base. The line under the strip names the single grade the pair equals and how many stops of the scene the paper holds; the pair itself, *soft* for filter 00 and *hard* for filter 5 in stops of time from the base print, is in the recipe file, nowhere on the glass. In the plate the row is the three taking filters, Camera (the camera's matrix), Wratten 25/58/47 in front of the panchromatic emulsion, or Channels. The emulsion behind the Wratten glass is the file's, the camera file's calibrated response or the native one, shown in the Negative window, not chosen: the mix is the filter of one negative and does not reach the plate. Two bars follow the strip, the width of the paper and half its height: the red and the blue lamp of the projector, stops added to that positive. Each bar is dark and says nothing: the mark in the middle is zero, the handle stands on the lamp's stops, the letter at the left edge, in the lamp's colour, says which lamp; what the lamp does is in the picture. A click or a drag puts the handle there, the wheel is a twelfth a notch, a double click is zero and a second one brings the lamp back; the frame is amber off zero. Green is the reference; grey stays grey at zero.
 
@@ -304,17 +217,17 @@ Prebuilt builds are on the [releases page](https://github.com/Draganito/mimizan/
 
 The separation works in double precision. The usual path estimates the colour of one window at a time and the luminance of the whole frame, and the picture is the same. A 24-megapixel file holds about 1.0 GB while it is developed, 45 megapixels 1.9 GB, 61 megapixels 2.6 GB, and the open picture keeps most of that afterwards. When the next file would not fit beside the open one, the desktop lets the open one go first. What still does not fit in the free memory is begun through the swap: on Linux for as long as the swap has room, and on macOS and Windows the page file grows and the file is started. A file past the swap as well is refused with the figures in the log rather than started.
 
-Debian and Ubuntu: [mimizan_0.30.1-1_amd64.deb](https://github.com/Draganito/mimizan/releases/download/v0.30.1/mimizan_0.30.1-1_amd64.deb). Install the downloaded file:
+Debian and Ubuntu: [mimizan_0.31.0-1_amd64.deb](https://github.com/Draganito/mimizan/releases/download/v0.31.0/mimizan_0.31.0-1_amd64.deb). Install the downloaded file:
 
 ```bash
-sudo apt install ./mimizan_0.30.1-1_amd64.deb
+sudo apt install ./mimizan_0.31.0-1_amd64.deb
 ```
 
 That installs the darkroom window, `mimizan-gui`, the `mimizan` command, and `mimizan-compare`.
 
-Windows, 64-bit Intel and AMD: [mimizan-0.30.1-x86_64-windows.zip](https://github.com/Draganito/mimizan/releases/download/v0.30.1/mimizan-0.30.1-x86_64-windows.zip). Unzip it and start `mimizan-gui.exe`. `mimizan-compare.exe` is the loupe in the same folder. Leave `cameras` and `look` next to the programs. The programs carry the Visual C++ runtime, and the window opens without a terminal. An unsigned download asks SmartScreen for confirmation. The same program is on the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5), signed. That package has no loupe.
+Windows, 64-bit Intel and AMD: [mimizan-0.31.0-x86_64-windows.zip](https://github.com/Draganito/mimizan/releases/download/v0.31.0/mimizan-0.31.0-x86_64-windows.zip). Unzip it and start `mimizan-gui.exe`. `mimizan-compare.exe` is the loupe in the same folder. Leave `cameras` and `look` next to the programs. The programs carry the Visual C++ runtime, and the window opens without a terminal. An unsigned download asks SmartScreen for confirmation. The same program is on the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5), signed. That package has no loupe.
 
-Apple silicon: [mimizan-0.30.1-aarch64-macos.zip](https://github.com/Draganito/mimizan/releases/download/v0.30.1/mimizan-0.30.1-aarch64-macos.zip). Unzip it and open `Mimizan Lab.app`. The command line is `Mimizan Lab.app/Contents/MacOS/mimizan`, and `mimizan-compare` sits next to the app. The programs use the frameworks that come with macOS. The first launch is a right-click and Open. A signed and sandboxed build of the window, without the command and without the loupe, is uploaded to App Store Connect for TestFlight; it is not on the Mac App Store yet. That build alone has a purchase: the JPEG at full size is free there, and the TIFF and the negative for another program are one purchase, made once and shared with the iPhone. This download, Linux and Windows have no purchase and lock nothing.
+Apple silicon: [mimizan-0.31.0-aarch64-macos.zip](https://github.com/Draganito/mimizan/releases/download/v0.31.0/mimizan-0.31.0-aarch64-macos.zip). Unzip it and open `Mimizan Lab.app`. The command line is `Mimizan Lab.app/Contents/MacOS/mimizan`, and `mimizan-compare` sits next to the app. The programs use the frameworks that come with macOS. The first launch is a right-click and Open. A signed and sandboxed build of the window, without the command and without the loupe, is uploaded to App Store Connect for TestFlight; it is not on the Mac App Store yet. That build alone has a purchase: the JPEG at full size is free there, and the TIFF and the negative for another program are one purchase, made once and shared with the iPhone. This download, Linux and Windows have no purchase and lock nothing.
 
 If macOS says the app is damaged and should be moved to the Trash, it is blocking the unsigned download. Open a terminal next to the unzipped app and run this to clear the quarantine flag and sign it locally:
 

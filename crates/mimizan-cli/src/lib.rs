@@ -1,7 +1,9 @@
-//! The Bayer least-squares demosaic.
+//! The Bayer demosaics the desktop runs, and the one the bench measures.
 //!
-//! The bench in the `mimizan` command measured it. The desktop writes a
-//! camera file out with it when *least-squares demosaic* is on, and then
-//! opens that DNG the way it opens a Fuji X-Trans file.
+//! AMaZE, RCD and LMMSE are computed as a Bayer file opens. The bench in
+//! the `mimizan` command still measures the least-squares demosaic.
+pub mod amaze;
 pub mod bayer2;
 pub mod bayer_ls;
+pub mod lmmse;
+pub mod rcd;

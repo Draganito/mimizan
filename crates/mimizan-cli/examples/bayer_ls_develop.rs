@@ -1,10 +1,10 @@
 //! The least-squares Bayer demosaic of one file, for the colour-ring bench
 //! (`bench/bayer-rings`).
 //!
-//! The desktop writes this demosaic as a DNG when *least-squares demosaic*
-//! is on; the command has no switch for it. This example runs the same
-//! `bayer_ls::develop` on a RAW or a CFA DNG and writes the three channels
-//! as a 16-bit PPM, the camera's own channels, not balanced, 65535 at the
+//! The bench (`bench/bayer-rings`) runs this demosaic on one file. The
+//! window does not: a Bayer file there is demosaiced with AMaZE, RCD or LMMSE, or
+//! left on the measured separation. This example runs `bayer_ls::develop` on a
+//! RAW or a CFA DNG and writes the three channels as a 16-bit PPM, the camera's own channels, not balanced, 65535 at the
 //! sensor's white. One line of JSON on stdout says where the frame lies in
 //! the mosaic, what the balance is and which prior the search found.
 //!

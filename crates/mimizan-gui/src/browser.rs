@@ -11,9 +11,7 @@
 //! as an 8-bit PNG keyed by path, size and modification time. An X-Trans
 //! RAF that has no DNG beside it is the camera's JPEG instead
 //! (`fuji`); once a DNG this program wrote is there the RAF leaves the
-//! strip. A DNG from another program leaves the RAF where it is. A Bayer
-//! least-squares DNG is the preview it already carries, not a second
-//! decode of its three full-size channels.
+//! strip. A DNG from another program leaves the RAF where it is.
 
 use mimizan_core::calib::CameraFile;
 use mimizan_core::decode::Exposure;
@@ -21,7 +19,7 @@ use mimizan_core::pipeline;
 use mimizan_core::plate::{PlateFilters, PlateSpace};
 use mimizan_core::thumb::{binned, browser_plate, Thumb};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::thread;
@@ -135,21 +133,12 @@ impl Entry {
 pub struct Folder {
     pub path: PathBuf,
     pub entries: Vec<Entry>,
-    /// Files the checkbox is not showing. The picture stays with the file,
-    /// so turning the checkbox the other way shows the tile at once.
-    pub aside: Vec<Entry>,
     /// Bumped on every scan so thumbnails of an old listing are ignored.
     pub generation: u64,
     /// The last asking handed out in this scan. A let-go and a file put
     /// back both take the next value, so two askings of one path never
     /// share a number.
     pub asks: u32,
-    /// RAWs hidden while least squares is on.
-    gives_way_on: HashSet<PathBuf>,
-    /// `.mimizan.dng` files hidden while it is off.
-    gives_way_off: HashSet<PathBuf>,
-    /// What each listed `.mimizan.dng` was written from.
-    sources: HashMap<PathBuf, crate::bayer::DngSource>,
     /// Visible subfolders (not hidden ones), natural order: the strip shows
     /// them as tiles before the frames.
     pub subdirs: Vec<SubDir>,
@@ -217,17 +206,7 @@ impl Folder {
         subdirs.sort_by(|a, b| natural_cmp(&dir_name(a), &dir_name(b)));
         let subdirs =
             subdirs.into_iter().map(|p| SubDir { name: dir_name(&p), path: p, raws: None }).collect();
-        let mut f = Self {
-            path: path.to_path_buf(),
-            entries,
-            aside: Vec::new(),
-            generation,
-            asks: 0,
-            gives_way_on: HashSet::new(),
-            gives_way_off: HashSet::new(),
-            sources: HashMap::new(),
-            subdirs,
-        };
+        let mut f = Self { path: path.to_path_buf(), entries, generation, asks: 0, subdirs };
         f.resort(sort);
         Ok(f)
     }
@@ -254,40 +233,14 @@ impl Folder {
         self.asks
     }
 
-    /// Remember which files give way, from the listing already in hand.
-    /// `current` and `bayer` are the two questions that still read a file.
-    pub fn pair(&mut self, current: impl Fn(&Path) -> bool, bayer: impl Fn(&Path) -> bool) {
-        let paths: Vec<PathBuf> =
-            self.entries.iter().chain(self.aside.iter()).map(|e| e.path.clone()).collect();
-        let decided = crate::bayer::pairs(&paths, current, bayer);
-        self.gives_way_on = decided.gives_way_on.into_iter().collect();
-        self.gives_way_off = decided.gives_way_off.into_iter().collect();
-        self.sources = decided.sources.into_iter().collect();
-    }
-
-    /// Show the files the checkbox opens. `on` hides the RAWs that give
-    /// way to their DNG; off hides those DNGs. The pictures move with the
-    /// files. Nothing is read from the disk.
-    pub fn retile(&mut self, on: bool, sort: Sort) {
-        let mut all = std::mem::take(&mut self.entries);
-        all.append(&mut self.aside);
-        let hide = if on { &self.gives_way_on } else { &self.gives_way_off };
-        let (shown, hidden): (Vec<Entry>, Vec<Entry>) =
-            all.into_iter().partition(|e| !hide.contains(&e.path));
-        self.entries = shown;
-        self.aside = hidden;
-        self.resort(sort);
-    }
-
-    /// A finished thumbnail goes to its file, shown or aside: a file the
-    /// checkbox moved aside while its picture was being made has asked
-    /// under this number already, and would stay "…" when it came back.
-    /// An older scan's result is ignored.
+    /// A finished thumbnail goes to its file. An older scan's result is
+    /// ignored. A file the strip has dropped, an X-Trans RAF once its DNG
+    /// is the tile, keeps none.
     pub fn take_thumb(&mut self, r: ThumbResult) {
         if r.generation != self.generation {
             return;
         }
-        let entry = self.entries.iter_mut().chain(self.aside.iter_mut()).find(|e| e.path == r.path);
+        let entry = self.entries.iter_mut().find(|e| e.path == r.path);
         match r.result {
             Ok(ThumbReady::Covered) => {
                 self.entries.retain(|e| e.path != r.path);
@@ -310,38 +263,11 @@ impl Folder {
         }
     }
 
-    /// What the listing remembers of a `.mimizan.dng`, when this folder
-    /// lists it.
-    pub fn dng_source(&self, path: &Path) -> Option<&crate::bayer::DngSource> {
-        self.sources.get(path)
-    }
-
     /// `asked` left the strip and `opened` is the file in its place. An
-    /// X-Trans RAF is dropped. A Bayer RAW stays aside, with its DNG, so
-    /// the next flip of the checkbox needs no disk. A file put back takes
-    /// a new asking.
+    /// X-Trans RAF is dropped. The DNG takes its place, and a file put
+    /// back takes a new asking.
     pub fn show_instead(&mut self, asked: &Path, opened: &Path, sort: Sort) {
-        let Some(index) = self.index_of(asked) else {
-            return;
-        };
-        if crate::bayer::is_ours(opened) {
-            let raw = self.entries.remove(index);
-            self.gives_way_on.insert(raw.path.clone());
-            self.aside.push(raw);
-            self.gives_way_off.insert(opened.to_path_buf());
-            self.sources.insert(opened.to_path_buf(), crate::bayer::DngSource::One(asked.to_path_buf()));
-            if self.index_of(opened).is_none() {
-                if let Some(i) = self.aside.iter().position(|e| e.path == opened) {
-                    let entry = self.aside.remove(i);
-                    self.entries.push(entry);
-                } else {
-                    let ask = self.next_ask();
-                    if let Some(entry) = Entry::pending(opened, ask) {
-                        self.entries.push(entry);
-                    }
-                }
-                self.resort(sort);
-            }
+        if self.index_of(asked).is_none() {
             return;
         }
         self.entries.retain(|e| e.path != asked);
@@ -365,48 +291,18 @@ pub struct Listed {
     pub result: std::io::Result<Folder>,
 }
 
-/// The folder a listing sends: the scan, which files give way, and the
-/// checkbox's choice. `current` and `bayer` are the questions that read
-/// a file.
-fn listed_folder(
-    path: &Path,
-    sort: Sort,
-    generation: u64,
-    bayer_ls: bool,
-    current: impl Fn(&Path) -> bool,
-    bayer: impl Fn(&Path) -> bool,
-) -> std::io::Result<Folder> {
-    let mut folder = Folder::scan(path, sort, generation)?;
-    folder.pair(current, bayer);
-    folder.retile(bayer_ls, sort);
-    Ok(folder)
-}
-
 /// Read `path` on a thread named `mimizan-folder` and send the folder.
-/// The thread makes the path readable, lists it, and pairs a RAW with
-/// the DNG beside it. Dropping the receiver ends the thread quietly: the
-/// send finds nobody waiting and the thread returns.
-pub fn list(
-    generation: u64,
-    path: PathBuf,
-    sort: Sort,
-    bayer_ls: bool,
-    ctx: egui::Context,
-) -> Receiver<Listed> {
+/// The thread makes the path readable and lists it. Dropping the receiver
+/// ends the thread quietly: the send finds nobody waiting and the thread
+/// returns.
+pub fn list(generation: u64, path: PathBuf, sort: Sort, ctx: egui::Context) -> Receiver<Listed> {
     let (tx, rx) = channel();
     thread::Builder::new()
         .name("mimizan-folder".into())
         .spawn(move || {
             let asked = path.clone();
             let path = readable_path(&path);
-            let result = listed_folder(
-                &path,
-                sort,
-                generation,
-                bayer_ls,
-                crate::bayer::dng_is_current,
-                crate::bayer::is_bayer,
-            );
+            let result = Folder::scan(&path, sort, generation);
             let _ = tx.send(Listed { generation, asked, path, result });
             ctx.request_repaint();
         })
@@ -642,9 +538,6 @@ pub struct ThumbJob {
     pub modified: SystemTime,
     /// [`Entry::ask`] of the tile when it asked.
     pub ask: u32,
-    /// The Negative window's least-squares demosaic. A RAW whose DNG is
-    /// written is then the DNG, and with it off that DNG is not a tile.
-    pub bayer_ls: bool,
 }
 
 /// What the thumbnail thread has made in the folder scan it is on. The
@@ -825,36 +718,9 @@ fn make_thumb(job: &ThumbJob, cache: Option<&Path>, cameras_dir: &Path) -> Resul
         }
         return Ok(ThumbReady::Picture(thumb, Box::new(meta)));
     }
-    // The least-squares path: the RAW gives way to its DNG while the
-    // checkbox is on, and that DNG is not a tile while it is off. Two
-    // RAWs of one stem both keep their tiles: the DNG would be one file.
-    if job.bayer_ls {
-        // The folder is read for another file of the stem only when the
-        // DNG is there.
-        if !crate::bayer::is_ours(&job.path)
-            && crate::bayer::dng_is_current(&crate::bayer::dng_of(&job.path))
-            && crate::bayer::other_raw(&job.path).is_none()
-        {
-            return Ok(ThumbReady::Covered);
-        }
-    } else if crate::bayer::is_ours(&job.path) {
-        return Ok(ThumbReady::Covered);
-    }
     let key = cache_key(&job.path, job.size, job.modified);
     if let Some(hit) = cache.and_then(|d| cache_load(d, &key)) {
         return Ok(ThumbReady::Picture(hit.0, Box::new(hit.1)));
-    }
-    // The three full-size channels are what the darkroom opens. The strip
-    // shows the preview the DNG was written with, which is the camera's
-    // JPEG. Decoding the linear picture here left the tile on "…" for as
-    // long as that decode took, and a failure left it blank.
-    if crate::bayer::is_ours(&job.path) {
-        if let Some((thumb, meta)) = dng_preview(&job.path) {
-            if let Some(d) = cache {
-                cache_store(d, &key, &thumb, &meta);
-            }
-            return Ok(ThumbReady::Picture(thumb, Box::new(meta)));
-        }
     }
     // A header can state a frame whose 16-bit samples alone are more than
     // half the free memory. Reading those samples is the allocation the
@@ -894,60 +760,9 @@ fn make_thumb(job: &ThumbJob, cache: Option<&Path>, cameras_dir: &Path) -> Resul
     Ok(ThumbReady::Picture(thumb, Box::new(meta)))
 }
 
-/// The preview stored in a Bayer least-squares DNG, shrunk for the strip,
-/// and the size of the linear picture behind it. `None` when the file has
-/// neither a preview nor a thumbnail: the caller then bins the channels.
-fn dng_preview(path: &Path) -> Option<(Thumb, Meta)> {
-    use rawler::decoders::{RawDecodeParams, WellKnownIFD};
-    use rawler::tags::TiffCommonTag;
-    let source = mimizan_core::decode::raw_source(path).ok()?;
-    let decoder = rawler::get_decoder(&source).ok()?;
-    let params = RawDecodeParams::default();
-    let image = decoder
-        .preview_image(&source, &params)
-        .ok()
-        .flatten()
-        .or_else(|| decoder.thumbnail_image(&source, &params).ok().flatten())?;
-    let md = decoder.raw_metadata(&source, &params).ok();
-    // The same orientation the darkroom settles for this file. The preview
-    // is stored as the sensor held it; the tile is the picture upright.
-    let own = decoder
-        .ifd(WellKnownIFD::Root)
-        .ok()
-        .flatten()
-        .and_then(|ifd| {
-            ifd.get_entry(TiffCommonTag::Orientation)
-                .map(|entry| rawler::Orientation::from_u16(entry.force_usize(0) as u16))
-        })
-        .unwrap_or(rawler::Orientation::Unknown);
-    let exif = md.as_ref().and_then(|m| m.exif.orientation);
-    let image = turn_preview(image, mimizan_core::decode::settled_orientation(own, exif));
-    let thumb = thumb_from_image(image, THUMB_LONG_EDGE);
-    let (width, height) = decoder
-        .ifd(WellKnownIFD::Raw)
-        .ok()
-        .flatten()
-        .and_then(|ifd| {
-            let w = ifd.get_entry(TiffCommonTag::ImageWidth)?.force_usize(0);
-            let h = ifd.get_entry(TiffCommonTag::ImageLength)?.force_usize(0);
-            (w > 0 && h > 0).then_some((w, h))
-        })
-        .unwrap_or((thumb.width, thumb.height));
-    Some((
-        thumb,
-        Meta {
-            make: md.as_ref().map(|m| m.make.clone()).unwrap_or_default(),
-            model: md.as_ref().map(|m| m.model.clone()).unwrap_or_default(),
-            exposure: md.as_ref().map(mimizan_core::decode::exposure_from).unwrap_or_default(),
-            width,
-            height,
-            xtrans: false,
-        },
-    ))
-}
-
 /// `picture` turned upright by a TIFF orientation (1..=8). An unknown
 /// value leaves the stored pixels, which is how an untagged preview is shown.
+#[cfg(test)]
 fn turn_preview(mut picture: image::DynamicImage, orientation: u16) -> image::DynamicImage {
     let Some(turn) = u8::try_from(orientation).ok().and_then(image::metadata::Orientation::from_exif) else {
         return picture;
@@ -958,6 +773,7 @@ fn turn_preview(mut picture: image::DynamicImage, orientation: u16) -> image::Dy
 
 /// `picture` fitted so its long side is at most `long_edge`, as grey and
 /// as colour. The grey is the same weights the camera JPEG uses.
+#[cfg(test)]
 fn thumb_from_image(mut picture: image::DynamicImage, long_edge: usize) -> Thumb {
     let (w, h) = (picture.width() as usize, picture.height() as usize);
     let long = w.max(h).max(1);
@@ -1057,9 +873,15 @@ pub struct Persisted {
     /// The process a file opens in when it has no recipe: the plate
     /// (`true`) or the monochrome negative. `None` means monochrome.
     pub plate: Option<bool>,
-    /// Bayer files open through the least-squares demosaic. `None` means
-    /// the measured separation.
-    pub bayer_ls: Option<bool>,
+    /// Bayer files open through AMaZE, computed as the file opens, with
+    /// no DNG. `None` means off.
+    pub bayer_amaze: Option<bool>,
+    /// Bayer files open through RCD, computed as the file opens, with
+    /// no DNG. `None` means off. AMaZE, RCD and LMMSE are one choice.
+    pub bayer_rcd: Option<bool>,
+    /// Bayer files open through LMMSE, computed as the file opens, with
+    /// no DNG. `None` means off.
+    pub bayer_lmmse: Option<bool>,
     /// The plate's taking filters and primaries last used.
     pub plate_filters: Option<PlateFilters>,
     pub plate_space: Option<PlateSpace>,
@@ -1230,12 +1052,8 @@ mod tests {
         let mut folder = Folder {
             path: PathBuf::from("/photos"),
             entries: vec![named("DSCF1110.RAF"), named("DSCF1110.dng"), named("DSCF1111.RAF")],
-            aside: Vec::new(),
             generation: 1,
             asks: 0,
-            gives_way_on: HashSet::new(),
-            gives_way_off: HashSet::new(),
-            sources: HashMap::new(),
             subdirs: Vec::new(),
         };
         let raf = PathBuf::from("/photos/DSCF1110.RAF");
@@ -1296,112 +1114,6 @@ mod tests {
         }
         let photo = folder.entries.iter().find(|e| e.name == "photo.NEF").unwrap();
         assert_eq!(photo.size, b"raw-bytes".len() as u64);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    fn marked() -> mimizan_core::thumb::Thumb {
-        mimizan_core::thumb::Thumb { width: 1, height: 1, gray: vec![7], rgb: vec![1, 2, 3] }
-    }
-
-    /// Turning the checkbox and turning it back keeps each file's picture
-    /// and the name order.
-    #[test]
-    fn retile_keeps_the_pictures_and_the_order() {
-        let dir = std::env::temp_dir().join(format!("mimizan-retile-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir(&dir).unwrap();
-        let raw = dir.join("a.NEF");
-        let dng = dir.join("a.mimizan.dng");
-        std::fs::write(&raw, b"r").unwrap();
-        std::fs::write(&dng, b"d").unwrap();
-        std::fs::write(dir.join("b.NEF"), b"b").unwrap();
-        let mut folder = Folder::scan(&dir, Sort::Name, 1).unwrap();
-        for e in &mut folder.entries {
-            e.thumb = Some(marked());
-        }
-        folder.pair(|p| p == dng, |p| p == raw);
-        folder.retile(true, Sort::Name);
-        let names: Vec<&str> = folder.entries.iter().map(|e| e.name.as_str()).collect();
-        assert_eq!(names, ["a.mimizan.dng", "b.NEF"]);
-        assert_eq!(folder.aside.len(), 1);
-        assert_eq!(folder.aside[0].thumb.as_ref().map(|t| t.gray.as_slice()), Some(&[7][..]));
-        folder.retile(false, Sort::Name);
-        let names: Vec<&str> = folder.entries.iter().map(|e| e.name.as_str()).collect();
-        assert_eq!(names, ["a.NEF", "b.NEF"]);
-        assert!(folder.entries.iter().all(|e| e.thumb.as_ref().is_some_and(|t| t.gray == [7])));
-        assert_eq!(folder.aside[0].name, "a.mimizan.dng");
-        assert_eq!(folder.aside[0].thumb.as_ref().map(|t| t.gray.as_slice()), Some(&[7][..]));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// A picture that arrives after the checkbox moved its file aside is
-    /// kept with the file, and is there when the file comes back.
-    #[test]
-    fn a_thumbnail_reaches_a_file_the_checkbox_moved_aside() {
-        let dir = std::env::temp_dir().join(format!("mimizan-aside-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir(&dir).unwrap();
-        let raw = dir.join("a.NEF");
-        let dng = dir.join("a.mimizan.dng");
-        std::fs::write(&raw, b"r").unwrap();
-        std::fs::write(&dng, b"d").unwrap();
-        let mut folder = listed_folder(&dir, Sort::Name, 3, false, |p| p == dng, |p| p == raw).unwrap();
-        assert_eq!(folder.entries[0].path, raw);
-        // The RAW's picture is asked for, then the checkbox goes on.
-        folder.retile(true, Sort::Name);
-        assert_eq!(folder.aside[0].path, raw);
-        let picture = |generation, path: &Path| ThumbResult {
-            generation,
-            path: path.to_path_buf(),
-            result: Ok(ThumbReady::Picture(
-                marked(),
-                Box::new(Meta {
-                    make: String::new(),
-                    model: String::new(),
-                    width: 1,
-                    height: 1,
-                    exposure: Exposure::default(),
-                    xtrans: false,
-                }),
-            )),
-            ms: 0,
-        };
-        folder.take_thumb(picture(2, &raw));
-        assert!(folder.aside[0].thumb.is_none(), "an older scan's picture is not this file's");
-        folder.take_thumb(picture(3, &raw));
-        assert_eq!(folder.aside[0].state, ThumbState::Ready);
-        folder.retile(false, Sort::Name);
-        let back = folder.entries.iter().find(|e| e.path == raw).unwrap();
-        assert_eq!(back.thumb.as_ref().map(|t| t.gray.as_slice()), Some(&[7][..]));
-        // A failure is kept too, so the tile says "?" and does not wait.
-        folder.retile(true, Sort::Name);
-        folder.take_thumb(ThumbResult { generation: 3, path: raw.clone(), result: Err("no".into()), ms: 0 });
-        assert_eq!(folder.aside[0].state, ThumbState::Failed);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// A RAW replaced by the DNG just written comes back, picture and all,
-    /// when the checkbox goes off. It is not read again.
-    #[test]
-    fn show_instead_then_retile_brings_the_raw_back() {
-        let dir = std::env::temp_dir().join(format!("mimizan-instead-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir(&dir).unwrap();
-        let raw = dir.join("a.NEF");
-        let dng = dir.join("a.mimizan.dng");
-        std::fs::write(&raw, b"r").unwrap();
-        std::fs::write(&dng, b"d").unwrap();
-        let mut folder = Folder::scan(&dir, Sort::Name, 1).unwrap();
-        // The DNG was written after the listing.
-        folder.entries.retain(|e| e.path == raw);
-        folder.entries[0].thumb = Some(marked());
-        folder.show_instead(&raw, &dng, Sort::Name);
-        assert!(folder.aside.iter().any(|e| e.path == raw && e.thumb.is_some()));
-        folder.retile(false, Sort::Name);
-        let back = folder.entries.iter().find(|e| e.path == raw).unwrap();
-        assert_eq!(back.ask, 0);
-        assert_eq!(back.thumb.as_ref().map(|t| t.gray.as_slice()), Some(&[7][..]));
-        assert!(folder.aside.iter().any(|e| e.path == dng));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1563,7 +1275,6 @@ mod tests {
             size: 1,
             modified: SystemTime::UNIX_EPOCH,
             ask,
-            bayer_ls: false,
         };
         let mut made = Made::default();
         made.scan(1);
@@ -1604,7 +1315,6 @@ mod tests {
             size: e.size,
             modified: e.modified,
             ask: e.ask,
-            bayer_ls: false,
         };
         let pictured = folder.entries.iter().find(|e| e.path == raw).unwrap();
         assert!(made.first(&job(pictured)));
@@ -1623,9 +1333,8 @@ mod tests {
         assert_eq!(without_verbatim_prefix(Path::new("/home/dragan")), PathBuf::from("/home/dragan"));
     }
 
-    /// The thread lists the folder it was asked for. An empty DNG is not
-    /// one this build wrote, so the RAW stays when least squares is on.
-    /// The DNG gives way when it is off, because its one RAW is listed.
+    /// The thread lists the folder it was asked for. A `.mimizan.dng`
+    /// is a file of the folder, the same as any other DNG.
     #[test]
     fn a_listing_thread_sends_the_folder_it_was_asked_for() {
         let dir = std::env::temp_dir().join(format!("mimizan-list-{}", std::process::id()));
@@ -1634,41 +1343,14 @@ mod tests {
         std::fs::write(dir.join("a.NEF"), b"raw").unwrap();
         std::fs::write(dir.join("a.mimizan.dng"), b"dng").unwrap();
         std::fs::write(dir.join("note.jpg"), b"jpeg").unwrap();
-        for (on, shown) in [(false, vec!["a.NEF"]), (true, vec!["a.mimizan.dng", "a.NEF"])] {
-            let rx = list(7, dir.clone(), Sort::Name, on, egui::Context::default());
-            let listed = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
-            assert!(listing_is_current(listed.generation, 7, &listed.asked, Some(&dir)));
-            assert_eq!(listed.asked, dir);
-            let folder = listed.result.unwrap();
-            let names: Vec<&str> = folder.entries.iter().map(|e| e.name.as_str()).collect();
-            assert_eq!(names, shown);
-            let hidden: Vec<&str> = folder.aside.iter().map(|e| e.name.as_str()).collect();
-            assert_eq!(hidden, if on { Vec::new() } else { vec!["a.mimizan.dng"] });
-        }
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// The same listing hides the RAW when least squares is on and the
-    /// DNG when it is off. The questions are answered here, not from the
-    /// disk: the files are empty.
-    #[test]
-    fn a_listing_hides_the_file_the_checkbox_does_not_open() {
-        let dir = std::env::temp_dir().join(format!("mimizan-listed-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir(&dir).unwrap();
-        let raw = dir.join("a.NEF");
-        let dng = dir.join("a.mimizan.dng");
-        std::fs::write(&raw, b"raw").unwrap();
-        std::fs::write(&dng, b"dng").unwrap();
-        let on = listed_folder(&dir, Sort::Name, 1, true, |p| p == dng, |p| p == raw).unwrap();
-        assert_eq!(on.entries.len(), 1);
-        assert_eq!(on.entries[0].path, dng);
-        assert_eq!(on.aside.len(), 1);
-        assert_eq!(on.aside[0].path, raw);
-        let off = listed_folder(&dir, Sort::Name, 1, false, |p| p == dng, |p| p == raw).unwrap();
-        assert_eq!(off.entries.len(), 1);
-        assert_eq!(off.entries[0].path, raw);
-        assert_eq!(off.aside[0].path, dng);
+        let rx = list(7, dir.clone(), Sort::Name, egui::Context::default());
+        let listed = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        assert!(listing_is_current(listed.generation, 7, &listed.asked, Some(&dir)));
+        assert_eq!(listed.asked, dir);
+        let folder = listed.result.unwrap();
+        let mut names: Vec<&str> = folder.entries.iter().map(|e| e.name.as_str()).collect();
+        names.sort();
+        assert_eq!(names, vec!["a.NEF", "a.mimizan.dng"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

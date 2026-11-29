@@ -49,7 +49,14 @@ use tracing::info;
 pub enum Job {
     /// Decode and develop a file. `own` is the file the edit belongs to
     /// and the development the panel has for it ([`develop_for_open`]).
-    Open { path: PathBuf, own: Option<(PathBuf, Develop)>, cameras_dir: PathBuf, bayer_ls: bool },
+    Open {
+        path: PathBuf,
+        own: Option<(PathBuf, Develop)>,
+        cameras_dir: PathBuf,
+        bayer_amaze: bool,
+        bayer_rcd: bool,
+        bayer_lmmse: bool,
+    },
     /// Develop the already decoded frame again with other parameters. The
     /// frame alone, not the session: the UI may let the session go while
     /// this runs, so its planes are not held beside the new ones.
@@ -236,13 +243,13 @@ fn run_heavy(job: Job, events: &Sender<Event>, ctx: &egui::Context) -> Result<Ev
         ctx.request_repaint();
     };
     match job {
-        Job::Open { path, own, cameras_dir, bayer_ls } => {
-            match open(&path, own.as_ref(), &cameras_dir, bayer_ls, &status) {
+        Job::Open { path, own, cameras_dir, bayer_amaze, bayer_rcd, bayer_lmmse } => {
+            match open(&path, own.as_ref(), &cameras_dir, bayer_amaze, bayer_rcd, bayer_lmmse, &status) {
                 Ok(s) => Ok(Event::Opened(Arc::new(s))),
                 // The decoded frame is gone with the error; the UI decodes it
                 // again once it has made room.
                 Err(e) if e.is::<Refused>() => Ok(Event::Refused {
-                    job: Box::new(Job::Open { path, own, cameras_dir, bayer_ls }),
+                    job: Box::new(Job::Open { path, own, cameras_dir, bayer_amaze, bayer_rcd, bayer_lmmse }),
                     message: format!("{e:#}"),
                 }),
                 Err(e) => Err(e),
@@ -272,6 +279,12 @@ pub struct Redevelop {
     pub decode_ms: u128,
     pub camera_file: Option<CameraFile>,
     pub camera_file_path: Option<PathBuf>,
+    /// The open frame was made by AMaZE. A re-development keeps that.
+    pub from_amaze: bool,
+    /// The open frame was made by RCD. A re-development keeps that.
+    pub from_rcd: bool,
+    /// The open frame was made by LMMSE. A re-development keeps that.
+    pub from_lmmse: bool,
 }
 
 impl Redevelop {
@@ -282,6 +295,9 @@ impl Redevelop {
             decode_ms: s.negative.info.timing.decode_ms,
             camera_file: s.camera_file.clone(),
             camera_file_path: s.camera_file_path.clone(),
+            from_amaze: s.from_amaze,
+            from_rcd: s.from_rcd,
+            from_lmmse: s.from_lmmse,
         }
     }
 }
@@ -426,9 +442,9 @@ pub fn sidecar_of(raw: &Path) -> Option<PathBuf> {
 /// lost) comes back as the panel has it.
 ///
 /// `opened` is the file that is read, which is not always the one that
-/// was asked for: an X-Trans RAF, and a Bayer file under *least-squares
-/// demosaic*, open as the DNG beside them, and that DNG has its own
-/// recipe. `beside` reads it, and is not asked for the edit's own file.
+/// was asked for: an X-Trans RAF opens as the DNG beside it, and that DNG
+/// has its own recipe. `beside` reads it, and is not asked for the edit's
+/// own file.
 pub fn develop_for_open(
     own: Option<&(PathBuf, Develop)>,
     opened: &Path,
@@ -450,7 +466,9 @@ fn open(
     path: &Path,
     own: Option<&(PathBuf, Develop)>,
     cameras_dir: &Path,
-    bayer_ls: bool,
+    bayer_amaze: bool,
+    bayer_rcd: bool,
+    bayer_lmmse: bool,
     status: &dyn Fn(String),
 ) -> Result<Session> {
     // An X-Trans RAF is opened as the DNG beside it. The first time, that
@@ -458,7 +476,7 @@ fn open(
     match crate::fuji::place(path) {
         crate::fuji::Place::Ready(dng) => {
             status(format!("opening {}", dng.display()));
-            return open(&dng, own, cameras_dir, false, status);
+            return open(&dng, own, cameras_dir, false, false, false, status);
         }
         crate::fuji::Place::Taken(dng) => {
             return Err(anyhow::Error::msg(crate::fuji::taken_sentence(&dng)));
@@ -532,63 +550,13 @@ fn open(
                 }
             };
             status(format!("opening {}", head.dng.display()));
-            let mut session = open(&head.dng, own, cameras_dir, false, status)?;
+            let mut session = open(&head.dng, own, cameras_dir, false, false, false, status)?;
             session.note = report.map(|r| crate::fuji::written_note(&r));
             return Ok(session);
         }
         crate::fuji::Place::NotXtrans => {}
     }
-    // The same way, when the Negative window asks for it: a Bayer file is
-    // written once as a linear DNG and that DNG is what opens. Two RAWs
-    // of one stem would share that one DNG, so neither of them uses it.
     let mut open_note = None;
-    if bayer_ls {
-        match crate::bayer::place(path) {
-            crate::bayer::Place::Ready(dng) => {
-                status(format!("opening {}", dng.display()));
-                return open(&dng, own, cameras_dir, false, status);
-            }
-            crate::bayer::Place::Needs(head) => {
-                let need = crate::fuji::convert_memory(head.width, head.height);
-                let room = Room::read();
-                if !room.holds(need) {
-                    let name = path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
-                    return Err(anyhow::Error::new(refused(
-                        &name,
-                        "converted",
-                        head.width,
-                        head.height,
-                        "the DNG is written",
-                        need,
-                        room,
-                    )));
-                }
-                if room.on_swap(need) {
-                    status("the swap holds the rest".into());
-                }
-                if head.dng.is_file() && !crate::bayer::dng_is_ready(&head.dng) {
-                    let _ = std::fs::remove_file(&head.dng);
-                }
-                match crate::bayer::write(&head, status) {
-                    Ok(note) => {
-                        status(format!("opening {}", head.dng.display()));
-                        let mut session = open(&head.dng, own, cameras_dir, false, status)?;
-                        session.note = Some(note);
-                        return Ok(session);
-                    }
-                    // Another window finished this build's DNG between the
-                    // check and the write. An older build's file is not it.
-                    Err(_) if crate::bayer::dng_is_current(&head.dng) => {
-                        status(format!("opening {}", head.dng.display()));
-                        return open(&head.dng, own, cameras_dir, false, status);
-                    }
-                    Err(e) => open_note = Some(crate::bayer::unwritten_note(&e)),
-                }
-            }
-            crate::bayer::Place::Shared(other) => open_note = Some(crate::bayer::shared_note(&other)),
-            crate::bayer::Place::NotBayer => {}
-        }
-    }
     status(format!("decoding {}", path.display()));
     let t = Instant::now();
     // The size is known before the pixels. A file the machine cannot hold
@@ -600,6 +568,82 @@ fn open(
     let frame = pipeline::decode(path).with_context(|| format!("decoding {}", path.display()))?;
     let decode_ms = t.elapsed().as_millis();
     check_memory(path, &frame, status)?;
+    // AMaZE, RCD or LMMSE, when that checkbox is on: the three channels
+    // are computed here and the file that was asked for stays the file.
+    // The development that follows is the one a linear DNG gets. AMaZE
+    // runs when it was asked for, otherwise RCD, otherwise LMMSE.
+    let mut from_amaze = false;
+    let mut from_rcd = false;
+    let mut from_lmmse = false;
+    let frame = if matches!(frame.kind, SensorKind::Bayer(_)) && (bayer_amaze || bayer_rcd || bayer_lmmse) {
+        let mut need = mimizan_core::pipeline::develop_memory(frame.width, frame.height, SensorKind::Rgb);
+        if !bayer_amaze && !bayer_rcd {
+            need = need.saturating_add(mimizan_cli::lmmse::working_bytes(frame.width, frame.height));
+        }
+        check_hold(path, frame.width, frame.height, need, status)?;
+        if bayer_amaze {
+            status("demosaicing with AMaZE".into());
+            match mimizan_cli::amaze::rgb_frame(&frame) {
+                Ok(opened) => {
+                    let pixels = opened.frame.width.saturating_mul(opened.frame.height).max(1);
+                    open_note = Some(format!(
+                        "AMaZE in {:.0} s, {:.3}% burnt out and kept",
+                        opened.seconds,
+                        100.0 * opened.burnt as f64 / pixels as f64
+                    ));
+                    from_amaze = true;
+                    opened.frame
+                }
+                Err(reason) => {
+                    open_note = Some(format!(
+                        "AMaZE was not used ({reason}); this file is on the measured separation"
+                    ));
+                    frame
+                }
+            }
+        } else if bayer_rcd {
+            status("demosaicing with RCD".into());
+            match mimizan_cli::rcd::rgb_frame(&frame) {
+                Ok(opened) => {
+                    let pixels = opened.frame.width.saturating_mul(opened.frame.height).max(1);
+                    open_note = Some(format!(
+                        "RCD in {:.0} s, {:.3}% burnt out and kept",
+                        opened.seconds,
+                        100.0 * opened.burnt as f64 / pixels as f64
+                    ));
+                    from_rcd = true;
+                    opened.frame
+                }
+                Err(reason) => {
+                    open_note =
+                        Some(format!("RCD was not used ({reason}); this file is on the measured separation"));
+                    frame
+                }
+            }
+        } else {
+            status("demosaicing with LMMSE".into());
+            match mimizan_cli::lmmse::rgb_frame(&frame) {
+                Ok(opened) => {
+                    let pixels = opened.frame.width.saturating_mul(opened.frame.height).max(1);
+                    open_note = Some(format!(
+                        "LMMSE in {:.0} s, {:.3}% burnt out and kept",
+                        opened.seconds,
+                        100.0 * opened.burnt as f64 / pixels as f64
+                    ));
+                    from_lmmse = true;
+                    opened.frame
+                }
+                Err(reason) => {
+                    open_note = Some(format!(
+                        "LMMSE was not used ({reason}); this file is on the measured separation"
+                    ));
+                    frame
+                }
+            }
+        }
+    } else {
+        frame
+    };
     let frame = Arc::new(frame);
 
     // The camera file only supplies suggested weights and the USM amount;
@@ -616,13 +660,24 @@ fn open(
     let mut session =
         develop_frame(path.to_path_buf(), frame, decode_ms, camera_file, camera_file_path, develop, status)?;
     session.note = open_note;
+    session.from_amaze = from_amaze;
+    session.from_rcd = from_rcd;
+    session.from_lmmse = from_lmmse;
     Ok(session)
 }
 
 /// The memory was checked by the caller, which still has the job to send
 /// back when it does not fit.
 fn redevelop(r: Redevelop, develop: Develop, status: &dyn Fn(String)) -> Result<Session> {
-    develop_frame(r.path, r.frame, r.decode_ms, r.camera_file, r.camera_file_path, develop, status)
+    let from_amaze = r.from_amaze;
+    let from_rcd = r.from_rcd;
+    let from_lmmse = r.from_lmmse;
+    let mut session =
+        develop_frame(r.path, r.frame, r.decode_ms, r.camera_file, r.camera_file_path, develop, status)?;
+    session.from_amaze = from_amaze;
+    session.from_rcd = from_rcd;
+    session.from_lmmse = from_lmmse;
+    Ok(session)
 }
 
 fn develop_frame(
@@ -660,6 +715,9 @@ fn develop_frame(
         preview,
         raw_hist,
         note: None,
+        from_amaze: false,
+        from_rcd: false,
+        from_lmmse: false,
     })
 }
 
@@ -1797,6 +1855,9 @@ mod tests {
             preview,
             raw_hist,
             note: None,
+            from_amaze: false,
+            from_rcd: false,
+            from_lmmse: false,
         }
     }
 
@@ -1906,7 +1967,9 @@ mod tests {
             path: "none.nef".into(),
             own: None,
             cameras_dir: PathBuf::new(),
-            bayer_ls: false,
+            bayer_amaze: false,
+            bayer_rcd: false,
+            bayer_lmmse: false,
         });
         assert!(!heavy.writing(), "opening a file writes none");
         heavy.send(export_job(&session, "a.tif".into()));
