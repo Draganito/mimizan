@@ -11,9 +11,9 @@ No account. No network. The pictures stay on your computer.
 
 **Computer**
 
-- [Linux (Debian/Ubuntu)](https://github.com/Draganito/mimizan/releases/download/v0.99.1/mimizan_0.99.1-1_amd64.deb) — open the file, or `sudo apt install ./mimizan_0.99.1-1_amd64.deb`
-- [Windows](https://github.com/Draganito/mimizan/releases/download/v0.99.1/mimizan-0.99.1-x86_64-windows.zip) — unzip it and start `mimizan-gui.exe`. `mimizan-compare.exe` is in the same folder; the Store package has no loupe. Leave `cameras` and `look` next to the programs. Or the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5).
-- [Mac, Apple silicon](https://github.com/Draganito/mimizan/releases/download/v0.99.1/mimizan-0.99.1-aarch64-macos.zip) — unzip it. `mimizan-compare` sits next to `Mimizan Lab.app`. macOS blocks the unsigned download and says the app is damaged. Open a Terminal next to the app and run:
+- [Linux (Debian/Ubuntu)](https://github.com/Draganito/mimizan/releases/download/v0.99.2/mimizan_0.99.2-1_amd64.deb) — open the file, or `sudo apt install ./mimizan_0.99.2-1_amd64.deb`
+- [Windows](https://github.com/Draganito/mimizan/releases/download/v0.99.2/mimizan-0.99.2-x86_64-windows.zip) — unzip it and start `mimizan-gui.exe`. `mimizan-compare.exe` is in the same folder; the Store package has no loupe. Leave `cameras` and `look` next to the programs. Or the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5).
+- [Mac, Apple silicon](https://github.com/Draganito/mimizan/releases/download/v0.99.2/mimizan-0.99.2-aarch64-macos.zip) — unzip it. `mimizan-compare` sits next to `Mimizan Lab.app`. macOS blocks the unsigned download and says the app is damaged. Open a Terminal next to the app and run:
 
 ```bash
 xattr -cr "Mimizan Lab.app" mimizan-compare && codesign --force --deep -s - "Mimizan Lab.app" && codesign --force -s - mimizan-compare
@@ -29,7 +29,8 @@ Then open the app (right-click, Open). The TestFlight build is signed and does n
 ## On the computer
 
 Drop a RAW file or a folder on the window. Or open one. NEF, CR2, CR3,
-ARW, DNG, RAF, and the usual Bayer formats.
+ARW, DNG, RAF, and the usual Bayer formats. On Windows, the drive letter
+in the film strip opens the other drives.
 
 ![The window: the picture in the middle, Negative on the left, Enlarger below, Print on the right](gui.jpg)
 

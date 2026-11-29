@@ -6,7 +6,9 @@
 //! console. The command-line program stays a console program.
 
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
-#![forbid(unsafe_code)]
+// `unsafe` stays denied. `drives` allows it for the kernel32 calls that
+// list the Windows volumes. Nothing else may use it.
+#![deny(unsafe_code)]
 
 use std::sync::Arc;
 
@@ -14,6 +16,7 @@ mod app;
 mod browser;
 mod brush;
 mod cpu;
+mod drives;
 mod edit;
 mod filter_strip;
 mod fuji;

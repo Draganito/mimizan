@@ -1057,6 +1057,17 @@ pub struct App {
     enlarger_h: Option<f32>,
     /// RAW counts of the strip's subfolders, arriving in the background.
     dir_counts: Option<std::sync::mpsc::Receiver<(u64, PathBuf, usize)>>,
+    /// Windows volumes for the drive menu. Empty until the thread answers.
+    #[cfg(windows)]
+    drives: Vec<crate::drives::Volume>,
+    /// The volume query under way. None before the first one and after it
+    /// has answered.
+    #[cfg(windows)]
+    drive_scan: Option<std::sync::mpsc::Receiver<Vec<crate::drives::Volume>>>,
+    /// When the last answer arrived. Opening the menu asks again once this
+    /// is a few seconds old, so a drive plugged in since is there.
+    #[cfg(windows)]
+    drives_at: Option<std::time::Instant>,
     /// Priority list last sent to the thumbnail worker.
     last_wanted: Vec<PathBuf>,
     /// The folder on screen has not sent its thumbnail list yet. A listing
@@ -1401,6 +1412,12 @@ impl App {
             waiting: [false; 3],
             enlarger_h: None,
             dir_counts: None,
+            #[cfg(windows)]
+            drives: Vec::new(),
+            #[cfg(windows)]
+            drive_scan: None,
+            #[cfg(windows)]
+            drives_at: None,
             last_wanted: Vec::new(),
             listing_unsent: false,
             scroll_to_selected: false,
@@ -7258,6 +7275,119 @@ fn crumb_label(path: &Path) -> String {
     }
 }
 
+/// The drive letter as a menu of the volumes Windows has. `current` is the
+/// letter of this crumb, or none when the path has no letter (a network
+/// folder, or no folder yet) and the menu stands in front of it.
+#[cfg(windows)]
+fn drive_menu(
+    ui: &mut egui::Ui,
+    current: Option<&str>,
+    volumes: &[crate::drives::Volume],
+    strong: bool,
+    scanning: bool,
+    menu_open: &mut bool,
+) -> Option<PathBuf> {
+    let caption = match current {
+        Some(letter) => format!("{letter} ⏷"),
+        None => "Drives ⏷".to_string(),
+    };
+    let mut text = RichText::new(caption);
+    if strong {
+        text = text.strong();
+    }
+    let menu = ui.menu_button(text, |ui| {
+        ui.set_min_width(160.0);
+        let entries = crate::drives::menu_volumes(volumes, current);
+        if entries.is_empty() {
+            let waiting = if scanning { "Reading the drives…" } else { "No drive" };
+            ui.label(RichText::new(waiting).weak());
+            return None;
+        }
+        let mut chosen = None;
+        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+            for volume in &entries {
+                let here = current.is_some_and(|letter| letter.eq_ignore_ascii_case(&volume.letter));
+                let line = crate::drives::volume_line(&volume.letter, &volume.label);
+                if ui.selectable_label(here, line).clicked() {
+                    chosen = Some(volume.root.clone());
+                    ui.close();
+                }
+            }
+        });
+        chosen
+    });
+    if menu.inner.is_some() {
+        *menu_open = true;
+    }
+    menu.response.on_hover_text("Open a drive");
+    menu.inner.flatten()
+}
+
+/// The breadcrumb of `path`. Ancestors are buttons when `buttons` is set
+/// and the sandbox allows them; while a listing is read they are labels,
+/// except the Windows drive, which stays a menu so a slow volume can be
+/// left. The chosen folder, when a step was clicked.
+#[cfg_attr(not(windows), allow(unused_variables))]
+fn folder_crumbs(
+    ui: &mut egui::Ui,
+    path: &Path,
+    buttons: bool,
+    grant_root: Option<&Path>,
+    volumes: &[crate::drives::Volume],
+    scanning: bool,
+    menu_open: &mut bool,
+) -> Option<PathBuf> {
+    let mut go_to = None;
+    #[cfg(windows)]
+    if crate::drives::drive_letter(path).is_none() {
+        if let Some(root) = drive_menu(ui, None, volumes, false, scanning, menu_open) {
+            go_to = Some(root);
+        }
+    }
+    let comps: Vec<PathBuf> = path.ancestors().map(Path::to_path_buf).collect();
+    for anc in comps.iter().rev() {
+        let name = crumb_label(anc);
+        if name.is_empty() {
+            continue;
+        }
+        let last = anc.as_path() == path;
+        #[cfg(windows)]
+        if crate::drives::is_drive_root(anc) {
+            // A sandbox that does not cover the drive keeps the old text.
+            // While the listing is read the menu stays, so the drive can
+            // still be changed.
+            let allowed = !buttons || crumb_is_open(sandboxed(), grant_root, anc, last);
+            if !allowed {
+                ui.label(RichText::new(name).weak());
+            } else if let Some(root) = drive_menu(ui, Some(&name), volumes, last, scanning, menu_open) {
+                go_to = Some(root);
+            }
+            if !last {
+                ui.label(RichText::new("›").weak());
+            }
+            continue;
+        }
+        if !buttons {
+            let text = if last { RichText::new(name).strong() } else { RichText::new(name).weak() };
+            ui.label(text);
+        } else {
+            let allowed = crumb_is_open(sandboxed(), grant_root, anc, last);
+            if !allowed {
+                ui.label(RichText::new(name).weak());
+            } else {
+                let text = if last { RichText::new(name).strong() } else { RichText::new(name) };
+                if ui.add(egui::Button::new(text).frame(false)).clicked() && !last {
+                    go_to = Some(anc.clone());
+                }
+            }
+        }
+        if !last {
+            ui.label(RichText::new("›").weak());
+        }
+    }
+    go_to
+}
+
 /// The widest of `8×10` and `10×8`, in the button font.
 fn widest_frame_text(ui: &egui::Ui) -> f32 {
     let font = egui::TextStyle::Button.resolve(ui.style());
@@ -7516,6 +7646,48 @@ impl App {
         }
     }
 
+    /// Take whatever the volume thread has finished, and start the first
+    /// query. A later query waits until the menu is opened and the last
+    /// answer is old (`refresh_drives`).
+    #[cfg(windows)]
+    fn take_drives(&mut self) {
+        let scan = self.drive_scan.take();
+        if let Some(rx) = scan {
+            let mut disconnected = false;
+            loop {
+                match rx.try_recv() {
+                    Ok(volumes) => {
+                        self.drives = volumes;
+                        self.drives_at = Some(std::time::Instant::now());
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        disconnected = true;
+                        break;
+                    }
+                }
+            }
+            if !disconnected {
+                self.drive_scan = Some(rx);
+            } else if self.drives_at.is_none() {
+                self.drives_at = Some(std::time::Instant::now());
+            }
+        }
+        if self.drive_scan.is_none() && self.drives_at.is_none() {
+            self.drive_scan = Some(crate::drives::scan(self.ctx.clone()));
+        }
+    }
+
+    /// Ask again while the menu is open, once the last answer is a few
+    /// seconds old. A scan that is still running is left to finish.
+    #[cfg(windows)]
+    fn refresh_drives(&mut self) {
+        let stale = self.drives_at.is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(3));
+        if self.drive_scan.is_none() && stale {
+            self.drive_scan = Some(crate::drives::scan(self.ctx.clone()));
+        }
+    }
+
     fn strip_bar(&mut self, ui: &mut egui::Ui) {
         let mut go_to: Option<PathBuf> = None;
         let mut rescan = false;
@@ -7524,6 +7696,17 @@ impl App {
         #[cfg(not(target_os = "macos"))]
         let choose = false;
         let grant_root = self.grant_root();
+        #[cfg(windows)]
+        self.take_drives();
+        #[cfg(windows)]
+        let drive_list = self.drives.clone();
+        #[cfg(windows)]
+        let scanning = self.drive_scan.is_some();
+        #[cfg(not(windows))]
+        let drive_list: Vec<crate::drives::Volume> = Vec::new();
+        #[cfg(not(windows))]
+        let scanning = false;
+        let mut menu_open = false;
         ui.horizontal(|ui| {
             #[cfg(target_os = "macos")]
             if ui.small_button("Open").on_hover_text("Choose a folder of negatives").clicked() {
@@ -7533,25 +7716,27 @@ impl App {
                 // The path that was asked for, in the breadcrumb's place,
                 // until the listing arrives. The controls on the right stay.
                 if let Some(path) = self.folder_asked.clone() {
-                    let comps: Vec<PathBuf> = path.ancestors().map(Path::to_path_buf).collect();
-                    for anc in comps.iter().rev() {
-                        let name = crumb_label(anc);
-                        if name.is_empty() {
-                            continue;
-                        }
-                        let last = anc == &path;
-                        let text =
-                            if last { RichText::new(name).strong() } else { RichText::new(name).weak() };
-                        ui.label(text);
-                        if !last {
-                            ui.label(RichText::new("›").weak());
-                        }
+                    if let Some(root) = folder_crumbs(
+                        ui,
+                        &path,
+                        false,
+                        grant_root.as_deref(),
+                        &drive_list,
+                        scanning,
+                        &mut menu_open,
+                    ) {
+                        go_to = Some(root);
                     }
                     ui.label(RichText::new("reading…").weak());
                 }
             } else {
                 match &self.folder {
                     None => {
+                        #[cfg(windows)]
+                        if let Some(root) = drive_menu(ui, None, &drive_list, false, scanning, &mut menu_open)
+                        {
+                            go_to = Some(root);
+                        }
                         let text = if sandboxed() {
                             "No folder. Open a folder, or drop one on the window."
                         } else {
@@ -7561,28 +7746,19 @@ impl App {
                     }
                     Some(f) => {
                         // Breadcrumb: every ancestor is a button. The root is `/`
-                        // on Unix and the drive (`C:`) on Windows. Above a sandbox
-                        // grant the steps stay visible and are not buttons.
-                        let comps: Vec<PathBuf> = f.path.ancestors().map(Path::to_path_buf).collect();
-                        for anc in comps.iter().rev() {
-                            let name = crumb_label(anc);
-                            if name.is_empty() {
-                                continue;
-                            }
-                            let last = anc == &f.path;
-                            let allowed = crumb_is_open(sandboxed(), grant_root.as_deref(), anc, last);
-                            if !allowed {
-                                ui.label(RichText::new(name).weak());
-                            } else {
-                                let text =
-                                    if last { RichText::new(name).strong() } else { RichText::new(name) };
-                                if ui.add(egui::Button::new(text).frame(false)).clicked() && !last {
-                                    go_to = Some(anc.clone());
-                                }
-                            }
-                            if !last {
-                                ui.label(RichText::new("›").weak());
-                            }
+                        // on Unix. On Windows the drive letter is the menu of the
+                        // other drives. Above a sandbox grant the steps stay
+                        // visible and are not buttons.
+                        if let Some(root) = folder_crumbs(
+                            ui,
+                            &f.path,
+                            true,
+                            grant_root.as_deref(),
+                            &drive_list,
+                            scanning,
+                            &mut menu_open,
+                        ) {
+                            go_to = Some(root);
                         }
                         // Going down: the subfolders of the current one as a menu.
                         if !f.subdirs.is_empty() {
@@ -7648,6 +7824,10 @@ impl App {
                 ui.label(RichText::new("sort").weak());
             });
         });
+        #[cfg(windows)]
+        if menu_open {
+            self.refresh_drives();
+        }
         if choose {
             #[cfg(target_os = "macos")]
             self.choose_folder();
