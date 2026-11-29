@@ -4,7 +4,7 @@ I made this so you can develop naturally looking photographs, the way they were 
 
 The name is the beach where I had the idea. I am an analog photographer, and I wrote it first for myself, so I could move to a digital camera and still keep the charm of the lens. I want the photographs to look analog and natural, and to stay real.
 
-![Mimizan Lab in the plate process: a cabin on the Swedish coast, a photograph by seume (CC0) from a Sony ILCE-6000. The film strip along the top, the colour print in the middle, and the enlarger below, with Monochrome and Plate in its title.](docs/gui.jpg)
+![Mimizan Lab in the plate process: a cabin on the Swedish coast, a photograph by seume (CC0) from a Sony ILCE-6000. The colour print in the middle, the enlarger below with Monochrome and Plate in its title, and the film strip along the bottom.](docs/gui.jpg)
 
 You open a colour file, and I ask you one thing. Monochrome, or Plate. Plate is the colour print.
 
@@ -14,7 +14,7 @@ You can crop, straighten, and dodge and burn. I do those in the darkroom too.
 
 I put three taking filters with the enlarger. *Camera* is the manufacturer's matrix. *Channels* is neutral. *Wratten* stands in for the old filters.
 
-I read a Bayer file so that what the lens drew stays: the colour lifted off, the measured light kept. On a Fuji file I estimate the colour, and I do the same when you turn a demosaic on, because you would rather take the classic path. The darkroom stays.
+I read a Bayer file by frequency separation, and this is the first application that prints that way. The colour is lifted off and the measured light is kept, so the grey holds what the lens drew and nothing guessed, and the drawing stays finer. On a Fuji file I estimate the colour, and I do the same when you turn a demosaic on, because you would rather take the classic path. The darkroom stays.
 
 I kept the enlarger small on purpose. At it you have the grade, the time, the tint, and the work of your hands. Those can make a stronger print of a weak negative. They cannot conjure a photograph that was never taken. I want the thinking done when you release the shutter.
 
