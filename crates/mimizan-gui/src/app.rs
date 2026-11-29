@@ -10,7 +10,7 @@ use crate::edit::{Edit, History};
 use crate::filter_strip::{self, filter_ink, filter_short, filter_strip, Field};
 use crate::histogram::{histogram_widget, raw_histogram_widget};
 use crate::lamp_bar::{lamp_bar, Lamp};
-use crate::paper_strip::paper_strip;
+use crate::paper_strip::{grade_hint_advance, grade_hint_shows, paper_strip};
 use crate::session::{
     detail_step, DetailAsk, Histogram, PlateView, Screen, Session, ViewParams, DETAIL_MARGIN,
 };
@@ -893,6 +893,7 @@ fn opening_memory(
     current: Option<u64>,
     bayer_demosaic: bool,
     lmmse: bool,
+    dht: bool,
 ) -> Option<u64> {
     target
         .map(|(w, h, xtrans)| {
@@ -903,6 +904,8 @@ fn opening_memory(
                     mimizan_core::pipeline::develop_memory(w, h, mimizan_core::decode::SensorKind::Rgb);
                 if lmmse {
                     develop.saturating_add(mimizan_cli::lmmse::working_bytes(w, h))
+                } else if dht {
+                    develop.saturating_add(mimizan_cli::dht::working_bytes(w, h))
                 } else {
                     develop
                 }
@@ -913,15 +916,26 @@ fn opening_memory(
         .or(current)
 }
 
-/// AMaZE, RCD and LMMSE are one choice. A settings file that asks for
-/// more than one keeps AMaZE, and otherwise RCD.
-fn one_bayer_demosaic(amaze: bool, rcd: bool, lmmse: bool) -> (bool, bool, bool) {
+/// AMaZE, RCD, LMMSE, DCB and DHT are one choice. A settings file that
+/// asks for more than one keeps AMaZE, and otherwise RCD, then LMMSE,
+/// then DCB, then DHT.
+fn one_bayer_demosaic(
+    amaze: bool,
+    rcd: bool,
+    lmmse: bool,
+    dcb: bool,
+    dht: bool,
+) -> (bool, bool, bool, bool, bool) {
     if amaze {
-        (true, false, false)
+        (true, false, false, false, false)
     } else if rcd {
-        (false, true, false)
+        (false, true, false, false, false)
+    } else if lmmse {
+        (false, false, true, false, false)
+    } else if dcb {
+        (false, false, false, true, false)
     } else {
-        (false, false, lmmse)
+        (false, false, false, false, dht)
     }
 }
 
@@ -1003,11 +1017,19 @@ pub struct App {
     /// Bayer files open through AMaZE. The three channels are computed as
     /// the file opens and the RAW stays the file. Off, the measured separation.
     bayer_amaze: bool,
-    /// Bayer files open through RCD, the same way. AMaZE, RCD and LMMSE
-    /// are one choice: turning one on turns the others off.
+    /// Bayer files open through RCD, the same way. AMaZE, RCD, LMMSE, DCB
+    /// and DHT are one choice: turning one on turns the others off.
     bayer_rcd: bool,
     /// Bayer files open through LMMSE, the same way.
     bayer_lmmse: bool,
+    /// Bayer files open through DCB, the same way. Two iterations and no
+    /// enhance, the measured RawTherapee setting.
+    bayer_dcb: bool,
+    /// Bayer files open through DHT, the same way.
+    bayer_dht: bool,
+    /// Moves of the paper strip that changed the grade or the exposure.
+    /// The sentence in the strip stays while this is under three.
+    grade_moves: u8,
     /// The plate's filters and primaries last chosen, so switching the
     /// process back on returns to them.
     plate_last: PlateParams,
@@ -1333,10 +1355,12 @@ impl App {
         let persisted = loaded.settings;
         let unread_settings = loaded.unread;
         let strip_height = persisted.strip_height.unwrap_or(STRIP_HEIGHT).clamp(STRIP_MIN_H, STRIP_MAX_H);
-        let (bayer_amaze, bayer_rcd, bayer_lmmse) = one_bayer_demosaic(
+        let (bayer_amaze, bayer_rcd, bayer_lmmse, bayer_dcb, bayer_dht) = one_bayer_demosaic(
             persisted.bayer_amaze.unwrap_or(false),
             persisted.bayer_rcd.unwrap_or(false),
             persisted.bayer_lmmse.unwrap_or(false),
+            persisted.bayer_dcb.unwrap_or(false),
+            persisted.bayer_dht.unwrap_or(false),
         );
         let mut app = Self {
             heavy: Heavy::spawn(cc.egui_ctx.clone()),
@@ -1361,6 +1385,9 @@ impl App {
             bayer_amaze,
             bayer_rcd,
             bayer_lmmse,
+            bayer_dcb,
+            bayer_dht,
+            grade_moves: persisted.grade_moves,
             plate_last: PlateParams {
                 filters: persisted.plate_filters.unwrap_or_default(),
                 space: persisted.plate_space.unwrap_or_default(),
@@ -1536,6 +1563,9 @@ impl App {
             bayer_amaze: Some(self.bayer_amaze),
             bayer_rcd: Some(self.bayer_rcd),
             bayer_lmmse: Some(self.bayer_lmmse),
+            bayer_dcb: Some(self.bayer_dcb),
+            bayer_dht: Some(self.bayer_dht),
+            grade_moves: self.grade_moves,
             plate_filters: Some(self.plate_last.filters),
             plate_space: Some(self.plate_last.space),
             ruler: Some(self.ruler),
@@ -3430,8 +3460,9 @@ impl App {
         if let Some(need) = opening_memory(
             target,
             current,
-            self.bayer_amaze || self.bayer_rcd || self.bayer_lmmse,
+            self.bayer_amaze || self.bayer_rcd || self.bayer_lmmse || self.bayer_dcb || self.bayer_dht,
             self.bayer_lmmse,
+            self.bayer_dht,
         ) {
             self.make_room(need);
         }
@@ -3446,6 +3477,8 @@ impl App {
             bayer_amaze: self.bayer_amaze,
             bayer_rcd: self.bayer_rcd,
             bayer_lmmse: self.bayer_lmmse,
+            bayer_dcb: self.bayer_dcb,
+            bayer_dht: self.bayer_dht,
         });
     }
 
@@ -4470,13 +4503,13 @@ impl App {
     }
 
     /// Two rows of one height. The first is what is shown: the film
-    /// strip, the three panels in the order of the steps and the process
-    /// on the left, the way back on the right, the note in what is left.
-    /// The second is what is done to the picture: the turn and the two
-    /// tools, and beside them only what the tool in the hand needs. With
-    /// no tool in the hand it says what the picture carries. Neither row
-    /// changes its height, so a fitted picture stays where it is when a
-    /// tool is taken up.
+    /// strip and the three panels in the order of the steps, the way back
+    /// on the right, the note in what is left. The process stands in the
+    /// Enlarger's title. The second is what is done to the picture: the
+    /// turn and the two tools, and beside them only what the tool in the
+    /// hand needs. With no tool in the hand it says what the picture
+    /// carries. Neither row changes its height, so a fitted picture stays
+    /// where it is when a tool is taken up.
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         // The picture on the stage is not edited while another file is on
         // its way. The strip's windows and the log stay.
@@ -4487,8 +4520,6 @@ impl App {
         ui.horizontal(|ui| {
             ui.set_min_height(toolbar::ROW_H);
             self.toolbar_windows(ui);
-            toolbar::sep(ui);
-            ui.add_enabled_ui(editing, |ui| self.toolbar_process(ui));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_enabled_ui(editing, |ui| self.toolbar_history(ui));
                 ui.add_space(8.0);
@@ -4562,8 +4593,9 @@ impl App {
 
     /// The process: the monochrome negative or the three-colour plate.
     /// One of the two is always lit. A monochrome sensor has no plate:
-    /// the plate is shown, not offered, and both say why.
-    fn toolbar_process(&mut self, ui: &mut egui::Ui) {
+    /// the plate is shown, not offered, and both say why. The pair is
+    /// drawn in the Enlarger's title; P still switches while it is closed.
+    fn process_choice(&self) -> (bool, [(&'static str, &'static str, bool); 2]) {
         let mono_sensor = self.session.as_ref().is_some_and(|s| s.is_mono());
         let plate = self.plate_process() && !mono_sensor;
         let (mono_tip, plate_tip) = if mono_sensor {
@@ -4586,9 +4618,7 @@ impl App {
             )
         };
         let options = [("Monochrome", mono_tip, false), ("Plate", plate_tip, mono_sensor)];
-        if let Some(k) = toolbar::choice(ui, "process-choice", &options, usize::from(plate)) {
-            self.set_process(k == 1);
-        }
+        (plate, options)
     }
 
     /// The turn and the two tools, in the recipe's order: the turn, then
@@ -4954,7 +4984,7 @@ impl App {
         let Some(s) = self.session.clone() else {
             ui.label("Open a RAW file or drop it here.");
             ui.add_space(8.0);
-            ui.label(RichText::new("Bayer sensors: Nikon Z f (NEF) and other rawler-supported cameras, in either process, the monochrome negative or the three-colour plate. Monochrome sensors (DNG without CFA) pass through without separation, and so does a linear DNG, which has its three channels already. A Fuji X-Trans RAF has one path, this program's own demosaic, written out as that kind of DNG the first time it is opened. *AMaZE demosaic*, *RCD demosaic* and *LMMSE demosaic* in Development are there so a Bayer file can be set beside the frequency separation, and if you would rather take a demosaicer's path. One of them can be on, and all three stay off until one is turned on. Nothing is written beside the RAW.").weak());
+            ui.label(RichText::new("Bayer sensors: Nikon Z f (NEF) and other rawler-supported cameras, in either process, the monochrome negative or the three-colour plate. Monochrome sensors (DNG without CFA) pass through without separation, and so does a linear DNG, which has its three channels already. A Fuji X-Trans RAF has one path, this program's own demosaic, written out as that kind of DNG the first time it is opened. *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic* and *DHT demosaic* in Development are there so a Bayer file can be set beside the frequency separation, and if you would rather take a demosaicer's path. One of them can be on, and all five stay off until one is turned on. Nothing is written beside the RAW.").weak());
             return;
         };
         let n = &s.negative;
@@ -5114,7 +5144,7 @@ impl App {
                     );
                     return;
                 }
-                if !s.is_channels() || s.from_amaze || s.from_rcd || s.from_lmmse {
+                if !s.is_channels() || s.from_amaze || s.from_rcd || s.from_lmmse || s.from_dcb || s.from_dht {
                     self.bayer_demosaic_box(ui, &s);
                 }
                 ui.label(RichText::new("Changes here recompute the picture.").weak());
@@ -5125,6 +5155,10 @@ impl App {
                         "RCD demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
                     } else if s.from_lmmse {
                         "LMMSE demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
+                    } else if s.from_dcb {
+                        "DCB demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
+                    } else if s.from_dht {
+                        "DHT demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
                     } else if s.is_channels() {
                         "The file's three channels: nothing to separate, the mask does not apply."
                     } else if self.bayer_amaze {
@@ -5133,6 +5167,10 @@ impl App {
                         "RCD demosaic: three colour values a pixel, computed as this file opens. Nothing is written beside it."
                     } else if self.bayer_lmmse {
                         "LMMSE demosaic: three colour values a pixel, computed as this file opens. Nothing is written beside it."
+                    } else if self.bayer_dcb {
+                        "DCB demosaic: three colour values a pixel, computed as this file opens. Nothing is written beside it."
+                    } else if self.bayer_dht {
+                        "DHT demosaic: three colour values a pixel, computed as this file opens. Nothing is written beside it."
                     } else {
                         "Separation, no demosaic."
                     })
@@ -5208,21 +5246,24 @@ impl App {
         ui.collapsing("CPU", |ui| self.cpu_section(ui));
     }
 
-    /// *AMaZE demosaic*, *RCD demosaic* and *LMMSE demosaic*. On, a Bayer
-    /// file is demosaiced as it opens and the RAW stays the file. One of
-    /// them is on at a time. All off, the measured separation.
+    /// *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic*
+    /// and *DHT demosaic*. On, a Bayer file is demosaiced as it opens and
+    /// the RAW stays the file. One of them is on at a time. All off, the
+    /// measured separation.
     fn bayer_demosaic_box(&mut self, ui: &mut egui::Ui, s: &Session) {
         let mut amaze = self.bayer_amaze;
         let mut rcd = self.bayer_rcd;
         let mut lmmse = self.bayer_lmmse;
+        let mut dcb = self.bayer_dcb;
+        let mut dht = self.bayer_dht;
         let amaze_changed = ui
             .add_enabled(self.busy.is_none(), egui::Checkbox::new(&mut amaze, "AMaZE demosaic"))
             .on_hover_text(
                 "Demosaic this Bayer file with AMaZE when it opens. The picture is three colour values \
                  a pixel, and the file stays the RAW: nothing is written beside it. The darkroom then \
                  treats those channels as it treats a linear DNG. Optional, and off until it is turned \
-                 on. RCD and LMMSE turn off. Off, with the other two off too, the file stays the measured \
-                 separation, every pixel a sum of photosites.",
+                 on. RCD, LMMSE, DCB and DHT turn off. Off, with the other four off too, the file stays \
+                 the measured separation, every pixel a sum of photosites.",
             )
             .changed();
         let rcd_changed = ui
@@ -5231,8 +5272,8 @@ impl App {
                 "Demosaic this Bayer file with RCD when it opens. The picture is three colour values \
                  a pixel, and the file stays the RAW: nothing is written beside it. The darkroom then \
                  treats those channels as it treats a linear DNG. Optional, and off until it is turned \
-                 on. AMaZE and LMMSE turn off. Off, with the other two off too, the file stays the measured \
-                 separation, every pixel a sum of photosites.",
+                 on. AMaZE, LMMSE, DCB and DHT turn off. Off, with the other four off too, the file stays \
+                 the measured separation, every pixel a sum of photosites.",
             )
             .changed();
         let lmmse_changed = ui
@@ -5241,26 +5282,65 @@ impl App {
                 "Demosaic this Bayer file with LMMSE when it opens. The picture is three colour values \
                  a pixel, and the file stays the RAW: nothing is written beside it. The darkroom then \
                  treats those channels as it treats a linear DNG. Optional, and off until it is turned \
-                 on. AMaZE and RCD turn off. Off, with the other two off too, the file stays the measured \
-                 separation, every pixel a sum of photosites.",
+                 on. AMaZE, RCD, DCB and DHT turn off. Off, with the other four off too, the file stays \
+                 the measured separation, every pixel a sum of photosites.",
             )
             .changed();
-        if !amaze_changed && !rcd_changed && !lmmse_changed {
+        let dcb_changed = ui
+            .add_enabled(self.busy.is_none(), egui::Checkbox::new(&mut dcb, "DCB demosaic"))
+            .on_hover_text(
+                "Demosaic this Bayer file with DCB when it opens, two iterations and no enhance. \
+                 The picture is three colour values a pixel, and the file stays the RAW: nothing is \
+                 written beside it. The darkroom then treats those channels as it treats a linear DNG. \
+                 Optional, and off until it is turned on. AMaZE, RCD, LMMSE and DHT turn off. Off, with \
+                 the other four off too, the file stays the measured separation, every pixel a sum of \
+                 photosites.",
+            )
+            .changed();
+        let dht_changed = ui
+            .add_enabled(self.busy.is_none(), egui::Checkbox::new(&mut dht, "DHT demosaic"))
+            .on_hover_text(
+                "Demosaic this Bayer file with DHT when it opens. The picture is three colour values \
+                 a pixel, and the file stays the RAW: nothing is written beside it. The darkroom then \
+                 treats those channels as it treats a linear DNG. Optional, and off until it is turned \
+                 on. AMaZE, RCD, LMMSE and DCB turn off. Off, with the other four off too, the file stays \
+                 the measured separation, every pixel a sum of photosites.",
+            )
+            .changed();
+        if !amaze_changed && !rcd_changed && !lmmse_changed && !dcb_changed && !dht_changed {
             return;
         }
         if amaze_changed && amaze {
             rcd = false;
             lmmse = false;
+            dcb = false;
+            dht = false;
         } else if rcd_changed && rcd {
             amaze = false;
             lmmse = false;
+            dcb = false;
+            dht = false;
         } else if lmmse_changed && lmmse {
             amaze = false;
             rcd = false;
+            dcb = false;
+            dht = false;
+        } else if dcb_changed && dcb {
+            amaze = false;
+            rcd = false;
+            lmmse = false;
+            dht = false;
+        } else if dht_changed && dht {
+            amaze = false;
+            rcd = false;
+            lmmse = false;
+            dcb = false;
         }
         self.bayer_amaze = amaze;
         self.bayer_rcd = rcd;
         self.bayer_lmmse = lmmse;
+        self.bayer_dcb = dcb;
+        self.bayer_dht = dht;
         self.persist();
         self.open_anew(s.path.clone());
     }
@@ -5271,8 +5351,8 @@ impl App {
     fn process_hover(&self, s: &Session) -> String {
         let mut text = String::from(
             "The process this file is developed in: the monochrome negative, or the three-colour \
-             plate with its taking filters. The switch is in the toolbar (P); the filters and the \
-             lamps are in the Enlarger, the primaries in Print.",
+             plate with its taking filters. The switch is in the Enlarger's title (P); the filters \
+             and the lamps are there too, the primaries in Print.",
         );
         let Some(p) = self.edit.plate else {
             // The monochrome mix: R + G + B = 1 on the balanced channels.
@@ -5601,7 +5681,21 @@ impl App {
             return;
         };
         let mut split = split;
-        paper_strip(ui, self.picture_id(), &mut split, width, self.screen());
+        let moved = paper_strip(
+            ui,
+            self.picture_id(),
+            &mut split,
+            width,
+            self.screen(),
+            grade_hint_shows(self.grade_moves),
+        );
+        if moved > 0 {
+            let next = grade_hint_advance(self.grade_moves, moved);
+            if next != self.grade_moves {
+                self.grade_moves = next;
+                self.persist();
+            }
+        }
         if self.edit.recipe.curve.as_paper() != Some(&split) {
             self.edit.recipe.curve = Tone::Paper(split.clone());
         }
@@ -7355,6 +7449,26 @@ const TILE_W: f32 = 150.0;
 const TILE_IMG_H: f32 = 108.0;
 const PERF_H: f32 = 13.0;
 const EDGE_H: f32 = 17.0;
+
+/// One film frame, `(width, height)`, and whether the bar is up. The bar
+/// takes its height from the frames whenever the full frames are wider
+/// than the window, and it stays painted. A strip that fits has no bar,
+/// and the frames use the full height.
+fn film_frame(n: usize, view_w: f32, view_h: f32, bar: f32) -> (f32, f32, bool) {
+    let geometry = |reserve: f32| {
+        let tile_h = (view_h - reserve).max(60.0);
+        let img_h = (tile_h - 2.0 * PERF_H - EDGE_H).max(30.0);
+        let tile_w = (img_h * TILE_W / TILE_IMG_H).round();
+        (tile_w, tile_h)
+    };
+    let (tile_w, tile_h) = geometry(0.0);
+    if n as f32 * tile_w <= view_w {
+        (tile_w, tile_h, false)
+    } else {
+        let (tile_w, tile_h) = geometry(bar);
+        (tile_w, tile_h, true)
+    }
+}
 const FILM_BASE: Color32 = Color32::from_rgb(16, 15, 14);
 const FILM_HOLE: Color32 = Color32::from_rgb(38, 38, 40);
 
@@ -7611,17 +7725,29 @@ impl App {
         // Askings are handed out while the tiles are borrowed, and written
         // back when the strip is done with them.
         let mut asks = folder.asks;
-        // Frame geometry follows the panel height: whatever is left under
-        // the bar (minus the scrollbar) is one film frame.
-        let tile_h = (ui.available_height() - ui.spacing().scroll.allocated_width()).max(60.0);
+        // The bar stays painted while the film is wider than the window.
+        // A floating bar fades until the pointer is near it. The frames
+        // give it its height only then; a strip that fits keeps the full height.
+        ui.spacing_mut().scroll.floating = false;
+        let n_frames = folder.subdirs.len() + folder.entries.len();
+        let (tile_w, tile_h, bar_up) = film_frame(
+            n_frames,
+            ui.available_width(),
+            ui.available_height(),
+            ui.spacing().scroll.allocated_width(),
+        );
         let img_h = (tile_h - 2.0 * PERF_H - EDGE_H).max(30.0);
-        let tile_w = (img_h * TILE_W / TILE_IMG_H).round();
         // The frames scroll on one axis. A vertical wheel over them moves
         // that axis, the same travel as the bar (egui sums both wheel axes
         // when only one direction is enabled). Over the picture the wheel
         // still zooms.
         ui.style_mut().always_scroll_the_only_direction = true;
-        egui::ScrollArea::horizontal().id_salt("strip-scroll").show(ui, |ui| {
+        let mut scroll = egui::ScrollArea::horizontal().id_salt("strip-scroll");
+        if bar_up {
+            scroll = scroll
+                .scroll_bar_visibility(egui::containers::scroll_area::ScrollBarVisibility::AlwaysVisible);
+        }
+        scroll.show(ui, |ui| {
             let clip = ui.clip_rect();
             let centre = clip.center().x;
             // The film base runs under every frame, and across a viewport
@@ -8207,18 +8333,71 @@ fn text_edit_focused(ctx: &egui::Context) -> bool {
     egui::TextEdit::load_state(ctx, id).is_some()
 }
 
-/// Name and ×.
-fn panel_heading(ui: &mut egui::Ui, title: &str) -> bool {
-    let mut hide = false;
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(title).strong());
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let button = ui.small_button("×").on_hover_text("Hide this panel");
-            if button.clicked() {
-                hide = true;
-            }
+/// The process drawn in the middle of a window's title, and how wide it is.
+struct TitleSwitch<'a> {
+    draw: &'a mut dyn FnMut(&mut egui::Ui),
+    width: f32,
+}
+
+/// Name on the left, × on the right. `switch` is drawn in the middle of
+/// the bar, clear of both: the Enlarger's process. Without it, the name
+/// and the × share the line, as the other windows do.
+fn panel_heading_with(ui: &mut egui::Ui, title: &str, switch: Option<TitleSwitch<'_>>) -> bool {
+    let Some(TitleSwitch { draw: center, width: choice_w }) = switch else {
+        let mut hide = false;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(title).strong());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let button = ui.small_button("×").on_hover_text("Hide this panel");
+                if button.clicked() {
+                    hide = true;
+                }
+            });
         });
-    });
+        ui.separator();
+        return hide;
+    };
+    let mut hide = false;
+    let width = ui.available_width();
+    let height = toolbar::ROW_H;
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::empty());
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let galley = ui.painter().layout_no_wrap(title.to_owned(), font, ui.visuals().text_color());
+    let title_w = galley.size().x;
+    let title_rect = egui::Rect::from_min_size(rect.left_top(), egui::vec2(title_w + 4.0, height));
+    let mut title_ui = ui.new_child(
+        egui::UiBuilder::new().max_rect(title_rect).layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    title_ui.set_clip_rect(title_rect);
+    title_ui.label(RichText::new(title).strong());
+
+    let close_w = 28.0;
+    let close_rect =
+        egui::Rect::from_min_max(egui::pos2(rect.right() - close_w, rect.top()), rect.right_bottom());
+    let mut close_ui = ui.new_child(
+        egui::UiBuilder::new().max_rect(close_rect).layout(egui::Layout::right_to_left(egui::Align::Center)),
+    );
+    close_ui.set_clip_rect(close_rect);
+    if close_ui.small_button("×").on_hover_text("Hide this panel").clicked() {
+        hide = true;
+    }
+
+    let gap_left = rect.left() + title_w + 12.0;
+    let gap_right = close_rect.left() - 4.0;
+    let room = (gap_right - gap_left).max(0.0);
+    let w = choice_w.min(room);
+    if w > 1.0 {
+        let mid = rect.center().x.clamp(gap_left + w * 0.5, (gap_right - w * 0.5).max(gap_left + w * 0.5));
+        let choice_rect =
+            egui::Rect::from_center_size(egui::pos2(mid, rect.center().y), egui::vec2(w, height));
+        let mut choice_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(choice_rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        choice_ui.set_clip_rect(choice_rect);
+        center(&mut choice_ui);
+    }
     ui.separator();
     hide
 }
@@ -8391,6 +8570,7 @@ fn show_dock(
     salt: &str,
     rect: Rect,
     title: &str,
+    mut switch: Option<TitleSwitch<'_>>,
     add: impl FnOnce(&mut egui::Ui),
 ) -> (bool, f32) {
     let frame = glass_frame();
@@ -8411,7 +8591,7 @@ fn show_dock(
                 egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)),
             );
             child.set_clip_rect(inner);
-            hide = panel_heading(&mut child, title);
+            hide = panel_heading_with(&mut child, title, switch.take());
             add(&mut child);
             content_h = child.min_rect().height();
         },
@@ -8571,13 +8751,13 @@ impl App {
         let mut open = self.panels;
         let mut hide = [false; 3];
         if let Some(r) = docks.left {
-            hide[0] = show_dock(ui, "dock-negative", r, "Negative", |ui| {
+            hide[0] = show_dock(ui, "dock-negative", r, "Negative", None, |ui| {
                 negative_body(ui, |ui| self.analysis_panel(ui));
             })
             .0;
         }
         if let Some(r) = docks.right {
-            hide[1] = show_dock(ui, "dock-print", r, "Print", |ui| {
+            hide[1] = show_dock(ui, "dock-print", r, "Print", None, |ui| {
                 self.print_dock(ui);
             })
             .0;
@@ -8585,9 +8765,36 @@ impl App {
         if let Some(r) = docks.bottom {
             // Height follows the content; the stage is laid out with the
             // measured value of the last frame. The width stays the gap.
-            let (closed, h) = show_dock(ui, "dock-enlarger", r, "Enlarger", |ui| {
-                self.enlarger_panel(ui);
-            });
+            // The process sits in the middle of the title. P still switches
+            // while this window is closed.
+            let editing = !self.another_file_on_the_way();
+            let (plate, options) = self.process_choice();
+            let choice_w = toolbar::choice_width(ui, &["Monochrome", "Plate"]);
+            let mut picked = None;
+            let (closed, h) = show_dock(
+                ui,
+                "dock-enlarger",
+                r,
+                "Enlarger",
+                Some(TitleSwitch {
+                    draw: &mut |choice: &mut egui::Ui| {
+                        choice.add_enabled_ui(editing, |choice| {
+                            if let Some(k) =
+                                toolbar::choice(choice, "process-choice", &options, usize::from(plate))
+                            {
+                                picked = Some(k);
+                            }
+                        });
+                    },
+                    width: choice_w,
+                }),
+                |ui| {
+                    self.enlarger_panel(ui);
+                },
+            );
+            if let Some(k) = picked {
+                self.set_process(k == 1);
+            }
             hide[2] = closed;
             if h >= DOCK_MIN_H && self.enlarger_h.is_none_or(|old| (old - h).abs() > 0.5) {
                 self.enlarger_h = Some(h);
@@ -9473,26 +9680,33 @@ mod crop_drag_tests {
         // 24 MP picture on the stage. Without the strip's size the session's
         // own stands in; without either there is nothing to go by.
         let small = develop_memory_of_size(6048, 4032);
-        let big = opening_memory(Some((9504, 6336, false)), Some(small), false, false).unwrap();
+        let big = opening_memory(Some((9504, 6336, false)), Some(small), false, false, false).unwrap();
         assert!(big > small * 2, "{big} vs {small}");
         // An X-Trans file of the same pixels is the conversion, which
         // holds about four times a Bayer development. A demosaic holds the
-        // three-channel development, and no DNG. LMMSE holds its working
-        // planes on top of that.
-        let writing = opening_memory(Some((6048, 4032, true)), Some(small), false, false).unwrap();
+        // three-channel development, and no DNG. LMMSE and DHT hold their
+        // working planes on top of that.
+        let writing = opening_memory(Some((6048, 4032, true)), Some(small), false, false, false).unwrap();
         assert!(writing > small * 3, "{writing} vs {small}");
-        let amaze = opening_memory(Some((6048, 4032, false)), Some(small), true, false).unwrap();
+        let amaze = opening_memory(Some((6048, 4032, false)), Some(small), true, false, false).unwrap();
         assert!(amaze > small, "{amaze} vs {small}");
         assert!(amaze < writing, "{amaze} vs {writing}");
-        let lmmse = opening_memory(Some((6048, 4032, false)), Some(small), true, true).unwrap();
+        let lmmse = opening_memory(Some((6048, 4032, false)), Some(small), true, true, false).unwrap();
         assert!(lmmse > amaze, "{lmmse} vs {amaze}");
-        assert_eq!(opening_memory(None, Some(small), false, false), Some(small));
-        assert_eq!(opening_memory(None, None, true, true), None);
-        assert_eq!(one_bayer_demosaic(true, true, true), (true, false, false));
-        assert_eq!(one_bayer_demosaic(false, true, true), (false, true, false));
-        assert_eq!(one_bayer_demosaic(false, false, true), (false, false, true));
-        assert_eq!(one_bayer_demosaic(true, false, false), (true, false, false));
-        assert_eq!(one_bayer_demosaic(false, false, false), (false, false, false));
+        let dht = opening_memory(Some((6048, 4032, false)), Some(small), true, false, true).unwrap();
+        assert!(dht > amaze, "{dht} vs {amaze}");
+        assert_eq!(opening_memory(None, Some(small), false, false, false), Some(small));
+        assert_eq!(opening_memory(None, None, true, true, true), None);
+        assert_eq!(one_bayer_demosaic(true, true, true, true, true), (true, false, false, false, false));
+        assert_eq!(one_bayer_demosaic(false, true, true, true, true), (false, true, false, false, false));
+        assert_eq!(one_bayer_demosaic(false, false, true, true, true), (false, false, true, false, false));
+        assert_eq!(one_bayer_demosaic(false, false, false, true, true), (false, false, false, true, false));
+        assert_eq!(one_bayer_demosaic(false, false, false, false, true), (false, false, false, false, true));
+        assert_eq!(one_bayer_demosaic(true, false, false, false, false), (true, false, false, false, false));
+        assert_eq!(
+            one_bayer_demosaic(false, false, false, false, false),
+            (false, false, false, false, false)
+        );
     }
 
     /// A re-development the machine cannot hold takes the picture with
@@ -10101,6 +10315,22 @@ mod settings_write_tests {
         assert!(!settings_due(true, true, false));
         assert!(!settings_due(true, true, true));
         assert!(!settings_due(true, false, false));
+    }
+
+    /// The film's bar takes height only while the frames are wider than
+    /// the window. A strip that fits keeps the full frame.
+    #[test]
+    fn the_film_bar_takes_height_only_while_the_frames_overflow() {
+        use super::film_frame;
+        let view_h = 180.0;
+        let bar = 10.0;
+        let (w, h, up) = film_frame(1, 800.0, view_h, bar);
+        assert!(!up);
+        assert!((h - view_h).abs() < 0.1, "{h}");
+        let wide = film_frame(12, 800.0, view_h, bar);
+        assert!(wide.2);
+        assert!((wide.1 - (view_h - bar)).abs() < 0.1, "{}", wide.1);
+        assert!(wide.0 < w);
     }
 }
 

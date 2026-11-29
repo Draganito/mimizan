@@ -2,7 +2,7 @@
 //! (`bench/bayer-rings`).
 //!
 //! The bench (`bench/bayer-rings`) runs this demosaic on one file. The
-//! window does not: a Bayer file there is demosaiced with AMaZE, RCD or LMMSE, or
+//! window does not: a Bayer file there is demosaiced with AMaZE, RCD, LMMSE, DCB or DHT, or
 //! left on the measured separation. This example runs `bayer_ls::develop` on a
 //! RAW or a CFA DNG and writes the three channels as a 16-bit PPM, the camera's own channels, not balanced, 65535 at the
 //! sensor's white. One line of JSON on stdout says where the frame lies in

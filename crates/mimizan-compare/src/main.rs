@@ -1,10 +1,11 @@
 //! A loupe for one RAW file.
 //!
-//! The left pane is one Mimizan algorithm. *Separation* is the Bayer
-//! frequency separation. *Least squares* is the Bayer least-squares
-//! demosaic. *X-Trans* is that demosaic on an X-Trans file. The right pane
-//! is a rival that reads the same mosaic: RCD, LMMSE, DCB, AMaZE and DHT
-//! on Bayer, and Markesteijn in four, three, two and one pass on X-Trans.
+//! The left pane is one Mimizan path. *Separation* is the Bayer frequency
+//! separation. *AMaZE*, *RCD*, *LMMSE*, *DCB* and *DHT* are this program's
+//! demosaics of a Bayer file. *X-Trans* is this program's demosaic of a Fuji
+//! file, and the only path that file has. The right pane is another demosaic of the same
+//! mosaic: RawTherapee's RCD, LMMSE, DCB and AMaZE and dcraw's DHT on Bayer,
+//! and Markesteijn in four, three, two and one pass on X-Trans.
 //! Scroll zooms both panes together, a drag pans both, a click on the
 //! right pane steps to the next demosaicer.
 //!
@@ -69,33 +70,68 @@ const XTRANS_RIVALS: &[Rival] = &[
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Algo {
     Separation,
-    LeastSquares,
+    Amaze,
+    Rcd,
+    Lmmse,
+    Dcb,
+    Dht,
     Xtrans,
 }
 
-const ALGOS: [Algo; 3] = [Algo::Separation, Algo::LeastSquares, Algo::Xtrans];
+const ALGOS: [Algo; 7] =
+    [Algo::Separation, Algo::Amaze, Algo::Rcd, Algo::Lmmse, Algo::Dcb, Algo::Dht, Algo::Xtrans];
 
 impl Algo {
     fn label(self) -> &'static str {
         match self {
             Algo::Separation => "Separation",
-            Algo::LeastSquares => "Least squares",
+            Algo::Amaze => "AMaZE",
+            Algo::Rcd => "RCD",
+            Algo::Lmmse => "LMMSE",
+            Algo::Dcb => "DCB",
+            Algo::Dht => "DHT",
             Algo::Xtrans => "X-Trans",
         }
     }
 
+    /// The file in the work folder. These names are not the rivals': a
+    /// RawTherapee AMaZE already occupies `amaze.tif`.
     fn key(self) -> &'static str {
         match self {
             Algo::Separation => "mimizan",
-            Algo::LeastSquares => "bayer-ls",
+            Algo::Amaze => "mimizan-amaze",
+            Algo::Rcd => "mimizan-rcd",
+            Algo::Lmmse => "mimizan-lmmse",
+            Algo::Dcb => "mimizan-dcb",
+            Algo::Dht => "mimizan-dht",
             Algo::Xtrans => "xtrans",
+        }
+    }
+
+    fn caption(self) -> String {
+        format!("{} · Mimizan", self.label())
+    }
+
+    fn hover(self) -> &'static str {
+        match self {
+            Algo::Separation => "Mimizan's frequency separation.",
+            Algo::Amaze => "Mimizan's AMaZE.",
+            Algo::Rcd => "Mimizan's RCD.",
+            Algo::Lmmse => "Mimizan's LMMSE.",
+            Algo::Dcb => "Mimizan's DCB.",
+            Algo::Dht => "Mimizan's DHT.",
+            Algo::Xtrans => "Mimizan's X-Trans demosaic.",
         }
     }
 
     fn fits(self, sensor: Sensor) -> bool {
         matches!(
             (self, sensor),
-            (Algo::Xtrans, Sensor::Xtrans) | (Algo::Separation | Algo::LeastSquares, Sensor::Bayer)
+            (Algo::Xtrans, Sensor::Xtrans)
+                | (
+                    Algo::Separation | Algo::Amaze | Algo::Rcd | Algo::Lmmse | Algo::Dcb | Algo::Dht,
+                    Sensor::Bayer
+                )
         )
     }
 }
@@ -134,6 +170,25 @@ enum Kind {
     /// A RawTherapee X-Trans demosaic. The name is the profile's method.
     Xtrans(&'static str),
     Dht,
+}
+
+impl Rival {
+    /// The name drawn on the picture, so a shared algorithm names its program.
+    fn caption(&self) -> String {
+        match self.kind {
+            Kind::Bayer(_) => format!("{} · RawTherapee", self.label),
+            Kind::Dht => "DHT · dcraw".into(),
+            Kind::Xtrans(_) => format!("{} · Markesteijn", self.label),
+        }
+    }
+
+    fn hover(&self) -> String {
+        match self.kind {
+            Kind::Bayer(_) => format!("RawTherapee's {}.", self.label),
+            Kind::Dht => "dcraw's DHT.".into(),
+            Kind::Xtrans(_) => format!("Markesteijn, {}.", self.label),
+        }
+    }
 }
 
 /// Extensions the darkroom lists as a RAW file. The dialog matches them
@@ -354,7 +409,7 @@ impl App {
         self.start(raw, again, Panes::Both);
     }
 
-    /// The other Mimizan algorithm, the rivals staying as they are.
+    /// The other Mimizan path, the rivals staying as they are.
     fn develop_left(&mut self) {
         if self.working() {
             return;
@@ -635,14 +690,16 @@ impl App {
                 ui.separator();
                 for algo in ALGOS {
                     let on = self.algo == algo;
-                    let response =
-                        ui.add_enabled(!self.working(), egui::Button::new(algo.label()).selected(on));
+                    let response = ui
+                        .add_enabled(!self.working(), egui::Button::new(algo.label()).selected(on))
+                        .on_hover_text(algo.hover());
                     if response.clicked() && self.algo != algo {
                         match self.sensor {
                             Some(sensor) if !algo.fits(sensor) => {
                                 self.errors[0] = Some(match sensor {
                                     Sensor::Bayer => {
-                                        "This file is Bayer. Separation and Least squares read it.".into()
+                                        "This file is Bayer. Separation, AMaZE, RCD, LMMSE, DCB and DHT read it."
+                                            .into()
                                     }
                                     Sensor::Xtrans => "This file is X-Trans. X-Trans reads it.".into(),
                                 });
@@ -659,7 +716,10 @@ impl App {
                 ui.separator();
                 for (n, rival) in self.rivals().iter().enumerate() {
                     let on = self.which == n;
-                    if ui.add_enabled(!self.working(), egui::Button::new(rival.label).selected(on)).clicked()
+                    if ui
+                        .add_enabled(!self.working(), egui::Button::new(rival.label).selected(on))
+                        .on_hover_text(rival.hover())
+                        .clicked()
                     {
                         self.which = n;
                     }
@@ -722,10 +782,11 @@ impl App {
             if right_hit.clicked() && !right_hit.double_clicked() {
                 self.which = (self.which + 1) % n;
             }
-            paint(ui, left, self.algo.label(), self.textures[0].as_ref(), &self.view);
-            let label = self.rivals().get(self.which).map(|r| r.label).unwrap_or("");
+            let left_title = self.algo.caption();
+            paint(ui, left, &left_title, self.textures[0].as_ref(), &self.view);
+            let label = self.rivals().get(self.which).map(|r| r.caption()).unwrap_or_default();
             let right_tex = self.textures.get(self.which + 1).and_then(|t| t.as_ref());
-            paint(ui, right, label, right_tex, &self.view);
+            paint(ui, right, &label, right_tex, &self.view);
         });
     }
 
@@ -1046,7 +1107,7 @@ fn develop_ours(
             out.status("Developing the Mimizan separation…");
             show_mimizan(raw, work, &file, anew, out)
         }
-        Algo::LeastSquares => {
+        Algo::Amaze | Algo::Rcd | Algo::Lmmse | Algo::Dcb | Algo::Dht => {
             out.status("Reading the camera matrix…");
             ensure_plate(raw, work, anew, out)
         }
@@ -1062,7 +1123,9 @@ fn develop_ours(
             bail!("stopped before the demosaic");
         }
         match algo {
-            Algo::LeastSquares => develop_least_squares(raw, &meta, &file, out)?,
+            Algo::Amaze | Algo::Rcd | Algo::Lmmse | Algo::Dcb | Algo::Dht => {
+                develop_bayer(raw, &meta, &file, algo, out)?
+            }
             Algo::Xtrans => develop_xtrans(raw, &meta, &file, out)?,
             Algo::Separation => {}
         }
@@ -1373,12 +1436,25 @@ fn meta_of_xtrans(img: &rawler::RawImage) -> Result<PlateMeta> {
     })
 }
 
-fn develop_least_squares(raw: &Path, meta: &PlateMeta, file: &Path, out: &Out) -> Result<()> {
-    out.status("Developing the least-squares demosaic…");
-    let img = load_image(raw, Depth::Pixels)?;
-    let dev = mimizan_cli::bayer_ls::develop(&img, &|s| out.status(s)).map_err(anyhow::Error::msg)?;
-    let rgb = encode_balanced(&dev.data, dev.frame.width, dev.frame.height, dev.balance, meta.rows);
-    write_display(file, dev.frame.width, dev.frame.height, &rgb)
+/// This program's AMaZE, RCD, LMMSE, DCB or DHT, then the same matrix the rivals take.
+fn develop_bayer(raw: &Path, meta: &PlateMeta, file: &Path, algo: Algo, out: &Out) -> Result<()> {
+    out.status(format!("Developing Mimizan's {}…", algo.label()));
+    let src = mimizan_core::pipeline::decode(raw)?;
+    let frame = match algo {
+        Algo::Amaze => mimizan_cli::amaze::rgb_frame(&src).map(|o| o.frame).map_err(anyhow::Error::msg)?,
+        Algo::Rcd => mimizan_cli::rcd::rgb_frame(&src).map(|o| o.frame).map_err(anyhow::Error::msg)?,
+        Algo::Lmmse => mimizan_cli::lmmse::rgb_frame(&src).map(|o| o.frame).map_err(anyhow::Error::msg)?,
+        Algo::Dcb => mimizan_cli::dcb::rgb_frame(&src).map(|o| o.frame).map_err(anyhow::Error::msg)?,
+        Algo::Dht => mimizan_cli::dht::rgb_frame(&src).map(|o| o.frame).map_err(anyhow::Error::msg)?,
+        Algo::Separation | Algo::Xtrans => bail!("{} is not a Bayer demosaic", algo.label()),
+    };
+    let (width, height) = (frame.width, frame.height);
+    let balance = frame.wb_as_shot.context("the demosaic states no white balance")?;
+    let mimizan_core::decode::RawData::Integer(data) = frame.data else {
+        bail!("the demosaic wrote no integer samples");
+    };
+    let rgb = encode_balanced(&data, width, height, balance, meta.rows);
+    write_display(file, width, height, &rgb)
 }
 
 fn develop_xtrans(raw: &Path, meta: &PlateMeta, file: &Path, out: &Out) -> Result<()> {
@@ -2670,12 +2746,51 @@ mod tests {
     #[test]
     fn an_algorithm_reads_the_mosaic_it_was_measured_on() {
         assert!(Algo::Separation.fits(Sensor::Bayer));
-        assert!(Algo::LeastSquares.fits(Sensor::Bayer));
+        assert!(Algo::Amaze.fits(Sensor::Bayer));
+        assert!(Algo::Rcd.fits(Sensor::Bayer));
+        assert!(Algo::Lmmse.fits(Sensor::Bayer));
+        assert!(Algo::Dcb.fits(Sensor::Bayer));
+        assert!(Algo::Dht.fits(Sensor::Bayer));
         assert!(!Algo::Xtrans.fits(Sensor::Bayer));
         assert!(Algo::Xtrans.fits(Sensor::Xtrans));
         assert!(!Algo::Separation.fits(Sensor::Xtrans));
+        assert!(!Algo::Amaze.fits(Sensor::Xtrans));
+        assert!(!Algo::Rcd.fits(Sensor::Xtrans));
+        assert!(!Algo::Lmmse.fits(Sensor::Xtrans));
+        assert!(!Algo::Dcb.fits(Sensor::Xtrans));
+        assert!(!Algo::Dht.fits(Sensor::Xtrans));
         assert_eq!(Sensor::Bayer.home(), Algo::Separation);
         assert_eq!(Sensor::Xtrans.home(), Algo::Xtrans);
+        assert_eq!(
+            ALGOS.map(|a| a.label()),
+            ["Separation", "AMaZE", "RCD", "LMMSE", "DCB", "DHT", "X-Trans"]
+        );
+        assert_eq!(
+            ALGOS.map(|a| a.caption()),
+            [
+                "Separation · Mimizan",
+                "AMaZE · Mimizan",
+                "RCD · Mimizan",
+                "LMMSE · Mimizan",
+                "DCB · Mimizan",
+                "DHT · Mimizan",
+                "X-Trans · Mimizan",
+            ]
+        );
+        let right: Vec<_> = RIVALS.iter().map(|r| r.label).collect();
+        assert_eq!(right, ["RCD", "LMMSE", "DCB", "AMaZE", "DHT"]);
+        assert_eq!(RIVALS[0].caption(), "RCD · RawTherapee");
+        assert_eq!(RIVALS[4].caption(), "DHT · dcraw");
+        let fuji: Vec<_> = XTRANS_RIVALS.iter().map(|r| r.label).collect();
+        assert_eq!(fuji, ["4-pass", "3-pass", "2-pass", "1-pass"]);
+        assert_eq!(XTRANS_RIVALS[1].caption(), "3-pass · Markesteijn");
+        let mut keys: Vec<&str> = ALGOS.map(|a| a.key()).to_vec();
+        keys.extend(RIVALS.iter().map(|r| r.key));
+        keys.extend(XTRANS_RIVALS.iter().map(|r| r.key));
+        let n = keys.len();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), n, "a Mimizan file and a rival file share a name");
         assert_eq!(Sensor::Xtrans.rivals().len(), 4);
         assert!(rt_profile("rcd", "1-pass (medium)").contains("[RAW X-Trans]\nMethod=1-pass (medium)"));
     }

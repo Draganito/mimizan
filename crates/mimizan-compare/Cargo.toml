@@ -1,6 +1,6 @@
 [package]
 name = "mimizan-compare"
-description = "Loupe: one Mimizan demosaic beside the other demosaics of the same file"
+description = "Loupe: a Mimizan path beside the other demosaics of the same file"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

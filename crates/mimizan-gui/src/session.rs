@@ -103,6 +103,12 @@ pub struct Session {
     /// The three channels were made by LMMSE as this file opened. The
     /// path is still the RAW.
     pub from_lmmse: bool,
+    /// The three channels were made by DCB as this file opened. The
+    /// path is still the RAW.
+    pub from_dcb: bool,
+    /// The three channels were made by DHT as this file opened. The
+    /// path is still the RAW.
+    pub from_dht: bool,
 }
 
 /// The next session id. Starts at 1 so 0 can mean "none" in a cache.
@@ -3577,6 +3583,8 @@ mod histogram_tests {
             from_amaze: false,
             from_rcd: false,
             from_lmmse: false,
+            from_dcb: false,
+            from_dht: false,
         };
         assert!(session.is_mono());
         assert!(session.raw_hist.mono);
@@ -3703,6 +3711,8 @@ mod histogram_tests {
             from_amaze: false,
             from_rcd: false,
             from_lmmse: false,
+            from_dcb: false,
+            from_dht: false,
         };
         assert!(session.is_channels() && !session.is_mono());
         let hist = &session.raw_hist;
@@ -3790,6 +3800,8 @@ mod histogram_tests {
             from_amaze: false,
             from_rcd: false,
             from_lmmse: false,
+            from_dcb: false,
+            from_dht: false,
         };
         let tone = Tone::paper().compile();
         let table = ToneTable::build(&tone);
@@ -4033,6 +4045,8 @@ mod histogram_tests {
             from_amaze: false,
             from_rcd: false,
             from_lmmse: false,
+            from_dcb: false,
+            from_dht: false,
         };
         let base = ViewParams {
             weights: Weights::default(),
@@ -4179,6 +4193,8 @@ mod histogram_tests {
             from_amaze: false,
             from_rcd: false,
             from_lmmse: false,
+            from_dcb: false,
+            from_dht: false,
         };
         assert!(!session.is_mono());
         let plate_params = PlateParams::default();
@@ -4331,6 +4347,8 @@ mod histogram_tests {
             from_amaze: false,
             from_rcd: false,
             from_lmmse: false,
+            from_dcb: false,
+            from_dht: false,
         };
         let burns = vec![
             Stroke::Hand {
@@ -4510,6 +4528,8 @@ mod histogram_tests {
             from_amaze: false,
             from_rcd: false,
             from_lmmse: false,
+            from_dcb: false,
+            from_dht: false,
         };
         let weights = Weights::default();
         let mixed = mix(session.separation().unwrap(), &weights);
@@ -4683,6 +4703,8 @@ mod histogram_tests {
             from_amaze: false,
             from_rcd: false,
             from_lmmse: false,
+            from_dcb: false,
+            from_dht: false,
         }
     }
 
@@ -5118,6 +5140,8 @@ mod histogram_tests {
             from_amaze: false,
             from_rcd: false,
             from_lmmse: false,
+            from_dcb: false,
+            from_dht: false,
         }
     }
 

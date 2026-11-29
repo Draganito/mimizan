@@ -56,6 +56,8 @@ pub enum Job {
         bayer_amaze: bool,
         bayer_rcd: bool,
         bayer_lmmse: bool,
+        bayer_dcb: bool,
+        bayer_dht: bool,
     },
     /// Develop the already decoded frame again with other parameters. The
     /// frame alone, not the session: the UI may let the session go while
@@ -243,13 +245,34 @@ fn run_heavy(job: Job, events: &Sender<Event>, ctx: &egui::Context) -> Result<Ev
         ctx.request_repaint();
     };
     match job {
-        Job::Open { path, own, cameras_dir, bayer_amaze, bayer_rcd, bayer_lmmse } => {
-            match open(&path, own.as_ref(), &cameras_dir, bayer_amaze, bayer_rcd, bayer_lmmse, &status) {
+        Job::Open { path, own, cameras_dir, bayer_amaze, bayer_rcd, bayer_lmmse, bayer_dcb, bayer_dht } => {
+            match open(
+                &path,
+                own.as_ref(),
+                &cameras_dir,
+                BayerDemosaic {
+                    amaze: bayer_amaze,
+                    rcd: bayer_rcd,
+                    lmmse: bayer_lmmse,
+                    dcb: bayer_dcb,
+                    dht: bayer_dht,
+                },
+                &status,
+            ) {
                 Ok(s) => Ok(Event::Opened(Arc::new(s))),
                 // The decoded frame is gone with the error; the UI decodes it
                 // again once it has made room.
                 Err(e) if e.is::<Refused>() => Ok(Event::Refused {
-                    job: Box::new(Job::Open { path, own, cameras_dir, bayer_amaze, bayer_rcd, bayer_lmmse }),
+                    job: Box::new(Job::Open {
+                        path,
+                        own,
+                        cameras_dir,
+                        bayer_amaze,
+                        bayer_rcd,
+                        bayer_lmmse,
+                        bayer_dcb,
+                        bayer_dht,
+                    }),
                     message: format!("{e:#}"),
                 }),
                 Err(e) => Err(e),
@@ -285,6 +308,10 @@ pub struct Redevelop {
     pub from_rcd: bool,
     /// The open frame was made by LMMSE. A re-development keeps that.
     pub from_lmmse: bool,
+    /// The open frame was made by DCB. A re-development keeps that.
+    pub from_dcb: bool,
+    /// The open frame was made by DHT. A re-development keeps that.
+    pub from_dht: bool,
 }
 
 impl Redevelop {
@@ -298,6 +325,8 @@ impl Redevelop {
             from_amaze: s.from_amaze,
             from_rcd: s.from_rcd,
             from_lmmse: s.from_lmmse,
+            from_dcb: s.from_dcb,
+            from_dht: s.from_dht,
         }
     }
 }
@@ -462,21 +491,40 @@ fn recipe_beside(path: &Path) -> Option<Recipe> {
     sidecar_of(path).filter(|p| p.is_file()).and_then(|p| Recipe::load(&p).ok())
 }
 
+/// Which Bayer demosaic runs as the file opens. At most one is set.
+#[derive(Clone, Copy)]
+struct BayerDemosaic {
+    amaze: bool,
+    rcd: bool,
+    lmmse: bool,
+    dcb: bool,
+    dht: bool,
+}
+
+impl BayerDemosaic {
+    const OFF: Self = Self { amaze: false, rcd: false, lmmse: false, dcb: false, dht: false };
+}
+
 fn open(
     path: &Path,
     own: Option<&(PathBuf, Develop)>,
     cameras_dir: &Path,
-    bayer_amaze: bool,
-    bayer_rcd: bool,
-    bayer_lmmse: bool,
+    bayer: BayerDemosaic,
     status: &dyn Fn(String),
 ) -> Result<Session> {
+    let BayerDemosaic {
+        amaze: bayer_amaze,
+        rcd: bayer_rcd,
+        lmmse: bayer_lmmse,
+        dcb: bayer_dcb,
+        dht: bayer_dht,
+    } = bayer;
     // An X-Trans RAF is opened as the DNG beside it. The first time, that
     // DNG is written here, highlights kept; after that only the DNG is read.
     match crate::fuji::place(path) {
         crate::fuji::Place::Ready(dng) => {
             status(format!("opening {}", dng.display()));
-            return open(&dng, own, cameras_dir, false, false, false, status);
+            return open(&dng, own, cameras_dir, BayerDemosaic::OFF, status);
         }
         crate::fuji::Place::Taken(dng) => {
             return Err(anyhow::Error::msg(crate::fuji::taken_sentence(&dng)));
@@ -550,7 +598,7 @@ fn open(
                 }
             };
             status(format!("opening {}", head.dng.display()));
-            let mut session = open(&head.dng, own, cameras_dir, false, false, false, status)?;
+            let mut session = open(&head.dng, own, cameras_dir, BayerDemosaic::OFF, status)?;
             session.note = report.map(|r| crate::fuji::written_note(&r));
             return Ok(session);
         }
@@ -568,17 +616,24 @@ fn open(
     let frame = pipeline::decode(path).with_context(|| format!("decoding {}", path.display()))?;
     let decode_ms = t.elapsed().as_millis();
     check_memory(path, &frame, status)?;
-    // AMaZE, RCD or LMMSE, when that checkbox is on: the three channels
-    // are computed here and the file that was asked for stays the file.
-    // The development that follows is the one a linear DNG gets. AMaZE
-    // runs when it was asked for, otherwise RCD, otherwise LMMSE.
+    // AMaZE, RCD, LMMSE, DCB or DHT, when that checkbox is on: the three
+    // channels are computed here and the file that was asked for stays
+    // the file. The development that follows is the one a linear DNG
+    // gets. AMaZE runs when it was asked for, otherwise RCD, otherwise
+    // LMMSE, otherwise DCB, otherwise DHT.
     let mut from_amaze = false;
     let mut from_rcd = false;
     let mut from_lmmse = false;
-    let frame = if matches!(frame.kind, SensorKind::Bayer(_)) && (bayer_amaze || bayer_rcd || bayer_lmmse) {
+    let mut from_dcb = false;
+    let mut from_dht = false;
+    let frame = if matches!(frame.kind, SensorKind::Bayer(_))
+        && (bayer_amaze || bayer_rcd || bayer_lmmse || bayer_dcb || bayer_dht)
+    {
         let mut need = mimizan_core::pipeline::develop_memory(frame.width, frame.height, SensorKind::Rgb);
-        if !bayer_amaze && !bayer_rcd {
+        if bayer_lmmse && !bayer_amaze && !bayer_rcd {
             need = need.saturating_add(mimizan_cli::lmmse::working_bytes(frame.width, frame.height));
+        } else if bayer_dht && !bayer_amaze && !bayer_rcd && !bayer_lmmse && !bayer_dcb {
+            need = need.saturating_add(mimizan_cli::dht::working_bytes(frame.width, frame.height));
         }
         check_hold(path, frame.width, frame.height, need, status)?;
         if bayer_amaze {
@@ -620,7 +675,7 @@ fn open(
                     frame
                 }
             }
-        } else {
+        } else if bayer_lmmse {
             status("demosaicing with LMMSE".into());
             match mimizan_cli::lmmse::rgb_frame(&frame) {
                 Ok(opened) => {
@@ -637,6 +692,44 @@ fn open(
                     open_note = Some(format!(
                         "LMMSE was not used ({reason}); this file is on the measured separation"
                     ));
+                    frame
+                }
+            }
+        } else if bayer_dcb {
+            status("demosaicing with DCB".into());
+            match mimizan_cli::dcb::rgb_frame(&frame) {
+                Ok(opened) => {
+                    let pixels = opened.frame.width.saturating_mul(opened.frame.height).max(1);
+                    open_note = Some(format!(
+                        "DCB in {:.0} s, {:.3}% burnt out and kept",
+                        opened.seconds,
+                        100.0 * opened.burnt as f64 / pixels as f64
+                    ));
+                    from_dcb = true;
+                    opened.frame
+                }
+                Err(reason) => {
+                    open_note =
+                        Some(format!("DCB was not used ({reason}); this file is on the measured separation"));
+                    frame
+                }
+            }
+        } else {
+            status("demosaicing with DHT".into());
+            match mimizan_cli::dht::rgb_frame(&frame) {
+                Ok(opened) => {
+                    let pixels = opened.frame.width.saturating_mul(opened.frame.height).max(1);
+                    open_note = Some(format!(
+                        "DHT in {:.0} s, {:.3}% burnt out and kept",
+                        opened.seconds,
+                        100.0 * opened.burnt as f64 / pixels as f64
+                    ));
+                    from_dht = true;
+                    opened.frame
+                }
+                Err(reason) => {
+                    open_note =
+                        Some(format!("DHT was not used ({reason}); this file is on the measured separation"));
                     frame
                 }
             }
@@ -663,6 +756,8 @@ fn open(
     session.from_amaze = from_amaze;
     session.from_rcd = from_rcd;
     session.from_lmmse = from_lmmse;
+    session.from_dcb = from_dcb;
+    session.from_dht = from_dht;
     Ok(session)
 }
 
@@ -672,11 +767,15 @@ fn redevelop(r: Redevelop, develop: Develop, status: &dyn Fn(String)) -> Result<
     let from_amaze = r.from_amaze;
     let from_rcd = r.from_rcd;
     let from_lmmse = r.from_lmmse;
+    let from_dcb = r.from_dcb;
+    let from_dht = r.from_dht;
     let mut session =
         develop_frame(r.path, r.frame, r.decode_ms, r.camera_file, r.camera_file_path, develop, status)?;
     session.from_amaze = from_amaze;
     session.from_rcd = from_rcd;
     session.from_lmmse = from_lmmse;
+    session.from_dcb = from_dcb;
+    session.from_dht = from_dht;
     Ok(session)
 }
 
@@ -718,6 +817,8 @@ fn develop_frame(
         from_amaze: false,
         from_rcd: false,
         from_lmmse: false,
+        from_dcb: false,
+        from_dht: false,
     })
 }
 
@@ -1858,6 +1959,8 @@ mod tests {
             from_amaze: false,
             from_rcd: false,
             from_lmmse: false,
+            from_dcb: false,
+            from_dht: false,
         }
     }
 
@@ -1970,6 +2073,8 @@ mod tests {
             bayer_amaze: false,
             bayer_rcd: false,
             bayer_lmmse: false,
+            bayer_dcb: false,
+            bayer_dht: false,
         });
         assert!(!heavy.writing(), "opening a file writes none");
         heavy.send(export_job(&session, "a.tif".into()));

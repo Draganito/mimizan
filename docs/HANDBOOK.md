@@ -11,9 +11,9 @@ No account. No network. The pictures stay on your computer.
 
 **Computer**
 
-- [Linux (Debian/Ubuntu)](https://github.com/Draganito/mimizan/releases/download/v0.31.0/mimizan_0.31.0-1_amd64.deb) — open the file, or `sudo apt install ./mimizan_0.31.0-1_amd64.deb`
-- [Windows](https://github.com/Draganito/mimizan/releases/download/v0.31.0/mimizan-0.31.0-x86_64-windows.zip) — unzip it and start `mimizan-gui.exe`. `mimizan-compare.exe` is in the same folder; the Store package has no loupe. Leave `cameras` and `look` next to the programs. Or the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5).
-- [Mac, Apple silicon](https://github.com/Draganito/mimizan/releases/download/v0.31.0/mimizan-0.31.0-aarch64-macos.zip) — unzip it. `mimizan-compare` sits next to `Mimizan Lab.app`. macOS blocks the unsigned download and says the app is damaged. Open a Terminal next to the app and run:
+- [Linux (Debian/Ubuntu)](https://github.com/Draganito/mimizan/releases/download/v0.99.0/mimizan_0.99.0-1_amd64.deb) — open the file, or `sudo apt install ./mimizan_0.99.0-1_amd64.deb`
+- [Windows](https://github.com/Draganito/mimizan/releases/download/v0.99.0/mimizan-0.99.0-x86_64-windows.zip) — unzip it and start `mimizan-gui.exe`. `mimizan-compare.exe` is in the same folder; the Store package has no loupe. Leave `cameras` and `look` next to the programs. Or the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5).
+- [Mac, Apple silicon](https://github.com/Draganito/mimizan/releases/download/v0.99.0/mimizan-0.99.0-aarch64-macos.zip) — unzip it. `mimizan-compare` sits next to `Mimizan Lab.app`. macOS blocks the unsigned download and says the app is damaged. Open a Terminal next to the app and run:
 
 ```bash
 xattr -cr "Mimizan Lab.app" mimizan-compare && codesign --force --deep -s - "Mimizan Lab.app" && codesign --force -s - mimizan-compare
@@ -37,30 +37,34 @@ Three panels around the picture. The keys 1, 2 and 3 show or hide
 them: Negative, Enlarger, Print.
 
 **Negative** (left) is the file. Leave the white balance on *as shot*
-most of the time. *AMaZE demosaic*, *RCD demosaic* and *LMMSE demosaic* are
-there so a Bayer file can be set beside the frequency separation, and if
-you would rather take a demosaicer's path. One of them on, the picture is
-three colour values a pixel and the RAW stays the file. Leave all three off
-and the file stays the measured separation, every pixel a sum of photosites.
-*Apply* develops again when you have changed something. What you chose stays
-with this file, in its recipe; the next file opens with its own. The three
-demosaic checkboxes are the program's, and they are remembered. One of them
-is on at a time. A Fuji X-Trans RAF has one path, this program's own
+most of the time. *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*,
+*DCB demosaic* and *DHT demosaic* are there so a Bayer file can be set
+beside the frequency separation, and if you would rather take a demosaicer's
+path. One of them on, the picture is three colour values a pixel and the RAW
+stays the file. Leave all five off and the file stays the measured
+separation, every pixel a sum of photosites. *Apply* develops again when you
+have changed something. What you chose stays with this file, in its recipe;
+the next file opens with its own. The five demosaic checkboxes are the
+program's, and they are remembered. One of them is on at a time. A Fuji
+X-Trans RAF has one path, this program's own
 demosaic: the first open writes a linear DNG beside the RAF, and after that
 the DNG is what opens.
 
 **Enlarger** (below) is the paper.
 
-1. At the top, *Monochrome* or *Plate*.
+1. Centred in the title: *Monochrome* or *Plate*. P switches too, with
+   the window closed.
 2. The filter row: Native, Pan, Y8, YG11, O16, R25, G58, B47. Click
    one, or draw the mouse along the row. In the plate: Camera, Wratten,
    Channels.
 3. The paper strip under it: a grey wedge, printed as the paper stands.
-   Drag it and both lights move together, like one more second under
-   the enlarger, or one less.
+   Drag it and both lights move together, the exposure time, like one
+   more second under the enlarger, or one less.
 4. The wheel over the strip is the grade. Up is harder, down is softer.
    The mid-grey of the print stays where it is. The wheel stops at
-   grade 00 and at grade 5.
+   grade 00 and at grade 5. Until three such moves, the strip carries
+   "Scroll to change the grade, drag to change the exposure time." in
+   the amber of its frame. A new install shows it; after that it stays gone.
 5. Double click: the base print. Double click again: back where you were.
 
 The line under the strip names the grade the pair equals. The pair

@@ -17,7 +17,9 @@
 //! round that tone, steeper or flatter, and does not slide. A double click is the base print, and
 //! a second one brings the pair back: the pair of this picture, another
 //! picture has its own. The strip says nothing in words: the pair it
-//! stands for is in the recipe file.
+//! stands for is in the recipe file. Until the grade or the exposure
+//! has been moved three times, the strip carries one sentence, in the
+//! amber of its frame.
 //!
 //! Nothing here touches the paper's arithmetic: the pair the strip hands
 //! back is the same two numbers, on the same grid of twelfths. The drag
@@ -73,10 +75,40 @@ fn zone_ticks() -> impl Iterator<Item = f64> {
     (first..).map(f64::from).take_while(|&stops| stops < above())
 }
 
+/// The sentence in the strip, until [`GRADE_HINT_MOVES`] real moves.
+pub const GRADE_HINT: &str = "Scroll to change the grade, drag to change the exposure time.";
+
+/// Moves that change the grade or the exposure, after which the sentence goes.
+pub const GRADE_HINT_MOVES: u8 = 3;
+
+/// The sentence is up while fewer than [`GRADE_HINT_MOVES`] moves are remembered.
+pub fn grade_hint_shows(moves: u8) -> bool {
+    moves < GRADE_HINT_MOVES
+}
+
+/// Remember `gestures` more moves, and stop at [`GRADE_HINT_MOVES`].
+pub fn grade_hint_advance(moves: u8, gestures: u8) -> u8 {
+    moves.saturating_add(gestures).min(GRADE_HINT_MOVES)
+}
+
 /// Draws the strip for `split` and lets the pointer move it. `picture`
 /// names the picture the pair belongs to: what a double click remembers
 /// is kept under it, so it is not handed to the next picture.
-pub fn paper_strip(ui: &mut Ui, picture: Id, split: &mut SplitGrade, width: f32, screen: Screen) {
+///
+/// The count is the moves of this frame that changed the pair: one for a
+/// drag that ends somewhere else, one for a double click that changes it,
+/// and one for each notch of the wheel that turns the grade. `hint` writes
+/// [`GRADE_HINT`] in the strip, in its amber, a little larger than the
+/// line under it.
+pub fn paper_strip(
+    ui: &mut Ui,
+    picture: Id,
+    split: &mut SplitGrade,
+    width: f32,
+    screen: Screen,
+    hint: bool,
+) -> u8 {
+    let mut gestures = 0u8;
     let (rect, response) = ui.allocate_exact_size(vec2(width, STRIP_H), Sense::click_and_drag());
     let painter = ui.painter_at(rect);
     let id = response.id;
@@ -85,6 +117,7 @@ pub fn paper_strip(ui: &mut Ui, picture: Id, split: &mut SplitGrade, width: f32,
 
     // A double click: the base print, or the pair the last one left.
     type Pair = (f64, f64);
+    let before_click = (split.soft, split.hard);
     if response.double_clicked() {
         if off {
             ui.data_mut(|d| d.insert_temp::<Pair>(remembered, (split.soft, split.hard)));
@@ -94,6 +127,9 @@ pub fn paper_strip(ui: &mut Ui, picture: Id, split: &mut SplitGrade, width: f32,
             split.soft = s;
             split.hard = h;
         }
+    }
+    if (split.soft, split.hard) != before_click {
+        gestures = gestures.saturating_add(1);
     }
 
     // The drag: both exposures by the pointer's way, from the pair as the
@@ -113,6 +149,11 @@ pub fn paper_strip(ui: &mut Ui, picture: Id, split: &mut SplitGrade, width: f32,
         }
     }
     if response.drag_stopped() {
+        if let Some((s0, h0)) = origin {
+            if (split.soft, split.hard) != (s0, h0) {
+                gestures = gestures.saturating_add(1);
+            }
+        }
         ui.data_mut(|d| d.remove_temp::<Pair>(id.with("origin")));
     }
 
@@ -140,7 +181,12 @@ pub fn paper_strip(ui: &mut Ui, picture: Id, split: &mut SplitGrade, width: f32,
             let notches = acc.trunc();
             ui.data_mut(|d| d.insert_temp::<f32>(id.with("wheel"), acc - notches));
             if notches != 0.0 {
+                let before = (split.soft, split.hard);
                 *split = split.graded(notches as i32);
+                if (split.soft, split.hard) != before {
+                    let n = notches.abs().round() as u32;
+                    gestures = gestures.saturating_add(u8::try_from(n).unwrap_or(u8::MAX));
+                }
             }
         }
     }
@@ -182,7 +228,20 @@ pub fn paper_strip(ui: &mut Ui, picture: Id, split: &mut SplitGrade, width: f32,
         let frame =
             if off { Stroke::new(2.0, AMBER) } else { Stroke::new(1.0, Color32::from_white_alpha(90)) };
         painter.rect_stroke(rect, 4.0, frame, egui::StrokeKind::Inside);
+        if hint {
+            // Amber on the white end of the wedge: a one-point dark edge
+            // keeps the letters, and the letters stay the frame's colour.
+            let font = egui::FontId::proportional(14.0);
+            let at = rect.center();
+            let align = egui::Align2::CENTER_CENTER;
+            let edge = Color32::from_black_alpha(220);
+            for d in [vec2(-1.0, 0.0), vec2(1.0, 0.0), vec2(0.0, -1.0), vec2(0.0, 1.0)] {
+                painter.text(at + d, align, GRADE_HINT, font.clone(), edge);
+            }
+            painter.text(at, align, GRADE_HINT, font, AMBER);
+        }
     }
+    gestures
 }
 
 // The drag and the wheel are the core's: `SplitGrade::shifted` and
@@ -241,7 +300,8 @@ mod tests {
     }
 
     /// The strip in a window without a screen, with the wheel turned over it.
-    fn wheel_on_strip(ctx: &egui::Context, time: &mut f64, lines: f32, split: &mut SplitGrade) {
+    /// The count is every notch of this turn that moved the grade.
+    fn wheel_on_strip(ctx: &egui::Context, time: &mut f64, lines: f32, split: &mut SplitGrade) -> u8 {
         let at = pos2(160.0, 26.0);
         let wheel = Event::MouseWheel {
             unit: MouseWheelUnit::Line,
@@ -249,18 +309,29 @@ mod tests {
             phase: egui::TouchPhase::Move,
             modifiers: egui::Modifiers::NONE,
         };
+        let mut moved = 0u8;
         // The pointer comes to rest on the strip, then the wheel turns.
         for events in [vec![Event::PointerMoved(at)], vec![], vec![wheel], vec![]] {
             *time += 0.02;
             let screen_rect = Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 300.0)));
             let input = egui::RawInput { events, time: Some(*time), screen_rect, ..Default::default() };
-            let _ = ctx.run_ui(input, |ui| {
+            let mut output = ctx.run_ui(input, |ui| {
                 let strip = Rect::from_min_size(pos2(10.0, 8.0), vec2(300.0, STRIP_H));
                 ui.scope_builder(egui::UiBuilder::new().max_rect(strip), |ui| {
-                    paper_strip(ui, Id::new("a.nef"), split, 300.0, Screen::PRINT)
+                    moved = moved.saturating_add(paper_strip(
+                        ui,
+                        Id::new("a.nef"),
+                        split,
+                        300.0,
+                        Screen::PRINT,
+                        false,
+                    ));
                 });
             });
+            // The test has no renderer. The font atlas is left unapplied on purpose.
+            output.textures_delta.clear();
         }
+        moved
     }
 
     /// The wheel is the grade and nothing else. Before, it kept the mean
@@ -299,7 +370,13 @@ mod tests {
     }
 
     /// The strip in a window without a screen, with a double click on it.
-    fn double_click_on_strip(ctx: &egui::Context, time: &mut f64, picture: &str, split: &mut SplitGrade) {
+    /// The count is one when the click changed the pair.
+    fn double_click_on_strip(
+        ctx: &egui::Context,
+        time: &mut f64,
+        picture: &str,
+        split: &mut SplitGrade,
+    ) -> u8 {
         use egui::{Modifiers, PointerButton};
         let at = pos2(160.0, 26.0);
         let button = |pressed| Event::PointerButton {
@@ -308,6 +385,7 @@ mod tests {
             pressed,
             modifiers: Modifiers::NONE,
         };
+        let mut moved = 0u8;
         for events in [
             vec![Event::PointerMoved(at)],
             vec![button(true)],
@@ -318,13 +396,22 @@ mod tests {
             *time += 0.02;
             let screen_rect = Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 300.0)));
             let input = egui::RawInput { events, time: Some(*time), screen_rect, ..Default::default() };
-            let _ = ctx.run_ui(input, |ui| {
+            let mut output = ctx.run_ui(input, |ui| {
                 let strip = Rect::from_min_size(pos2(10.0, 8.0), vec2(300.0, STRIP_H));
                 ui.scope_builder(egui::UiBuilder::new().max_rect(strip), |ui| {
-                    paper_strip(ui, Id::new(picture), split, 300.0, Screen::PRINT)
+                    moved = moved.saturating_add(paper_strip(
+                        ui,
+                        Id::new(picture),
+                        split,
+                        300.0,
+                        Screen::PRINT,
+                        false,
+                    ));
                 });
             });
+            output.textures_delta.clear();
         }
+        moved
     }
 
     /// The pair a double click brings back is this picture's. Before, the
@@ -335,17 +422,87 @@ mod tests {
         let ctx = egui::Context::default();
         let mut time = 0.0;
         let mut first = SplitGrade::new(-0.75, 0.5);
-        double_click_on_strip(&ctx, &mut time, "a.nef", &mut first);
+        assert_eq!(double_click_on_strip(&ctx, &mut time, "a.nef", &mut first), 1);
         assert_eq!((first.soft, first.hard), (0.0, 0.0), "the base print");
         // The next picture, at its base print: nothing of its own to bring back.
         time += 5.0;
         let mut second = SplitGrade::default();
-        double_click_on_strip(&ctx, &mut time, "b.nef", &mut second);
+        assert_eq!(double_click_on_strip(&ctx, &mut time, "b.nef", &mut second), 0);
         assert_eq!((second.soft, second.hard), (0.0, 0.0), "the next picture");
         // Back on the first picture its pair is still there.
         time += 5.0;
-        double_click_on_strip(&ctx, &mut time, "a.nef", &mut first);
+        assert_eq!(double_click_on_strip(&ctx, &mut time, "a.nef", &mut first), 1);
         assert_eq!((first.soft, first.hard), (-0.75, 0.5), "the first picture's pair");
+    }
+
+    /// The sentence stays for a new install and goes after three moves
+    /// that changed the grade or the exposure. A notch that finds the
+    /// grade already at its end is not one of them, and a drag that
+    /// comes back to where it began is not either.
+    #[test]
+    fn the_hint_goes_after_three_moves_that_change_the_pair() {
+        assert_eq!(GRADE_HINT, "Scroll to change the grade, drag to change the exposure time.");
+        assert!(grade_hint_shows(0) && grade_hint_shows(2));
+        assert!(!grade_hint_shows(3));
+        assert_eq!(grade_hint_advance(0, 1), 1);
+        assert_eq!(grade_hint_advance(2, 1), 3);
+        assert_eq!(grade_hint_advance(2, 5), 3);
+        assert_eq!(grade_hint_advance(3, 1), 3);
+
+        let ctx = egui::Context::default();
+        let mut time = 0.0;
+        let mut split = SplitGrade::default();
+        assert_eq!(wheel_on_strip(&ctx, &mut time, 1.0, &mut split), 1);
+        assert_eq!(wheel_on_strip(&ctx, &mut time, 3.0, &mut split), 3);
+        let end = SplitGrade::default().graded(-100);
+        let mut stuck = end.clone();
+        assert_eq!(wheel_on_strip(&ctx, &mut time, -5.0, &mut stuck), 0);
+        assert_eq!((stuck.soft, stuck.hard), (end.soft, end.hard));
+
+        let mut dragged = SplitGrade::default();
+        assert_eq!(drag_on_strip(&ctx, &mut time, 80.0, &mut dragged), 1);
+        assert_ne!((dragged.soft, dragged.hard), (0.0, 0.0));
+        assert_eq!(drag_on_strip(&ctx, &mut time, 0.0, &mut dragged), 0);
+    }
+
+    /// Press, move `dx` pixels, release. A move of 0 comes back to the start.
+    fn drag_on_strip(ctx: &egui::Context, time: &mut f64, dx: f32, split: &mut SplitGrade) -> u8 {
+        use egui::{Modifiers, PointerButton};
+        let start = pos2(160.0, 26.0);
+        let end = pos2(160.0 - dx, 26.0);
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let mut moved = 0u8;
+        for events in [
+            vec![Event::PointerMoved(start)],
+            vec![button(start, true)],
+            vec![Event::PointerMoved(end)],
+            vec![button(end, false)],
+            vec![],
+        ] {
+            *time += 0.02;
+            let screen_rect = Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 300.0)));
+            let input = egui::RawInput { events, time: Some(*time), screen_rect, ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| {
+                let strip = Rect::from_min_size(pos2(10.0, 8.0), vec2(300.0, STRIP_H));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(strip), |ui| {
+                    moved = moved.saturating_add(paper_strip(
+                        ui,
+                        Id::new("drag.nef"),
+                        split,
+                        300.0,
+                        Screen::PRINT,
+                        false,
+                    ));
+                });
+            });
+            output.textures_delta.clear();
+        }
+        moved
     }
 
     /// Every slice of the strip is a grey of its own. Before, the strip

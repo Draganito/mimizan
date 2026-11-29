@@ -877,11 +877,21 @@ pub struct Persisted {
     /// no DNG. `None` means off.
     pub bayer_amaze: Option<bool>,
     /// Bayer files open through RCD, computed as the file opens, with
-    /// no DNG. `None` means off. AMaZE, RCD and LMMSE are one choice.
+    /// no DNG. `None` means off. AMaZE, RCD, LMMSE, DCB and DHT are one choice.
     pub bayer_rcd: Option<bool>,
     /// Bayer files open through LMMSE, computed as the file opens, with
     /// no DNG. `None` means off.
     pub bayer_lmmse: Option<bool>,
+    /// Bayer files open through DCB, computed as the file opens, with
+    /// no DNG. `None` means off.
+    pub bayer_dcb: Option<bool>,
+    /// Bayer files open through DHT, computed as the file opens, with
+    /// no DNG. `None` means off.
+    pub bayer_dht: Option<bool>,
+    /// Moves of the paper strip that changed the grade or the exposure.
+    /// The sentence in the strip stays while this is under three. A new
+    /// install has none of them.
+    pub grade_moves: u8,
     /// The plate's taking filters and primaries last used.
     pub plate_filters: Option<PlateFilters>,
     pub plate_space: Option<PlateSpace>,
@@ -1154,6 +1164,8 @@ mod tests {
         assert_eq!(p.sort, Sort::default());
         assert_eq!(p.strip_height, None);
         assert_eq!(p.brush, None);
+        assert_eq!(p.grade_moves, 0);
+        assert_eq!(Persisted::from_json(br#"{"grade_moves": 3}"#).grade_moves, 3);
         // What is whole reads as before, and what is no JSON is the defaults.
         let whole = Persisted {
             folder: Some("/a".into()),

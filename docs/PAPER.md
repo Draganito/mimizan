@@ -1283,7 +1283,7 @@ balance gain is largest. Method, file format and limits are in
   paper itself beyond); the print histogram stays the monochrome mix's,
   with the three channels as outlines over it. The negative histogram
   counts the samples of the negative's file, over its range (§6.1). The plate is the desktop's
-  second process, switched in the toolbar: the taking filters and the
+  second process, switched in the Enlarger's title: the taking filters and the
   primaries stand in the Enlarger where the mix stands, the lamps are two
   sliders under the paper's exposures, and the strip shows slides. Plate
   and lamps are part of the development the history undoes; the recipe

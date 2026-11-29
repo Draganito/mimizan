@@ -278,14 +278,17 @@ fn paint_icon(painter: &Painter, at: Pos2, icon: Icon, ink: Color32) {
 /// One of several: the filter strip's fields, as wide as their words
 /// need. An option is its label, its hover, and whether it is shown but
 /// not offered.
+pub fn choice_width(ui: &Ui, labels: &[&str]) -> f32 {
+    filter_strip::min_width(ui, labels) + GAP * labels.len() as f32
+}
+
 pub fn choice(ui: &mut Ui, id_salt: &str, options: &[(&str, &str, bool)], selected: usize) -> Option<usize> {
     let fields: Vec<Field> = options
         .iter()
         .map(|&(label, hover, dimmed)| Field::new(label, Color32::WHITE, hover).dimmed(dimmed))
         .collect();
     let labels: Vec<&str> = options.iter().map(|o| o.0).collect();
-    let width = filter_strip::min_width(ui, &labels) + GAP * labels.len() as f32;
-    filter_strip(ui, id_salt, &fields, Some(selected), width)
+    filter_strip(ui, id_salt, &fields, Some(selected), choice_width(ui, &labels))
 }
 
 /// The bar between two groups.
