@@ -5442,7 +5442,9 @@ impl App {
         if !on_changed && !pass_changed && !suppression_changed {
             return;
         }
-        if on == self.xtrans_markesteijn && passes == self.xtrans_passes && suppression == self.xtrans_suppression
+        if on == self.xtrans_markesteijn
+            && passes == self.xtrans_passes
+            && suppression == self.xtrans_suppression
         {
             return;
         }
@@ -10063,11 +10065,14 @@ mod crop_drag_tests {
         // other reading and holds far less. A Bayer demosaic holds the
         // three-channel development, and no DNG. LMMSE and DHT hold their
         // working planes on top of that.
-        let writing = opening_memory(Some((6048, 4032, true)), Some(small), false, false, false, false).unwrap();
+        let writing =
+            opening_memory(Some((6048, 4032, true)), Some(small), false, false, false, false).unwrap();
         assert!(writing > small * 3, "{writing} vs {small}");
-        let markesteijn = opening_memory(Some((6048, 4032, true)), Some(small), false, false, false, true).unwrap();
+        let markesteijn =
+            opening_memory(Some((6048, 4032, true)), Some(small), false, false, false, true).unwrap();
         assert!(markesteijn < writing, "{markesteijn} vs {writing}");
-        let amaze = opening_memory(Some((6048, 4032, false)), Some(small), true, false, false, false).unwrap();
+        let amaze =
+            opening_memory(Some((6048, 4032, false)), Some(small), true, false, false, false).unwrap();
         assert!(amaze > small, "{amaze} vs {small}");
         assert!(amaze < writing, "{amaze} vs {writing}");
         let lmmse = opening_memory(Some((6048, 4032, false)), Some(small), true, true, false, false).unwrap();

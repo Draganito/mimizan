@@ -595,7 +595,9 @@ fn write_xtrans(
                             return Err(anyhow::Error::msg(crate::fuji::taken_sentence(dng)));
                         }
                     }
-                    Err(e) => return Err(anyhow::Error::msg(crate::fuji::write_error(e.kind(), &e.to_string()))),
+                    Err(e) => {
+                        return Err(anyhow::Error::msg(crate::fuji::write_error(e.kind(), &e.to_string())))
+                    }
                 }
             }
         }

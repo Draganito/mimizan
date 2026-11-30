@@ -77,7 +77,10 @@ pub enum Reading {
     Own,
     /// `passes` is 1 or 3. `suppression` is 0 to 5, and 0 on a 1-pass:
     /// that control belongs to the 3-pass.
-    Markesteijn { passes: u8, suppression: u8 },
+    Markesteijn {
+        passes: u8,
+        suppression: u8,
+    },
 }
 
 impl Reading {
@@ -142,8 +145,27 @@ pub fn file_has(path: &Path, ask: Reading) -> bool {
 }
 
 /// The RAF of `dng`, the same stem, when that file is still beside it.
+/// The path is the name the directory lists. On Windows `raf` and `RAF`
+/// are one file, so asking for `raf` first would report that spelling
+/// for a file stored as `RAF`.
 pub fn raf_beside(dng: &Path) -> Option<PathBuf> {
-    ["raf", "RAF", "Raf"].into_iter().map(|ext| dng.with_extension(ext)).find(|path| path.is_file())
+    let stem = dng.file_stem()?;
+    let dir = dng.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let mut spelled: [Option<PathBuf>; 3] = [None, None, None];
+    let mut other = None;
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let path = entry.path();
+        if path.file_stem() != Some(stem) || !is_raf(&path) {
+            continue;
+        }
+        match path.extension().and_then(|e| e.to_str()) {
+            Some("raf") => spelled[0] = Some(path),
+            Some("RAF") => spelled[1] = Some(path),
+            Some("Raf") => spelled[2] = Some(path),
+            _ => other = Some(path),
+        }
+    }
+    spelled.into_iter().flatten().next().or(other)
 }
 
 /// What an open says when the RAF the DNG was written from is gone.
@@ -409,13 +431,20 @@ fn jpeg_thumb(jpeg: &[u8], long_edge: usize) -> Result<Thumb, String> {
 
 /// Write the DNG `to` from `raf` in `reading`. The note is the log line.
 /// `to` is the staging name: the caller links it onto `<stem>.dng`.
-pub fn write_reading(raf: &Path, to: &Path, reading: Reading, status: &dyn Fn(String)) -> Result<String, String> {
+pub fn write_reading(
+    raf: &Path,
+    to: &Path,
+    reading: Reading,
+    status: &dyn Fn(String),
+) -> Result<String, String> {
     match reading {
         Reading::Own => {
             let report = file::convert(raf, to, &plate_options(), &|event| status(words(&event)))?;
             Ok(written_note(&report))
         }
-        Reading::Markesteijn { passes, suppression } => write_markesteijn(raf, to, passes, suppression, status),
+        Reading::Markesteijn { passes, suppression } => {
+            write_markesteijn(raf, to, passes, suppression, status)
+        }
     }
 }
 
@@ -429,7 +458,8 @@ fn write_markesteijn(
     let started = Instant::now();
     status("reading the X-Trans file".to_owned());
     let source = RawSource::new(raf).map_err(|e| format!("cannot be read: {e}"))?;
-    let decoder = rawler::get_decoder(&source).map_err(|e| format!("not a raw file this program reads: {e}"))?;
+    let decoder =
+        rawler::get_decoder(&source).map_err(|e| format!("not a raw file this program reads: {e}"))?;
     let img = decoder
         .raw_image(&source, &RawDecodeParams::default(), false)
         .map_err(|e| format!("cannot be decoded: {e}"))?;
@@ -437,13 +467,15 @@ fn write_markesteijn(
     let note = markesteijn_note(passes, suppression, started.elapsed().as_secs_f64());
     status("writing the DNG".to_owned());
     let part = PathBuf::from(format!("{}.part", to.display()));
-    let written = std::fs::File::create(&part).map_err(|e| format!("{}: {e}", part.display())).and_then(|file| {
-        let mut out = BufWriter::new(file);
-        dng_write(&mut out, &source, decoder.as_ref(), img, dev, &reading_tag(passes, suppression))?;
-        let file = out.into_inner().map_err(|e| format!("{}: {e}", part.display()))?;
-        file.sync_all().map_err(|e| format!("{}: {e}", part.display()))
-    });
-    if let Err(e) = written.and_then(|()| std::fs::rename(&part, to).map_err(|e| format!("{}: {e}", to.display())))
+    let written =
+        std::fs::File::create(&part).map_err(|e| format!("{}: {e}", part.display())).and_then(|file| {
+            let mut out = BufWriter::new(file);
+            dng_write(&mut out, &source, decoder.as_ref(), img, dev, &reading_tag(passes, suppression))?;
+            let file = out.into_inner().map_err(|e| format!("{}: {e}", part.display()))?;
+            file.sync_all().map_err(|e| format!("{}: {e}", part.display()))
+        });
+    if let Err(e) =
+        written.and_then(|()| std::fs::rename(&part, to).map_err(|e| format!("{}: {e}", to.display())))
     {
         let _ = std::fs::remove_file(&part);
         return Err(e);
@@ -479,7 +511,12 @@ fn dng_write(
 /// DNG holds. The mosaic is in black-subtracted counts. The picture is
 /// scaled by the file's white minus its black into the same sixteen-bit
 /// range, and the balance is the tag, not a factor on the samples.
-fn develop_markesteijn(img: &RawImage, passes: u8, suppression: u8, status: &dyn Fn(String)) -> Result<Developed, String> {
+fn develop_markesteijn(
+    img: &RawImage,
+    passes: u8,
+    suppression: u8,
+    status: &dyn Fn(String),
+) -> Result<Developed, String> {
     let method = if passes == mimizan_cli::markesteijn::PASS_MEDIUM { "1-pass" } else { "3-pass" };
     status(format!("demosaicing with Markesteijn, {method}"));
     let plate = mimizan_cli::markesteijn::develop_image(img, passes, suppression)?;

@@ -50,11 +50,8 @@ const PATT: [[i32; 16]; 2] = [
 /// sRGB to XYZ, as `xtrans_demosaic.cc` states it, then each row divided
 /// by the D65 white. This is the matrix a 3-pass uses when the camera
 /// has none of its own.
-const XYZ_RGB: [[f32; 3]; 3] = [
-    [0.412453, 0.357580, 0.180423],
-    [0.212671, 0.715160, 0.072169],
-    [0.019334, 0.119193, 0.950227],
-];
+const XYZ_RGB: [[f32; 3]; 3] =
+    [[0.412453, 0.357580, 0.180423], [0.212671, 0.715160, 0.072169], [0.019334, 0.119193, 0.950227]];
 const D65: [f32; 3] = [0.950456, 1.0, 1.088754];
 
 /// Bytes the demosaic holds beside the mosaic it was given: the three
@@ -132,7 +129,8 @@ pub fn demosaic(
         }
     }
     let steps = suppression.min(SUPPRESSION_MAX);
-    let (mut red, mut green, mut blue) = interpolate(raw, width as i32, height as i32, &xtrans, &xyz_cam, i32::from(passes));
+    let (mut red, mut green, mut blue) =
+        interpolate(raw, width as i32, height as i32, &xtrans, &xyz_cam, i32::from(passes));
     if steps > 0 {
         suppress(&mut red, &mut green, &mut blue, width, height, steps);
     }
@@ -248,7 +246,8 @@ fn sensor_tile(img: &RawImage) -> Result<XTile, String> {
     let rawler::rawimage::RawPhotometricInterpretation::Cfa(config) = &img.photometric else {
         return Err("the file holds no mosaic".into());
     };
-    XTile::from_name(&config.cfa.name).ok_or_else(|| format!("not an X-Trans mosaic (its tile is {})", config.cfa.name))
+    XTile::from_name(&config.cfa.name)
+        .ok_or_else(|| format!("not an X-Trans mosaic (its tile is {})", config.cfa.name))
 }
 
 /// The 6×6 tile at the sensor origin: 0 red, 1 green, 2 blue.
@@ -278,7 +277,8 @@ fn camera_xyz(img: &RawImage) -> [[f32; 3]; 3] {
         let row = |i: usize| [m[3 * i], m[3 * i + 1], m[3 * i + 2]];
         Some([row(0), row(1), row(2)])
     };
-    let preferred = [Illuminant::D65, Illuminant::D55, Illuminant::Daylight, Illuminant::D50, Illuminant::D75];
+    let preferred =
+        [Illuminant::D65, Illuminant::D55, Illuminant::Daylight, Illuminant::D50, Illuminant::D75];
     let xyz_to_cam = preferred
         .iter()
         .find_map(|k| img.color_matrix.get(k).and_then(|m| from_flat(m)))
@@ -332,7 +332,9 @@ fn balance_of(
     let mut sums = [(0.0f64, 0.0f64); 3];
     for y in 0..frame_h {
         for x in 0..frame_w {
-            let sample = (f64::from(raw[(frame_y + y) * img.width + frame_x + x]) - black_at(frame_x + x, frame_y + y)) / span;
+            let sample = (f64::from(raw[(frame_y + y) * img.width + frame_x + x])
+                - black_at(frame_x + x, frame_y + y))
+                / span;
             let channel = match sensor.color_at((frame_x + x) as isize, (frame_y + y) as isize) {
                 Color::R => 0,
                 Color::G => 1,
@@ -520,7 +522,15 @@ fn interpolate(
                     while col < mcol_abs - 1 {
                         let (minval, maxval) = green_span(raw, width, n, row, col, &hex);
                         gset(&mut gmin, &mut gmax, &mut hmem, row - top, (col - left) >> 1, minval, maxval);
-                        gset(&mut gmin, &mut gmax, &mut hmem, row - top, (col + 1 - left) >> 1, minval, maxval);
+                        gset(
+                            &mut gmin,
+                            &mut gmax,
+                            &mut hmem,
+                            row - top,
+                            (col + 1 - left) >> 1,
+                            minval,
+                            maxval,
+                        );
                         col += 3;
                     }
                     if col < mcol_abs {
@@ -584,7 +594,15 @@ fn interpolate(
                         let color = green_color(raw, width, n, row, col, &hex);
                         for c in 0..4 {
                             let (lo, hi) = gget(&gmin, &gmax, row - top, (col - left) >> 1);
-                            sdir(&mut rgb, (c ^ 1) as i32, row - top, col - left, 0, 1, lim(color[c], lo, hi));
+                            sdir(
+                                &mut rgb,
+                                (c ^ 1) as i32,
+                                row - top,
+                                col - left,
+                                0,
+                                1,
+                                lim(color[c], lo, hi),
+                            );
                         }
                         col += coloffset;
                         coloffset ^= 3;
@@ -627,9 +645,29 @@ fn interpolate(
                                     let val = 0.33333333f32
                                         * (gdir(&rgb, dir, row - top, col - left, -2 * hex[d as usize], 1)
                                             + 2.0
-                                                * (gdir(&rgb, dir, row - top, col - left, hex[d as usize], 1)
-                                                    - gdir(&rgb, dir, row - top, col - left, hex[d as usize], f as usize))
-                                            - gdir(&rgb, dir, row - top, col - left, -2 * hex[d as usize], f as usize))
+                                                * (gdir(
+                                                    &rgb,
+                                                    dir,
+                                                    row - top,
+                                                    col - left,
+                                                    hex[d as usize],
+                                                    1,
+                                                ) - gdir(
+                                                    &rgb,
+                                                    dir,
+                                                    row - top,
+                                                    col - left,
+                                                    hex[d as usize],
+                                                    f as usize,
+                                                ))
+                                            - gdir(
+                                                &rgb,
+                                                dir,
+                                                row - top,
+                                                col - left,
+                                                -2 * hex[d as usize],
+                                                f as usize,
+                                            ))
                                         + gdir(&rgb, dir, row - top, col - left, 0, f as usize);
                                     let (lo, hi) = gget(&gmin, &gmax, row - top, (col - left) >> 1);
                                     sdir(&mut rgb, dir, row - top, col - left, 0, 1, lim(val, lo, hi));
@@ -641,7 +679,8 @@ fn interpolate(
                             let mut f = fcol(xtrans, row, leftstart);
                             let hexmod = [
                                 allhex[1][row.rem_euclid(3) as usize][leftstart.rem_euclid(3) as usize],
-                                allhex[1][row.rem_euclid(3) as usize][(leftstart + coloffset).rem_euclid(3) as usize],
+                                allhex[1][row.rem_euclid(3) as usize]
+                                    [(leftstart + coloffset).rem_euclid(3) as usize],
                             ];
                             let mut col = leftstart;
                             let mut hexindex = 0usize;
@@ -652,9 +691,29 @@ fn interpolate(
                                     let val = 0.33333333f32
                                         * (gdir(&rgb, dir, row - top, col - left, -2 * hex[d as usize], 1)
                                             + 2.0
-                                                * (gdir(&rgb, dir, row - top, col - left, hex[d as usize], 1)
-                                                    - gdir(&rgb, dir, row - top, col - left, hex[d as usize], f as usize))
-                                            - gdir(&rgb, dir, row - top, col - left, -2 * hex[d as usize], f as usize))
+                                                * (gdir(
+                                                    &rgb,
+                                                    dir,
+                                                    row - top,
+                                                    col - left,
+                                                    hex[d as usize],
+                                                    1,
+                                                ) - gdir(
+                                                    &rgb,
+                                                    dir,
+                                                    row - top,
+                                                    col - left,
+                                                    hex[d as usize],
+                                                    f as usize,
+                                                ))
+                                            - gdir(
+                                                &rgb,
+                                                dir,
+                                                row - top,
+                                                col - left,
+                                                -2 * hex[d as usize],
+                                                f as usize,
+                                            ))
                                         + gdir(&rgb, dir, row - top, col - left, 0, f as usize);
                                     let (lo, hi) = gget(&gmin, &gmax, row - top, (col - left) >> 1);
                                     sdir(&mut rgb, dir, row - top, col - left, 0, 1, lim(val, lo, hi));
@@ -691,12 +750,11 @@ fn interpolate(
                                     + gdir(&rgb, dir, row - top, col - left, shift, h as usize)
                                     + gdir(&rgb, dir, row - top, col - left, -shift, h as usize);
                                 if d > 1 {
-                                    diff[d as usize] += sqr(
-                                        gdir(&rgb, dir, row - top, col - left, shift, 1)
-                                            - gdir(&rgb, dir, row - top, col - left, -shift, 1)
-                                            - gdir(&rgb, dir, row - top, col - left, shift, h as usize)
-                                            + gdir(&rgb, dir, row - top, col - left, -shift, h as usize),
-                                    ) + sqr(g);
+                                    diff[d as usize] += sqr(gdir(&rgb, dir, row - top, col - left, shift, 1)
+                                        - gdir(&rgb, dir, row - top, col - left, -shift, 1)
+                                        - gdir(&rgb, dir, row - top, col - left, shift, h as usize)
+                                        + gdir(&rgb, dir, row - top, col - left, -shift, h as usize))
+                                        + sqr(g);
                                 }
                                 h ^= 2;
                                 c += 1;
@@ -753,17 +811,17 @@ fn interpolate(
                                     || ((d ^ cstep) & 1) != 0
                                     || (gdir(&rgb, dir, row - top, col - left, 0, 1)
                                         - gdir(&rgb, dir, row - top, col - left, cstep, 1))
-                                        .abs()
+                                    .abs()
                                         + (gdir(&rgb, dir, row - top, col - left, 0, 1)
                                             - gdir(&rgb, dir, row - top, col - left, -cstep, 1))
-                                            .abs()
+                                        .abs()
                                         < 2.0
                                             * ((gdir(&rgb, dir, row - top, col - left, 0, 1)
                                                 - gdir(&rgb, dir, row - top, col - left, hstep, 1))
-                                                .abs()
+                                            .abs()
                                                 + (gdir(&rgb, dir, row - top, col - left, 0, 1)
                                                     - gdir(&rgb, dir, row - top, col - left, -hstep, 1))
-                                                    .abs())
+                                                .abs())
                                 {
                                     cstep
                                 } else {
@@ -791,17 +849,17 @@ fn interpolate(
                                     || ((d ^ cstep) & 1) != 0
                                     || (gdir(&rgb, dir, row - top, col - left, 0, 1)
                                         - gdir(&rgb, dir, row - top, col - left, cstep, 1))
-                                        .abs()
+                                    .abs()
                                         + (gdir(&rgb, dir, row - top, col - left, 0, 1)
                                             - gdir(&rgb, dir, row - top, col - left, -cstep, 1))
-                                            .abs()
+                                        .abs()
                                         < 2.0
                                             * ((gdir(&rgb, dir, row - top, col - left, 0, 1)
                                                 - gdir(&rgb, dir, row - top, col - left, hstep, 1))
-                                                .abs()
+                                            .abs()
                                                 + (gdir(&rgb, dir, row - top, col - left, 0, 1)
                                                     - gdir(&rgb, dir, row - top, col - left, -hstep, 1))
-                                                    .abs())
+                                                .abs())
                                 {
                                     cstep
                                 } else {
@@ -851,12 +909,28 @@ fn interpolate(
                                 while d < ndir as i32 {
                                     if hex[d as usize] + hex[d as usize + 1] != 0 {
                                         let g = 3.0 * gdir(&rgb, dir, row - top, col - left, 0, 1)
-                                            - 2.0 * gdir(&rgb, dir, row - top, col - left, hex[d as usize], 1)
+                                            - 2.0
+                                                * gdir(&rgb, dir, row - top, col - left, hex[d as usize], 1)
                                             - gdir(&rgb, dir, row - top, col - left, hex[d as usize + 1], 1);
                                         for c in (0..4).step_by(2) {
                                             let val = (g
-                                                + 2.0 * gdir(&rgb, dir, row - top, col - left, hex[d as usize], c)
-                                                + gdir(&rgb, dir, row - top, col - left, hex[d as usize + 1], c))
+                                                + 2.0
+                                                    * gdir(
+                                                        &rgb,
+                                                        dir,
+                                                        row - top,
+                                                        col - left,
+                                                        hex[d as usize],
+                                                        c,
+                                                    )
+                                                + gdir(
+                                                    &rgb,
+                                                    dir,
+                                                    row - top,
+                                                    col - left,
+                                                    hex[d as usize + 1],
+                                                    c,
+                                                ))
                                                 * 0.33333333f32;
                                             sdir(&mut rgb, dir, row - top, col - left, 0, c, val);
                                         }
@@ -867,7 +941,14 @@ fn interpolate(
                                         for c in (0..4).step_by(2) {
                                             let val = (g
                                                 + gdir(&rgb, dir, row - top, col - left, hex[d as usize], c)
-                                                + gdir(&rgb, dir, row - top, col - left, hex[d as usize + 1], c))
+                                                + gdir(
+                                                    &rgb,
+                                                    dir,
+                                                    row - top,
+                                                    col - left,
+                                                    hex[d as usize + 1],
+                                                    c,
+                                                ))
                                                 * 0.5;
                                             sdir(&mut rgb, dir, row - top, col - left, 0, c, val);
                                         }
@@ -926,21 +1007,15 @@ fn interpolate(
                     let f = dir_off(d);
                     for row in 5..mrow - 5 {
                         for col in 5..mcol - 5 {
-                            let y = sqr(
-                                2.0 * lat(&lab, 0, lab_w, row - 4, col - 4, 0)
-                                    - lat(&lab, 0, lab_w, row - 4, col - 4, f)
-                                    - lat(&lab, 0, lab_w, row - 4, col - 4, -f),
-                            );
-                            let u = sqr(
-                                2.0 * lat(&lab, 1, lab_w, row - 4, col - 4, 0)
-                                    - lat(&lab, 1, lab_w, row - 4, col - 4, f)
-                                    - lat(&lab, 1, lab_w, row - 4, col - 4, -f),
-                            );
-                            let v = sqr(
-                                2.0 * lat(&lab, 2, lab_w, row - 4, col - 4, 0)
-                                    - lat(&lab, 2, lab_w, row - 4, col - 4, f)
-                                    - lat(&lab, 2, lab_w, row - 4, col - 4, -f),
-                            );
+                            let y = sqr(2.0 * lat(&lab, 0, lab_w, row - 4, col - 4, 0)
+                                - lat(&lab, 0, lab_w, row - 4, col - 4, f)
+                                - lat(&lab, 0, lab_w, row - 4, col - 4, -f));
+                            let u = sqr(2.0 * lat(&lab, 1, lab_w, row - 4, col - 4, 0)
+                                - lat(&lab, 1, lab_w, row - 4, col - 4, f)
+                                - lat(&lab, 1, lab_w, row - 4, col - 4, -f));
+                            let v = sqr(2.0 * lat(&lab, 2, lab_w, row - 4, col - 4, 0)
+                                - lat(&lab, 2, lab_w, row - 4, col - 4, f)
+                                - lat(&lab, 2, lab_w, row - 4, col - 4, -f));
                             dset(&mut drv, drv_w, d, row - 5, col - 5, y + u + v);
                         }
                     }
@@ -955,7 +1030,10 @@ fn interpolate(
 
             for row in 6..mrow - 6 {
                 for col in 6..mcol - 6 {
-                    let mut tr = rt_min(dget(&drv, drv_w, 0, row - 5, col - 5), dget(&drv, drv_w, 1, row - 5, col - 5));
+                    let mut tr = rt_min(
+                        dget(&drv, drv_w, 0, row - 5, col - 5),
+                        dget(&drv, drv_w, 1, row - 5, col - 5),
+                    );
                     for d in 2..ndir {
                         tr = rt_min(dget(&drv, drv_w, d, row - 5, col - 5), tr);
                     }
@@ -1239,11 +1317,7 @@ fn cbrt_lut() -> &'static [f32] {
         (0..0x14000)
             .map(|i| {
                 let r = f64::from(i) / 65535.0;
-                let y = if r > 216.0 / 24389.0 {
-                    r.cbrt()
-                } else {
-                    (24389.0 / 27.0 * r + 16.0) / 116.0
-                };
+                let y = if r > 216.0 / 24389.0 { r.cbrt() } else { (24389.0 / 27.0 * r + 16.0) / 116.0 };
                 y as f32
             })
             .collect()
@@ -1422,7 +1496,16 @@ fn suppress(red: &mut [f32], green: &mut [f32], blue: &mut [f32], width: usize, 
     let mut out_q = vec![0.0f32; 3 * width];
     for _ in 0..steps {
         false_color_pass(
-            red, green, blue, width, height, &mut conv_y, &mut conv_i, &mut conv_q, &mut out_i, &mut out_q,
+            red,
+            green,
+            blue,
+            width,
+            height,
+            &mut conv_y,
+            &mut conv_i,
+            &mut conv_q,
+            &mut out_i,
+            &mut out_q,
         );
     }
 }
@@ -1515,7 +1598,8 @@ fn median_channel(conv: &[f32], out: &mut [f32], w: usize, px: usize, cx: usize,
         let middle = middle4of6([pre2[0], pre2[1], pre2[2], post1[0], post1[1], post1[2]]);
         out[cx * w + j] = median7([pre1[0], pre1[1], pre1[2], middle[0], middle[1], middle[2], middle[3]]);
         let post2 = [conv[px * w + j + 2], conv[cx * w + j + 2], conv[nx * w + j + 2]];
-        out[cx * w + j + 1] = median7([post2[0], post2[1], post2[2], middle[0], middle[1], middle[2], middle[3]]);
+        out[cx * w + j + 1] =
+            median7([post2[0], post2[1], post2[2], middle[0], middle[1], middle[2], middle[3]]);
         pre1 = post1;
         pre2 = post2;
         j += 2;
@@ -1774,11 +1858,7 @@ mod tests {
                     if p != q {
                         n += 1;
                         if shown < 8 {
-                            eprintln!(
-                                "{name} y {} x {} ours {p} original {q}",
-                                i / w,
-                                i % w
-                            );
+                            eprintln!("{name} y {} x {} ours {p} original {q}", i / w, i % w);
                             shown += 1;
                         }
                     }
