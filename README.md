@@ -18,7 +18,7 @@ I read a Bayer file by frequency separation, and this is the first application t
 
 I kept the enlarger small on purpose. At it you have the grade, the time, the tint, and the work of your hands. Those can make a stronger print of a weak negative. They cannot conjure a photograph that was never taken. I want the thinking done when you release the shutter.
 
-I made it for photographers who want pictures that look natural, and for analog photographers who want to shoot digitally and find their way quickly. For artists, for people who print large, and for anyone who publishes a photograph. What I hand you at the end is a TIFF a fine-art lab can take as it is, sharpened or left soft, as that lab asks.
+I made it for photographers who want pictures that look natural, and for analog photographers who want to shoot digitally and find their way quickly. For artists, for people who print large, and for anyone who publishes a photograph. What I hand you at the end is a TIFF a fine-art lab can take as it is, sharpened or left soft, as that lab asks. Mimizan Lab can hand the Epson SureColor P20570, the 64-inch fine-art printer, a TIFF at the full resolution it prints, and a larger one.
 
 I made it for photographs that should look naturally analog. A product shot, or a colour that has to match a sample, is outside what I built.
 
