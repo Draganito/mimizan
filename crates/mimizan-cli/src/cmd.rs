@@ -566,42 +566,60 @@ pub fn print(a: &PrintArgs) -> Result<()> {
         use_mask: a.use_mask,
         lamps,
     };
-    // The render is refused above the machine's whole memory: past that it
-    // ends in the OOM killer or a frozen machine, not in an error. Below
-    // it, a print larger than what is free is only slow.
+    // A JPEG above the machine's whole memory is refused. A TIFF is
+    // written in strips, the same file. Below the whole memory, a print
+    // larger than what is free is only slow.
     let mut sys = sysinfo::System::new();
     sys.refresh_memory();
     let budget = (sys.total_memory() > 0).then_some(sys.total_memory());
-    let out = pr::render_within(&a.negative, &p, budget)
-        .with_context(|| format!("rendering {}", a.negative.display()))?;
-    if a.lamp.is_some() && out.plate.is_none() {
-        warn!("--lamp has no effect: {} is not a plate", a.negative.display());
-    }
-    if let Some(pp) = &out.info.plate {
-        info!("plate print: {} filters, {} primaries", pp.filters.name(), pp.space.name());
-    }
-    if a.file.rgb && out.plate.is_some() {
-        info!("--rgb changes nothing: a plate print is RGB already");
+    let rendered = pr::render_within(&a.negative, &p, budget);
+    let strips = rendered.as_ref().err().is_some_and(|e| {
+        !pr::is_jpeg_path(&a.out)
+            && matches!(e, mimizan_core::Error::Invalid(m) if m.starts_with("the print would hold about"))
+    });
+    let out = if strips {
+        info!("the print does not fit in memory; writing the TIFF in strips");
+        None
+    } else {
+        Some(rendered.with_context(|| format!("rendering {}", a.negative.display()))?)
+    };
+    if let Some(out) = &out {
+        if a.lamp.is_some() && out.plate.is_none() {
+            warn!("--lamp has no effect: {} is not a plate", a.negative.display());
+        }
+        if let Some(pp) = &out.info.plate {
+            info!("plate print: {} filters, {} primaries", pp.filters.name(), pp.space.name());
+        }
+        if a.file.rgb && out.plate.is_some() {
+            info!("--rgb changes nothing: a plate print is RGB already");
+        }
     }
     if a.file.eight_bit && pr::is_jpeg_path(&a.out) {
         info!("--bits 8 changes nothing: the JPEG is 8 bits already");
     }
     let t = Instant::now();
-    pr::write_as(&out, &a.out, &p, a.file)?;
-    if out.info.deconvolution_iterations > 0 {
+    let info = if let Some(out) = &out {
+        pr::write_as(out, &a.out, &p, a.file)?;
+        out.info.clone()
+    } else {
+        pr::write_negative_in_strips(&a.negative, &p, &a.out, a.file)
+            .with_context(|| format!("rendering {}", a.negative.display()))?
+    };
+    let out_info = info;
+    if out_info.deconvolution_iterations > 0 {
         info!(
             "richardson-lucy: {} passes, scale sigma {:.2} px, picture area",
-            out.info.deconvolution_iterations, out.info.resample_sigma_px
+            out_info.deconvolution_iterations, out_info.resample_sigma_px
         );
     }
     info!(
         "wrote {} ({}x{} @ {} dpi) in {} ms, render {} ms",
         a.out.display(),
-        out.info.width,
-        out.info.height,
+        out_info.width,
+        out_info.height,
         p.recipe.dpi,
         t.elapsed().as_millis(),
-        out.info.ms
+        out_info.ms
     );
     Ok(())
 }

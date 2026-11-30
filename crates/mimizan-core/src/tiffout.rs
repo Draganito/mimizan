@@ -218,39 +218,93 @@ fn write_image<C>(path: &Path, image: &Image<'_, C::Inner>, tags: &Tags<'_>) -> 
 where
     C: colortype::ColorType,
     [C::Inner]: TiffValue,
+    C::Inner: Clone,
+{
+    let mut at = 0usize;
+    write_collected::<C, _>(path, image.width, image.height, image.rows_per_strip, image.data.len(), tags, |n| {
+        let Some(end) = at.checked_add(n).filter(|end| *end <= image.data.len()) else {
+            return Err(crate::Error::Invalid("the picture has fewer samples than its size".into()));
+        };
+        let strip = image.data[at..end].to_vec();
+        at = end;
+        Ok(strip)
+    })
+}
+
+/// One picture whose strips are handed over as they are written. `take`
+/// is called with the sample count of the next strip and returns that
+/// many samples. The tags, the strip height and the bytes are those of
+/// [`write_samples`] on the same samples.
+fn write_collected<C, F>(
+    path: &Path,
+    width: usize,
+    height: usize,
+    rows_per_strip: u32,
+    sample_count: usize,
+    tags: &Tags<'_>,
+    take: F,
+) -> Result<()>
+where
+    C: colortype::ColorType,
+    [C::Inner]: TiffValue,
+    C::Inner: Clone,
+    F: FnMut(usize) -> Result<Vec<C::Inner>>,
 {
     let description = ascii_description(tags.description);
-    let sample_bytes = std::mem::size_of_val(image.data) as u64;
-    let strips = (image.height as u64).div_ceil(u64::from(image.rows_per_strip.max(1)));
+    let sample_bytes = (sample_count as u64)
+        .checked_mul(std::mem::size_of::<C::Inner>() as u64)
+        .ok_or_else(|| crate::Error::Invalid("the picture does not fit in a file".into()))?;
+    let strips = (height as u64).div_ceil(u64::from(rows_per_strip.max(1)));
     let tag_bytes = (description.len() + tags.icc.map_or(0, <[u8]>::len)) as u64;
     crate::outfile::write_whole(path, |file| {
         if fits_classic(sample_bytes, strips, tag_bytes) {
-            encode::<_, TiffKindStandard, C>(TiffEncoder::new(file)?, image, &description, tags)
+            encode::<_, TiffKindStandard, C, _>(
+                TiffEncoder::new(file)?,
+                width,
+                height,
+                rows_per_strip,
+                &description,
+                tags,
+                take,
+            )
         } else {
             tracing::info!(
                 "{}: {:.1} GiB is past a classic TIFF, written as BigTIFF",
                 path.display(),
                 sample_bytes as f64 / (1u64 << 30) as f64
             );
-            encode::<_, TiffKindBig, C>(TiffEncoder::new_big(file)?, image, &description, tags)
+            encode::<_, TiffKindBig, C, _>(
+                TiffEncoder::new_big(file)?,
+                width,
+                height,
+                rows_per_strip,
+                &description,
+                tags,
+                take,
+            )
         }
     })
 }
 
-fn encode<W, K, C>(
+fn encode<W, K, C, F>(
     mut enc: TiffEncoder<W, K>,
-    image: &Image<'_, C::Inner>,
+    width: usize,
+    height: usize,
+    rows_per_strip: u32,
     description: &str,
     tags: &Tags<'_>,
+    mut next_strip: F,
 ) -> Result<()>
 where
     W: Write + Seek,
     K: TiffKind,
     C: colortype::ColorType,
     [C::Inner]: TiffValue,
+    C::Inner: Clone,
+    F: FnMut(usize) -> Result<Vec<C::Inner>>,
 {
-    let mut img = enc.new_image::<C>(image.width as u32, image.height as u32)?;
-    img.rows_per_strip(image.rows_per_strip)?;
+    let mut img = enc.new_image::<C>(width as u32, height as u32)?;
+    img.rows_per_strip(rows_per_strip)?;
     {
         let d = img.encoder();
         if let Some(icc) = tags.icc {
@@ -292,27 +346,100 @@ where
     }
     // `write_data` finishes the directory when the strips are in, and a
     // pad byte has to be written before that.
-    let mut at = 0usize;
+    let mut sample_bytes: u64 = 0;
     loop {
         let n = usize::try_from(img.next_strip_sample_count())
             .map_err(|_| crate::Error::Invalid("a strip does not fit in memory".into()))?;
         if n == 0 {
             break;
         }
-        let Some(end) = at.checked_add(n).filter(|end| *end <= image.data.len()) else {
-            return Err(crate::Error::Invalid("the picture has fewer samples than its size".into()));
-        };
-        img.write_strip(&image.data[at..end])?;
-        at = end;
+        let strip = next_strip(n)?;
+        if strip.len() != n {
+            return Err(crate::Error::Invalid("a strip came back with the wrong number of samples".into()));
+        }
+        sample_bytes = sample_bytes
+            .checked_add((n as u64).saturating_mul(std::mem::size_of::<C::Inner>() as u64))
+            .ok_or_else(|| crate::Error::Invalid("the picture does not fit in a file".into()))?;
+        img.write_strip(&strip)?;
     }
     // The header and every value written before the strips have an even
     // length, so an odd number of sample bytes leaves the directory on an
     // odd offset. The zero byte is not a sample and not a tag.
-    if !std::mem::size_of_val(image.data).is_multiple_of(2) {
+    if !sample_bytes.is_multiple_of(2) {
         img.encoder().write_data(0u8)?;
     }
     img.finish()?;
     Ok(())
+}
+
+/// Grey or RGB samples written strip by strip. The file is the one
+/// [`write_samples`] writes for the same samples, the same profile and
+/// the same description. `take` is called with the next strip's sample
+/// count.
+pub(crate) fn write_gray8_strips(
+    path: &Path,
+    width: usize,
+    height: usize,
+    icc: &[u8],
+    meta: &TiffMeta<'_>,
+    take: impl FnMut(usize) -> Result<Vec<u8>>,
+) -> Result<()> {
+    write_kind_strips::<colortype::Gray8, _>(path, width, height, 1, icc, meta, take)
+}
+
+pub(crate) fn write_gray16_strips(
+    path: &Path,
+    width: usize,
+    height: usize,
+    icc: &[u8],
+    meta: &TiffMeta<'_>,
+    take: impl FnMut(usize) -> Result<Vec<u16>>,
+) -> Result<()> {
+    write_kind_strips::<colortype::Gray16, _>(path, width, height, 1, icc, meta, take)
+}
+
+pub(crate) fn write_rgb8_strips(
+    path: &Path,
+    width: usize,
+    height: usize,
+    icc: &[u8],
+    meta: &TiffMeta<'_>,
+    take: impl FnMut(usize) -> Result<Vec<u8>>,
+) -> Result<()> {
+    write_kind_strips::<colortype::RGB8, _>(path, width, height, 3, icc, meta, take)
+}
+
+pub(crate) fn write_rgb16_strips(
+    path: &Path,
+    width: usize,
+    height: usize,
+    icc: &[u8],
+    meta: &TiffMeta<'_>,
+    take: impl FnMut(usize) -> Result<Vec<u16>>,
+) -> Result<()> {
+    write_kind_strips::<colortype::RGB16, _>(path, width, height, 3, icc, meta, take)
+}
+
+fn write_kind_strips<C, F>(
+    path: &Path,
+    width: usize,
+    height: usize,
+    channels: usize,
+    icc: &[u8],
+    meta: &TiffMeta<'_>,
+    take: F,
+) -> Result<()>
+where
+    C: colortype::ColorType,
+    [C::Inner]: TiffValue,
+    C::Inner: Clone,
+    F: FnMut(usize) -> Result<Vec<C::Inner>>,
+{
+    let count = width
+        .checked_mul(height)
+        .and_then(|n| n.checked_mul(channels))
+        .ok_or_else(|| crate::Error::Invalid("the picture does not fit in a file".into()))?;
+    write_collected::<C, _>(path, width, height, 64, count, &meta.tags(icc), take)
 }
 
 #[cfg(test)]
@@ -393,17 +520,25 @@ mod tests {
         let (w, h) = (40usize, 150usize);
         let data: Vec<u16> = (0..w * h).map(|i| (i * 11 % 65536) as u16).collect();
         let icc = gray_profile(meta.trc);
-        let image = Image { width: w, height: h, rows_per_strip: 64, data: &data[..] };
 
         let classic = tmp("classic.tif");
         write_gray16_u16(&classic, w, h, &data, &meta).unwrap();
         let big = tmp("big.tif");
         crate::outfile::write_whole(&big, |file| {
-            encode::<_, TiffKindBig, colortype::Gray16>(
+            let mut at = 0usize;
+            encode::<_, TiffKindBig, colortype::Gray16, _>(
                 TiffEncoder::new_big(file)?,
-                &image,
+                w,
+                h,
+                64,
                 &ascii_description(DESCRIPTION),
                 &meta.tags(&icc),
+                |n| {
+                    let end = at + n;
+                    let strip = data[at..end].to_vec();
+                    at = end;
+                    Ok(strip)
+                },
             )
         })
         .unwrap();
@@ -423,6 +558,58 @@ mod tests {
         };
         assert_eq!(tag(&big, Tag::IccProfile), Some(icc.clone()));
         assert_eq!(tag(&big, Tag::IccProfile), tag(&classic, Tag::IccProfile));
+    }
+
+    /// A file written one strip at a time is the file written from the
+    /// whole buffer: same tags, same strip breaks, same samples. An odd
+    /// 8-bit length keeps the padding byte.
+    #[test]
+    fn a_strip_file_matches_the_whole_file_byte_for_byte() {
+        let meta =
+            TiffMeta { description: DESCRIPTION, trc: GrayTrc::Gamma(2.2), orientation: 1, dpi: Some(100.0) };
+        let (w, h) = (7usize, 130usize);
+        let icc = gray_profile(meta.trc);
+        let data16: Vec<u16> = (0..w * h).map(|i| (i * 13) as u16).collect();
+        let whole = tmp("whole16.tif");
+        write_gray16_u16(&whole, w, h, &data16, &meta).unwrap();
+        let strips = tmp("strips16.tif");
+        let mut at = 0usize;
+        write_gray16_strips(&strips, w, h, &icc, &meta, |n| {
+            let end = at + n;
+            let strip = data16[at..end].to_vec();
+            at = end;
+            Ok(strip)
+        })
+        .unwrap();
+        assert_eq!(std::fs::read(&whole).unwrap(), std::fs::read(&strips).unwrap());
+
+        let data8: Vec<u8> = (0..w * h).map(|i| (i * 3) as u8).collect();
+        let whole8 = tmp("whole8.tif");
+        write_samples(&whole8, w, h, Samples::Gray8(&data8), &icc, &meta).unwrap();
+        let strips8 = tmp("strips8.tif");
+        let mut at = 0usize;
+        write_gray8_strips(&strips8, w, h, &icc, &meta, |n| {
+            let end = at + n;
+            let strip = data8[at..end].to_vec();
+            at = end;
+            Ok(strip)
+        })
+        .unwrap();
+        assert_eq!(std::fs::read(&whole8).unwrap(), std::fs::read(&strips8).unwrap());
+
+        let rgb: Vec<u16> = (0..3 * w * h).map(|i| (i * 9) as u16).collect();
+        let whole_rgb = tmp("whole-rgb.tif");
+        write_samples(&whole_rgb, w, h, Samples::Rgb16(&rgb), &icc, &meta).unwrap();
+        let strips_rgb = tmp("strips-rgb.tif");
+        let mut at = 0usize;
+        write_rgb16_strips(&strips_rgb, w, h, &icc, &meta, |n| {
+            let end = at + n;
+            let strip = rgb[at..end].to_vec();
+            at = end;
+            Ok(strip)
+        })
+        .unwrap();
+        assert_eq!(std::fs::read(&whole_rgb).unwrap(), std::fs::read(&strips_rgb).unwrap());
     }
 
     /// TIFF wants a value and a directory on a word boundary. A description

@@ -79,6 +79,10 @@ pub enum Job {
         recipe: Recipe,
         /// The TIFF's depth, and a grey sheet as RGB: the program's settings.
         file: FileOptions,
+        /// The sheet is written in strips. The samples are the ones a
+        /// whole-sheet render writes; this is how a TIFF that does not
+        /// fit in memory is still that file.
+        strips: bool,
         path: PathBuf,
     },
     /// The linear export: the separation for another program, no print.
@@ -285,9 +289,9 @@ fn run_heavy(job: Job, events: &Sender<Event>, ctx: &egui::Context) -> Result<Ev
                 message: format!("{e:#}"),
             }),
         },
-        Job::Export { session, weights, plate, recipe, file, path } => match plate {
-            Some(plate) => export_plate(&session, weights, &plate, recipe, file, &path, &status),
-            None => export(&session, weights, recipe, file, &path, &status),
+        Job::Export { session, weights, plate, recipe, file, strips, path } => match plate {
+            Some(plate) => export_plate(&session, weights, &plate, recipe, file, strips, &path, &status),
+            None => export(&session, weights, recipe, file, strips, &path, &status),
         },
         Job::ExportLinear { session, weights, plate, framing, path } => {
             export_linear(&session, weights, plate, &framing, &path, &status)
@@ -969,6 +973,7 @@ fn export(
     weights: Weights,
     recipe: Recipe,
     file: FileOptions,
+    strips: bool,
     path: &Path,
     status: &dyn Fn(String),
 ) -> Result<Event> {
@@ -991,7 +996,18 @@ fn export(
         description: serde_json::to_value(&info).ok(),
     };
 
-    // The print: the recipe in one pass against the negative.
+    // The print: the recipe in one pass against the negative. A sheet
+    // that does not fit is the same pass, one strip at a time.
+    if strips {
+        status("writing in strips".into());
+        let info = pr::write_in_strips(&src, &params, path, file)?;
+        return Ok(Event::Exported {
+            path: path.to_path_buf(),
+            width: info.width,
+            height: info.height,
+            ms: t.elapsed().as_millis(),
+        });
+    }
     status("rendering".into());
     let out = pr::render_planes(&src, &params);
     status(format!("writing {}", path.display()));
@@ -1014,6 +1030,7 @@ fn export_plate(
     plate: &PlateView,
     recipe: Recipe,
     file: FileOptions,
+    strips: bool,
     path: &Path,
     status: &dyn Fn(String),
 ) -> Result<Event> {
@@ -1040,6 +1057,16 @@ fn export_plate(
         name: s.path.display().to_string(),
         description: description.clone(),
     });
+    if strips {
+        status("writing the three positives in strips".into());
+        let info = pr::write_plate_in_strips(sources, &pi, &params, path, file)?;
+        return Ok(Event::Exported {
+            path: path.to_path_buf(),
+            width: info.width,
+            height: info.height,
+            ms: t.elapsed().as_millis(),
+        });
+    }
     status("rendering the three positives".into());
     let out = pr::render_plate(sources, &pi, &params);
     status(format!("writing {}", path.display()));
@@ -2022,6 +2049,7 @@ mod tests {
             plate: None,
             recipe: Recipe::on_paper(),
             file: FileOptions::default(),
+            strips: false,
             path,
         }
     }
@@ -2141,14 +2169,19 @@ mod tests {
         let grey = dir.join("grey.tif");
         let recipe = Recipe::on_paper();
         let file = FileOptions::default();
-        let ev = export(&session, Weights::default(), recipe.clone(), file, &grey, &quiet).unwrap();
+        let ev = export(&session, Weights::default(), recipe.clone(), file, false, &grey, &quiet).unwrap();
         let Event::Exported { width, height, .. } = ev else { panic!("not exported") };
+        let strips_path = dir.join("grey-strips.tif");
+        export(&session, Weights::default(), recipe.clone(), file, true, &strips_path, &quiet).unwrap();
+        let whole = mimizan_core::tiffin::read_gray(&grey).unwrap();
+        let striped = mimizan_core::tiffin::read_gray(&strips_path).unwrap();
+        assert_eq!(striped.plane.data, whole.plane.data, "a strip TIFF is the whole-sheet TIFF");
 
         let plate =
             PlateView { weights: PlateWeights::channels(), space: PlateSpace::AdobeRgb, lamps: [0.0; 3] };
         let path = dir.join("plate.tif");
         let ev =
-            export_plate(&session, Weights::default(), &plate, recipe.clone(), file, &path, &quiet).unwrap();
+            export_plate(&session, Weights::default(), &plate, recipe.clone(), file, false, &path, &quiet).unwrap();
         let Event::Exported { width: pw, height: ph, .. } = ev else { panic!("not exported") };
         assert_eq!((pw, ph), (width, height));
         let [r, g, b] = mimizan_core::tiffin::read_rgb16(&path).unwrap();
@@ -2160,7 +2193,7 @@ mod tests {
 
         let lit = PlateView { lamps: [0.0, 0.0, 0.5], ..plate };
         let path = dir.join("plate_blue.tif");
-        export_plate(&session, Weights::default(), &lit, recipe.clone(), file, &path, &quiet).unwrap();
+        export_plate(&session, Weights::default(), &lit, recipe.clone(), file, false, &path, &quiet).unwrap();
         let [r2, g2, b2] = mimizan_core::tiffin::read_rgb16(&path).unwrap();
         assert_eq!(r2.data, r.data);
         assert_eq!(g2.data, g.data);
@@ -2172,7 +2205,7 @@ mod tests {
         // for the light of the grey print.
         let path = dir.join("grey_rgb.tif");
         let as_rgb = FileOptions { eight_bit: false, rgb: true };
-        let ev = export(&session, Weights::default(), recipe, as_rgb, &path, &quiet).unwrap();
+        let ev = export(&session, Weights::default(), recipe, as_rgb, false, &path, &quiet).unwrap();
         let Event::Exported { width: rw, height: rh, .. } = ev else { panic!("not exported") };
         assert_eq!((rw, rh), (width, height));
         let [r3, g3, b3] = mimizan_core::tiffin::read_rgb16(&path).unwrap();

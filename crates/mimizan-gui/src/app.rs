@@ -1110,6 +1110,9 @@ pub struct App {
     /// The export estimate the user was warned about. A second click with
     /// the same estimate goes ahead; a different one warns again.
     export_warned: Option<u64>,
+    /// The next print is written in strips: it does not fit in memory,
+    /// and the file is a TIFF. A JPEG that does not fit is still refused.
+    export_strips: bool,
     /// Memory in the machine, bytes, read once. Zero when unknown.
     ram_total: u64,
     /// Where the loupe looks, as a fraction of the upright picture.
@@ -1429,6 +1432,7 @@ impl App {
             edit: Edit::new(Weights::default()),
             history: History::new(Edit::new(Weights::default())),
             export_warned: None,
+            export_strips: false,
             ram_total: {
                 let mut sys = sysinfo::System::new();
                 sys.refresh_memory();
@@ -3376,6 +3380,7 @@ impl App {
                     // the file's orientation and says this recipe.
                     recipe: self.edit.recipe.clone(),
                     file: self.file_options(),
+                    strips: self.export_strips,
                     path,
                 });
             }
@@ -5882,6 +5887,14 @@ impl App {
                 format!("About {} at once, more than is free. Export again to go ahead.", memory_text(need)),
                 ui.visuals().warn_fg_color,
             )
+        } else if self.ram_total > 0 && need > self.ram_total && self.file_format() == ExportFormat::Tiff {
+            (
+                format!(
+                    "the export holds about {} of memory, so the TIFF is written in strips",
+                    memory_text(need)
+                ),
+                ui.visuals().warn_fg_color,
+            )
         } else if self.ram_total > 0 && need > self.ram_total {
             (
                 format!("the export holds about {} of memory, more than this machine has", memory_text(need)),
@@ -5895,8 +5908,9 @@ impl App {
         };
         ui.add(egui::Label::new(RichText::new(text).color(colour)).wrap()).on_hover_text(
             "Memory the export holds at its widest point. \
-             Above what the machine has, the export is refused; \
-             above what is free, it asks twice.",
+             A TIFF above what the machine has is written in strips, the same file. \
+             A JPEG above that is refused. \
+             Above what is free, and still within the machine, it asks twice.",
         );
     }
 
@@ -6277,6 +6291,7 @@ impl App {
     /// goes; one above everything the machine has is refused with the two
     /// figures; in between, the first click warns and the second goes.
     fn export_memory_allows(&mut self) -> bool {
+        self.export_strips = false;
         let Some(need) = self.export_memory() else { return true };
         let mut sys = sysinfo::System::new();
         sys.refresh_memory();
@@ -6290,6 +6305,15 @@ impl App {
         }
         if need > total {
             self.export_warned = None;
+            if self.file_format() == ExportFormat::Tiff {
+                self.export_strips = true;
+                self.log(format!(
+                    "the print would hold about {} at once and this machine has {} in all; writing the TIFF in strips",
+                    memory_text(need),
+                    memory_text(total)
+                ));
+                return true;
+            }
             self.log(format!(
                 "export not started: it would hold about {} at once, this machine has {} in all",
                 memory_text(need),

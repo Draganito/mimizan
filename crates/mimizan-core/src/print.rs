@@ -440,6 +440,70 @@ pub fn render_within(neg_path: &Path, p: &PrintParams, budget: Option<u64>) -> R
     Ok(out)
 }
 
+/// The print of a negative file, written in strips. The same load and the
+/// same mask as [`render_within`], without holding the sheet.
+pub fn write_negative_in_strips(
+    neg_path: &Path,
+    p: &PrintParams,
+    out_path: &Path,
+    file: FileOptions,
+) -> Result<PrintInfo> {
+    let neg = read_negative(neg_path)?;
+    let src_desc = neg.description.as_deref().and_then(|d| serde_json::from_str::<serde_json::Value>(d).ok());
+    let plate_info = crate::plate::PlateInfo::from_description(src_desc.as_ref())?;
+    let frames = match &plate_info {
+        Some(pi) => Some(crate::plate::split(&neg.plane, pi)?),
+        None => None,
+    };
+    let (fw, fh) = match &frames {
+        Some(f) => (f[0].width, f[0].height),
+        None => (neg.plane.width, neg.plane.height),
+    };
+    let (turned, on_turned) = p.recipe.with_turns_applied(neg.orientation, fw, fh);
+    let on_turned = PrintParams { recipe: on_turned, ..p.clone() };
+    let mut mask: Option<Plane> = None;
+    let lay = layout(fw, fh, turned, &on_turned);
+    if p.use_mask && on_turned.usm_runs(&lay) {
+        let sp = sidecar_path(neg_path);
+        match read_mask8(&sp) {
+            Ok((mw, mh, data)) if mw == fw && mh == fh => {
+                let values: Vec<f64> = data.par_iter().map(|&v| f64::from(v) / 255.0).collect();
+                match Plane::try_from_vec(mw, mh, values) {
+                    Ok(m) => mask = Some(m),
+                    Err(e) => warn!("mask sidecar {}: {e}; USM everywhere", sp.display()),
+                }
+            }
+            Ok(_) => warn!("mask sidecar {} has the wrong size; USM everywhere", sp.display()),
+            Err(e) => warn!("no mask sidecar {} ({e}); USM everywhere", sp.display()),
+        }
+    }
+    let name = neg_path.display().to_string();
+    let orientation = neg.orientation;
+    match (frames, plate_info) {
+        (Some(frames), Some(pi)) => {
+            let [r, g, b] = &frames;
+            let sources = [r, g, b].map(|plane| PrintSource {
+                plane,
+                mask: mask.as_ref(),
+                orientation,
+                name: name.clone(),
+                description: src_desc.clone(),
+            });
+            write_plate_in_strips(sources, &pi, p, out_path, file)
+        }
+        _ => {
+            let source = PrintSource {
+                plane: &neg.plane,
+                mask: mask.as_ref(),
+                orientation,
+                name,
+                description: src_desc,
+            };
+            write_in_strips(&source, p, out_path, file)
+        }
+    }
+}
+
 /// The three positives of a plate: each frame through the same pass, the
 /// same layout, the same paper and the same two exposures, plus its lamp.
 /// `sources[i]` are red, green, blue and must agree in size and
@@ -797,6 +861,25 @@ fn loupe_geom(lay: &Layout, sharpen: Sharpen, nx: f64, ny: f64, view: usize, pea
     let mut top = pick_y - vh as isize / 2;
     left = left.clamp(0, sheet_w as isize - vw as isize);
     top = top.clamp(0, sheet_h as isize - vh as isize);
+    rect_geom(lay, left as usize, top as usize, vw, vh, sharpen, peak_halo)
+}
+
+/// One rectangle of the sheet. The tile is that rectangle plus the
+/// sharpening and the peak, so the rectangle itself is the full print's
+/// pixels: the kernel reads real neighbours and only reflects where the
+/// whole print reflects, at the picture's edge.
+fn rect_geom(
+    lay: &Layout,
+    left: usize,
+    top: usize,
+    vw: usize,
+    vh: usize,
+    sharpen: Sharpen,
+    peak_halo: usize,
+) -> LoupeGeom {
+    let (off_x, off_y) = (lay.picture_x, lay.picture_y);
+    let (sheet_w, sheet_h) = (lay.out_w, lay.out_h);
+    let (image_w, image_h) = (lay.image_w, lay.image_h);
     let passes = sharpen.deconv_passes() as usize;
     let usm = sharpen.usm_amount() > 0.0;
     let from_sharpen = if lay.resample_sigma_px > 0.0 && (passes > 0 || usm) {
@@ -805,6 +888,8 @@ fn loupe_geom(lay: &Layout, sharpen: Sharpen, nx: f64, ny: f64, view: usize, pea
         0
     };
     let halo = from_sharpen.saturating_add(peak_halo) as isize;
+    let left = left as isize;
+    let top = top as isize;
     let tile_x = (left - halo).max(0) as usize;
     let tile_y = (top - halo).max(0) as usize;
     let tile_r = (left + vw as isize + halo).min(sheet_w as isize) as usize;
@@ -947,10 +1032,23 @@ pub fn sharpen_window(
     ny: f64,
     view: usize,
 ) -> crate::Result<Plane> {
+    let lay = layout(linear.full_w, linear.full_h, 1, p);
+    let g = loupe_geom(&lay, p.recipe.sharpen, nx, ny, view, peak_halo_px(&p.recipe, lay.enlargement));
+    render_rect(linear, mask, p, &g)
+}
+
+/// The print pixels of one sheet rectangle. Same pass as
+/// [`sharpen_window`]: resize, tone, Richardson–Lucy, USM and peak on the
+/// picture the rectangle needs, padded by [`sharpen_halo`], then the paper.
+fn render_rect(
+    linear: PlaneWindow<'_>,
+    mask: Option<PlaneWindow<'_>>,
+    p: &PrintParams,
+    g: &LoupeGeom,
+) -> crate::Result<Plane> {
     let (full_w, full_h) = (linear.full_w, linear.full_h);
     let (ox, oy, sw, sh) = source_window(full_w, full_h, p.recipe.crop);
     let lay = layout(full_w, full_h, 1, p);
-    let g = loupe_geom(&lay, p.recipe.sharpen, nx, ny, view, peak_halo_px(&p.recipe, lay.enlargement));
     let tone = p.recipe.curve.compile();
     let white = tone.white();
     let mut tile = Plane::from_vec(g.tile_w, g.tile_h, vec![white; g.tile_w * g.tile_h]);
@@ -1387,6 +1485,280 @@ where
         }
     });
     data
+}
+
+/// The negative stood up, the recipe's 90° turns already carried out,
+/// ready for one strip at a time. The sheet is never allocated whole.
+struct Prepared {
+    plane: Plane,
+    mask: Option<Plane>,
+    /// The pass that runs. Quarter turns are already in the orientation.
+    params: PrintParams,
+    /// The recipe the description names: the one that was asked for.
+    asked: Recipe,
+    orientation_applied: u16,
+    lay: Layout,
+    name: String,
+    description: Option<serde_json::Value>,
+}
+
+fn prepare_print(src: &PrintSource<'_>, p: &PrintParams) -> Result<Prepared> {
+    let asked = p.recipe.clone();
+    let (orientation, params) = if !p.recipe.quarter_turns.is_multiple_of(4) {
+        let (orientation, recipe) =
+            p.recipe.with_turns_applied(src.orientation, src.plane.width, src.plane.height);
+        (orientation, PrintParams { recipe, ..p.clone() })
+    } else {
+        (src.orientation, p.clone())
+    };
+    let plane = orient(src.plane, orientation);
+    if plane.width == 0 || plane.height == 0 {
+        return Err(Error::Invalid("the print has no pixels".into()));
+    }
+    // The loupe's layout: the plane is already upright, so orientation 1.
+    // That is the same sheet `layout` of the sensor and its orientation gives.
+    let lay = layout(plane.width, plane.height, 1, &params);
+    if lay.out_w == 0 || lay.out_h == 0 {
+        return Err(Error::Invalid("the print has no pixels".into()));
+    }
+    let mask = if params.usm_runs(&lay) { src.mask.map(|m| orient(m, orientation)) } else { None };
+    Ok(Prepared {
+        plane,
+        mask,
+        params,
+        asked,
+        orientation_applied: orientation,
+        lay,
+        name: src.name.clone(),
+        description: src.description.clone(),
+    })
+}
+
+fn deconv_iterations(recipe: &Recipe, lay: &Layout) -> u32 {
+    let passes = recipe.sharpen.deconv_passes() as usize;
+    let amount = recipe.sharpen.usm_amount();
+    if lay.resample_sigma_px <= 0.0 || (passes == 0 && amount <= 0.0) {
+        0
+    } else if passes > 0 {
+        passes.min(DECONV_ITERATIONS) as u32
+    } else {
+        0
+    }
+}
+
+fn prepared_info(prep: &Prepared, ms: u128) -> PrintInfo {
+    let r = &prep.params.recipe;
+    let lay = &prep.lay;
+    PrintInfo {
+        mimizan: env!("CARGO_PKG_VERSION"),
+        stage: "print",
+        source: prep.name.clone(),
+        source_description: prep.description.clone(),
+        look: r.curve.name(),
+        look_encoding: format!("{:?}", r.curve.encoding()).to_ascii_lowercase(),
+        width: lay.out_w,
+        height: lay.out_h,
+        dpi: r.dpi,
+        orientation_applied: prep.orientation_applied,
+        recipe: prep.asked.clone(),
+        border_px: lay.border_px,
+        black_px: lay.black_px,
+        picture_x: lay.picture_x,
+        picture_y: lay.picture_y,
+        usm_amount: r.sharpen.usm_amount(),
+        usm_radius_px: lay.usm_radius_px,
+        resample_sigma_px: lay.resample_sigma_px,
+        usm_masked: prep.mask.is_some(),
+        deconvolution_iterations: deconv_iterations(r, lay),
+        ms,
+        plate: None,
+    }
+}
+
+/// Rows `[y0, y0 + rows)` of [`render_planes`]. The same samples, including
+/// a short last strip. `rows` that would run past the sheet are cut to it.
+pub fn render_rows(src: &PrintSource<'_>, p: &PrintParams, y0: usize, rows: usize) -> Result<Plane> {
+    let prep = prepare_print(src, p)?;
+    crate::burn::settle_for_file(&prep.params.recipe.burns);
+    render_prepared_rows(&prep, y0, rows)
+}
+
+fn render_prepared_rows(prep: &Prepared, y0: usize, rows: usize) -> Result<Plane> {
+    if rows == 0 || y0 >= prep.lay.out_h {
+        return Err(Error::Invalid("the print strip is empty".into()));
+    }
+    let rows = rows.min(prep.lay.out_h - y0);
+    let g = rect_geom(
+        &prep.lay,
+        0,
+        y0,
+        prep.lay.out_w,
+        rows,
+        prep.params.recipe.sharpen,
+        peak_halo_px(&prep.params.recipe, prep.lay.enlargement),
+    );
+    render_rect(PlaneWindow::full(&prep.plane), prep.mask.as_ref().map(PlaneWindow::full), &prep.params, &g)
+}
+
+/// The TIFF [`write_as`] writes, built one strip at a time. A JPEG is
+/// refused: that encoder holds the whole sheet. The samples are
+/// [`render_planes`]. The description differs from a whole-sheet write
+/// only in `ms`, which is how long the strips took, and two ordinary
+/// exports already differ there.
+pub fn write_in_strips(
+    src: &PrintSource<'_>,
+    p: &PrintParams,
+    path: &Path,
+    file: FileOptions,
+) -> Result<PrintInfo> {
+    if is_jpeg_path(path) {
+        return Err(Error::Invalid(
+            "a JPEG is written whole; a print that does not fit in memory is a TIFF".into(),
+        ));
+    }
+    let t = Instant::now();
+    let prep = prepare_print(src, p)?;
+    crate::burn::settle_for_file(&prep.params.recipe.burns);
+    // The header is written before the rows, so this is the time to stand
+    // the negative up. The samples are the whole pass.
+    let info = prepared_info(&prep, t.elapsed().as_millis());
+    write_grey_strips(&prep, path, p, file, &info)?;
+    Ok(info)
+}
+
+/// The three positives, each in strips, into the one RGB TIFF
+/// [`render_plate`] then [`write_as`] writes.
+pub fn write_plate_in_strips(
+    sources: [PrintSource<'_>; 3],
+    pi: &crate::plate::PlateInfo,
+    p: &PrintParams,
+    path: &Path,
+    file: FileOptions,
+) -> Result<PrintInfo> {
+    if is_jpeg_path(path) {
+        return Err(Error::Invalid(
+            "a JPEG is written whole; a print that does not fit in memory is a TIFF".into(),
+        ));
+    }
+    let t = Instant::now();
+    let lamp = |c: usize| {
+        let mut q = p.clone();
+        q.recipe.place += p.lamps[c];
+        q
+    };
+    let preps = [
+        prepare_print(&sources[0], &lamp(0))?,
+        prepare_print(&sources[1], &lamp(1))?,
+        prepare_print(&sources[2], &lamp(2))?,
+    ];
+    for prep in &preps {
+        crate::burn::settle_for_file(&prep.params.recipe.burns);
+    }
+    if preps.iter().any(|q| (q.lay.out_w, q.lay.out_h) != (preps[0].lay.out_w, preps[0].lay.out_h)) {
+        return Err(Error::Invalid("the three print planes differ in size".into()));
+    }
+    let mut info = prepared_info(&preps[0], t.elapsed().as_millis());
+    info.recipe = p.recipe.clone();
+    info.plate = Some(PlatePrintInfo { filters: pi.filters, space: pi.space, lamps: p.lamps });
+    write_plate_strips(&preps, path, p, file, pi.space, &info)?;
+    Ok(info)
+}
+
+fn write_grey_strips(
+    prep: &Prepared,
+    path: &Path,
+    asked: &PrintParams,
+    file: FileOptions,
+    info: &PrintInfo,
+) -> Result<()> {
+    let space = file_space(None, file);
+    write_strip_file(path, asked, file, space, info, |y, rows| {
+        let band = render_prepared_rows(prep, y, rows)?;
+        Ok(vec![band])
+    })
+}
+
+fn write_plate_strips(
+    preps: &[Prepared; 3],
+    path: &Path,
+    asked: &PrintParams,
+    file: FileOptions,
+    space: crate::plate::PlateSpace,
+    info: &PrintInfo,
+) -> Result<()> {
+    write_strip_file(path, asked, file, Some(space), info, |y, rows| {
+        Ok(vec![
+            render_prepared_rows(&preps[0], y, rows)?,
+            render_prepared_rows(&preps[1], y, rows)?,
+            render_prepared_rows(&preps[2], y, rows)?,
+        ])
+    })
+}
+
+/// Quantise each strip and hand it to the TIFF writer. `rows_of` returns
+/// the planes of those sheet rows: one grey plane, or three for a plate.
+fn write_strip_file(
+    path: &Path,
+    asked: &PrintParams,
+    file: FileOptions,
+    space: Option<crate::plate::PlateSpace>,
+    info: &PrintInfo,
+    rows_of: impl FnMut(usize, usize) -> Result<Vec<Plane>>,
+) -> Result<()> {
+    let trc = file_trc(space, look_trc(&asked.recipe));
+    let icc = match space {
+        Some(space) => crate::icc::rgb_profile(space, trc),
+        None => crate::icc::gray_profile(trc),
+    };
+    let mut described = info.clone();
+    described.look_encoding = encoding_name(trc).to_string();
+    let desc = serde_json::to_string(&described)?;
+    let meta = TiffMeta { description: &desc, trc, orientation: 1, dpi: Some(asked.recipe.dpi) };
+    let channels: usize = if space.is_some() { 3 } else { 1 };
+    let (w, h) = (info.width, info.height);
+    let per_row = channels.saturating_mul(w).max(1);
+    let pull = |rows_of: &mut dyn FnMut(usize, usize) -> Result<Vec<Plane>>,
+                y: &mut usize,
+                n: usize|
+     -> Result<Vec<Plane>> {
+        if n == 0 || !n.is_multiple_of(per_row) {
+            return Err(Error::Invalid("a strip does not cover whole rows".into()));
+        }
+        let rows = n / per_row;
+        let planes = rows_of(*y, rows)?;
+        if planes.iter().any(|p| (p.width, p.height) != (w, rows)) {
+            return Err(Error::Invalid("a print strip has the wrong size".into()));
+        }
+        *y += rows;
+        Ok(planes)
+    };
+    if file.eight_bit {
+        let q8 = |v: f64| (file_value(v, trc) * 255.0).round() as u8;
+        let mut y = 0usize;
+        let mut rows_of = rows_of;
+        let take = |n: usize| -> Result<Vec<u8>> {
+            let planes = pull(&mut rows_of, &mut y, n)?;
+            let refs: Vec<&Plane> = planes.iter().collect();
+            Ok(interleaved(&refs, channels, q8))
+        };
+        match channels {
+            1 => crate::tiffout::write_gray8_strips(path, w, h, &icc, &meta, take),
+            _ => crate::tiffout::write_rgb8_strips(path, w, h, &icc, &meta, take),
+        }
+    } else {
+        let q16 = |v: f64| (file_value(v, trc) * 65535.0).round() as u16;
+        let mut y = 0usize;
+        let mut rows_of = rows_of;
+        let take = |n: usize| -> Result<Vec<u16>> {
+            let planes = pull(&mut rows_of, &mut y, n)?;
+            let refs: Vec<&Plane> = planes.iter().collect();
+            Ok(interleaved(&refs, channels, q16))
+        };
+        match channels {
+            1 => crate::tiffout::write_gray16_strips(path, w, h, &icc, &meta, take),
+            _ => crate::tiffout::write_rgb16_strips(path, w, h, &icc, &meta, take),
+        }
+    }
 }
 
 /// Write the print as the archive keeps it: a 16-bit TIFF, grey for a
@@ -3505,5 +3877,231 @@ mod tests {
             let want = crate::kodak::srgb_encode(light(*v)) * 255.0;
             assert!((f64::from(px[1]) - want).abs() <= 4.0, "{} for {want}", px[1]);
         }
+    }
+
+    /// Every strip of the sheet is the same samples as the whole print, and
+    /// the TIFF those strips write is the file the whole sheet writes.
+    /// The description's `ms` is the one field two exports do not share.
+    #[test]
+    fn strips_match_the_whole_print_to_the_sample() {
+        use crate::burn::{Light, Stroke, Tip};
+        use crate::plate::{PlateFilters, PlateInfo, PlateSpace};
+        let (w, h) = (36, 24);
+        let mut plane = Plane::zeros(w, h);
+        let mut mask = Plane::zeros(w, h);
+        for y in 0..h {
+            for x in 0..w {
+                plane.set(x, y, 0.05 + 0.8 * ((x * 3 + y * 5) % 17) as f64 / 16.0);
+                mask.set(x, y, if x > 4 && x < 30 && y > 2 { 0.85 } else { 0.15 });
+            }
+        }
+        let burn = Stroke::Hand {
+            tip: Tip { rx: 0.12, ry: 0.08, angle: 0.4, feather: 0.03 },
+            stops: 0.8,
+            light: Light::Both,
+            points: vec![[0.2, -0.1], [0.0, 0.15]],
+        };
+        let mut cases: Vec<(&str, Recipe, u16, bool)> = Vec::new();
+        for kernel in ResampleKernel::ALL {
+            for (width_in, height_in, name) in [(1.4, 1.0, "enlarge"), (0.22, 0.18, "shrink")] {
+                let mut recipe = Recipe::on_paper();
+                recipe.dpi = 100.0;
+                recipe.size = Some(PrintSize::Physical { width_in, height_in });
+                recipe.resample = kernel;
+                recipe.border_mm = 1.0;
+                recipe.black_mm = 0.4;
+                recipe.place = 0.15;
+                recipe.sharpen = Sharpen::Deconv { passes: 2, usm_amount: 0.35 };
+                recipe.peak.on = true;
+                recipe.peak.amount = 0.4;
+                cases.push((name, recipe, 1, true));
+            }
+        }
+        let mut native = Recipe::on_paper();
+        native.sharpen = Sharpen::Off;
+        cases.push(("native", native, 1, true));
+        let mut turned = Recipe::on_paper();
+        turned.dpi = 80.0;
+        turned.size = Some(PrintSize::Physical { width_in: 1.1, height_in: 0.8 });
+        turned.angle = 1.25;
+        turned.crop = Some(CropRect { x: 2, y: 1, w: 28, h: 18 });
+        turned.resample = ResampleKernel::Lanczos3;
+        turned.sharpen = Sharpen::Deconv { passes: 1, usm_amount: 0.2 };
+        turned.burns = vec![burn];
+        cases.push(("turn-crop-burn", turned, 1, true));
+        let mut side = Recipe::on_paper();
+        side.dpi = 72.0;
+        side.size = Some(PrintSize::Physical { width_in: 0.9, height_in: 0.7 });
+        side.quarter_turns = 1;
+        side.resample = ResampleKernel::Mitchell;
+        cases.push(("quarter", side, 1, false));
+        let mut upright = Recipe::on_paper();
+        upright.dpi = 90.0;
+        upright.size = Some(PrintSize::Physical { width_in: 1.0, height_in: 0.8 });
+        upright.resample = ResampleKernel::CatmullRom;
+        upright.sharpen = Sharpen::Deconv { passes: 1, usm_amount: 0.5 };
+        cases.push(("orientation", upright, 6, true));
+        let mut plain = Recipe::on_paper();
+        plain.dpi = 100.0;
+        plain.size = Some(PrintSize::Physical { width_in: 1.2, height_in: 0.9 });
+        plain.resample = ResampleKernel::BSpline;
+        plain.sharpen = Sharpen::Off;
+        cases.push(("no-mask", plain, 1, false));
+
+        let mut label_n = 0u32;
+        for (name, recipe, orientation, with_mask) in cases {
+            label_n += 1;
+            let label = format!("{label_n} {name} {:?}", recipe.resample);
+            let src = PrintSource {
+                plane: &plane,
+                mask: with_mask.then_some(&mask),
+                orientation,
+                name: "strip-test".into(),
+                description: None,
+            };
+            let params = PrintParams { recipe, ..PrintParams::default() };
+            let full = render_planes(&src, &params);
+            let mut y = 0;
+            while y < full.plane.height {
+                let n = 7.min(full.plane.height - y);
+                let band = render_rows(&src, &params, y, n).unwrap_or_else(|e| panic!("{label}: {e}"));
+                assert_eq!((band.width, band.height), (full.plane.width, n), "{label}");
+                for row in 0..n {
+                    for x in 0..band.width {
+                        assert_eq!(
+                            band.at(x, row),
+                            full.plane.at(x, y + row),
+                            "{label} at {x},{}",
+                            y + row
+                        );
+                    }
+                }
+                y += n;
+            }
+            for y in [0, full.plane.height / 2, full.plane.height - 1] {
+                let band = render_rows(&src, &params, y, 1).unwrap();
+                assert_eq!(band.row(0), full.plane.row(y), "{label} row {y}");
+            }
+            let whole = render_rows(&src, &params, 0, full.plane.height).unwrap();
+            assert_eq!(whole.data, full.plane.data, "{label} whole sheet");
+        }
+
+        // The file: one enlarged, sharpened sheet, then 8 bit, grey-as-RGB, and a plate.
+        let mut recipe = Recipe::on_paper();
+        recipe.dpi = 100.0;
+        recipe.size = Some(PrintSize::Physical { width_in: 1.3, height_in: 1.0 });
+        recipe.border_mm = 1.0;
+        recipe.black_mm = 0.5;
+        recipe.resample = ResampleKernel::Lanczos3;
+        recipe.sharpen = Sharpen::Deconv { passes: 2, usm_amount: 0.4 };
+        recipe.place = 0.1;
+        let src = PrintSource {
+            plane: &plane,
+            mask: Some(&mask),
+            orientation: 1,
+            name: "strip-test".into(),
+            description: None,
+        };
+        let params = PrintParams { recipe: recipe.clone(), ..PrintParams::default() };
+        let full = render_planes(&src, &params);
+        let dir = std::env::temp_dir().join(format!("mimizan-strips-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let same_file = |kind: &str, file: FileOptions| {
+            let whole = dir.join(format!("{kind}-whole.tif"));
+            let strips = dir.join(format!("{kind}-strips.tif"));
+            write_as(&full, &whole, &params, file).unwrap();
+            write_in_strips(&src, &params, &strips, file).unwrap();
+            let (a, b) = (read_back(&whole), read_back(&strips));
+            assert_eq!(a.channels, b.channels, "{kind}");
+            assert_eq!(a.bits, b.bits, "{kind}");
+            assert_eq!(a.samples, b.samples, "{kind}");
+            assert_eq!(a.icc, b.icc, "{kind}");
+            let mut da = a.description;
+            let mut db = b.description;
+            da["ms"] = serde_json::json!(0);
+            db["ms"] = serde_json::json!(0);
+            assert_eq!(da, db, "{kind}");
+        };
+        same_file("grey16", FileOptions::default());
+        same_file("grey8", FileOptions { eight_bit: true, rgb: false });
+        same_file("rgb16", FileOptions { eight_bit: false, rgb: true });
+        let err = write_in_strips(&src, &params, &dir.join("no.jpg"), FileOptions::default()).unwrap_err();
+        assert!(err.to_string().contains("JPEG"), "{err}");
+
+        let green = {
+            let mut p = plane.clone();
+            p.data.iter_mut().for_each(|v| *v *= 0.8);
+            p
+        };
+        let blue = {
+            let mut p = plane.clone();
+            p.data.iter_mut().for_each(|v| *v *= 0.6);
+            p
+        };
+        let pi = PlateInfo {
+            frames: vec!["blue".into(), "green".into(), "red".into()],
+            frame_height: h,
+            filters: PlateFilters::Camera,
+            space: PlateSpace::AdobeRgb,
+            weights: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        };
+        let mut plate_params = params.clone();
+        plate_params.lamps = [0.15, -0.1, 0.05];
+        let red_src = PrintSource {
+            plane: &plane,
+            mask: Some(&mask),
+            orientation: 1,
+            name: "strip-test".into(),
+            description: None,
+        };
+        let green_src = PrintSource {
+            plane: &green,
+            mask: Some(&mask),
+            orientation: 1,
+            name: "strip-test".into(),
+            description: None,
+        };
+        let blue_src = PrintSource {
+            plane: &blue,
+            mask: Some(&mask),
+            orientation: 1,
+            name: "strip-test".into(),
+            description: None,
+        };
+        let printed = render_plate(
+            [red_src, green_src, blue_src],
+            &pi,
+            &plate_params,
+        );
+        let whole = dir.join("plate-whole.tif");
+        let strips = dir.join("plate-strips.tif");
+        write_as(&printed, &whole, &plate_params, FileOptions::default()).unwrap();
+        fn again<'a>(p: &'a Plane, mask: &'a Plane) -> PrintSource<'a> {
+            PrintSource {
+                plane: p,
+                mask: Some(mask),
+                orientation: 1,
+                name: "strip-test".into(),
+                description: None,
+            }
+        }
+        write_plate_in_strips(
+            [again(&plane, &mask), again(&green, &mask), again(&blue, &mask)],
+            &pi,
+            &plate_params,
+            &strips,
+            FileOptions::default(),
+        )
+        .unwrap();
+        let (a, b) = (read_back(&whole), read_back(&strips));
+        assert_eq!(a.samples, b.samples, "plate");
+        assert_eq!(a.icc, b.icc, "plate");
+        let mut da = a.description;
+        let mut db = b.description;
+        da["ms"] = serde_json::json!(0);
+        db["ms"] = serde_json::json!(0);
+        assert_eq!(da, db, "plate");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
