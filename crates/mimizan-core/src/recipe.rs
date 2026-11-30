@@ -169,10 +169,17 @@ pub const SCHEMA: u32 = 1;
 pub const DPI_MAX: f64 = 10_000.0;
 /// Widest white border or black edge, mm (one metre).
 pub const BORDER_MAX_MM: f64 = 1_000.0;
-/// Most samples a sheet may have: 2^30, eight gigabytes of f64. A recipe
-/// that asks for more is a typo, and the allocation would abort the process
-/// instead of failing.
+/// Most samples a sheet held whole may have: 2^30, eight gigabytes of f64.
+/// A recipe that asks for more is not rendered in one plane. The allocation
+/// would abort the process instead of failing. A TIFF past this is written
+/// in strips, up to [`STRIP_SHEET_MAX_PX`].
 pub const SHEET_MAX_PX: usize = 1 << 30;
+
+/// Most samples a strip write may produce: 2^34. Past [`SHEET_MAX_PX`] the
+/// sheet is never allocated whole. An extra digit on a side of a few
+/// gigapixels still falls outside this, which is the typo the old limit
+/// caught. Each side also has to fit in a TIFF length, a `u32`.
+pub const STRIP_SHEET_MAX_PX: u64 = 1 << 34;
 
 fn default_dpi() -> f64 {
     300.0
@@ -621,10 +628,35 @@ impl Recipe {
         (crate::print::rotated(orientation, q), r)
     }
 
+    /// Samples of the size box. `None` when the recipe names no size, or
+    /// the product does not fit in a `u64`.
+    pub fn sheet_samples(&self) -> Option<u64> {
+        let size = self.size?;
+        let (w, h) = size.pixels(self.dpi);
+        (w as u64).checked_mul(h as u64)
+    }
+
+    /// The size box is past what one f64 plane may hold. The print is a
+    /// strip TIFF, or it is refused.
+    pub fn sheet_needs_strips(&self) -> bool {
+        self.sheet_samples().is_some_and(|n| n > SHEET_MAX_PX as u64)
+    }
+
     /// Every field within its range, and the sheet the recipe asks for
     /// within [`SHEET_MAX_PX`]. A recipe that fails here is refused before
     /// a pixel is touched.
     pub fn validate(&self) -> Result<()> {
+        self.validate_with_sheet(SHEET_MAX_PX as u64)
+    }
+
+    /// [`validate`] for a TIFF written in strips. The sheet may pass
+    /// [`SHEET_MAX_PX`] and stop at [`STRIP_SHEET_MAX_PX`]. One strip's own
+    /// working set is checked by the writer, which knows the sharpening.
+    pub fn validate_for_strips(&self) -> Result<()> {
+        self.validate_with_sheet(STRIP_SHEET_MAX_PX)
+    }
+
+    fn validate_with_sheet(&self, max_samples: u64) -> Result<()> {
         if self.schema != SCHEMA {
             return Err(Error::Invalid(if self.schema > SCHEMA {
                 format!(
@@ -670,9 +702,15 @@ impl Recipe {
         if let Some(size) = self.size {
             size.validate()?;
             let (w, h) = size.pixels(self.dpi);
-            if w.checked_mul(h).is_none_or(|n| n > SHEET_MAX_PX) {
+            if w > u32::MAX as usize || h > u32::MAX as usize {
                 return Err(Error::Invalid(format!(
-                    "size {w}x{h} px at {} dpi exceeds the sheet limit of {SHEET_MAX_PX} samples",
+                    "size {w}x{h} px is past a TIFF side, which stops at {}",
+                    u32::MAX
+                )));
+            }
+            if (w as u64).checked_mul(h as u64).is_none_or(|n| n > max_samples) {
+                return Err(Error::Invalid(format!(
+                    "size {w}x{h} px at {} dpi exceeds the sheet limit of {max_samples} samples",
                     self.dpi
                 )));
             }
@@ -1130,5 +1168,26 @@ mod tests {
         assert_eq!(shrunk.y, sq.y);
         assert!(shrunk.w < sq.w);
         assert_eq!(shrunk.w * 8, shrunk.h * 10);
+    }
+
+    /// 75005×50000 is past one f64 plane and inside a strip TIFF. One more
+    /// digit on the width is neither.
+    #[test]
+    fn a_gigapixel_sheet_is_a_strip_and_not_a_whole_plane() {
+        use crate::print::PrintSize;
+        let sheet = |width_px: f64, height_px: f64| Recipe {
+            dpi: 300.0,
+            size: Some(PrintSize::Physical { width_in: width_px / 300.0, height_in: height_px / 300.0 }),
+            ..Recipe::on_paper()
+        };
+        let asked = sheet(75005.0, 50000.0);
+        assert!(asked.sheet_needs_strips());
+        assert!(asked.validate().is_err());
+        asked.validate_for_strips().unwrap();
+        let typed = sheet(750050.0, 50000.0);
+        assert!(typed.validate_for_strips().is_err());
+        let native = Recipe::on_paper();
+        assert!(!native.sheet_needs_strips());
+        native.validate().unwrap();
     }
 }

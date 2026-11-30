@@ -11,6 +11,10 @@ use std::path::Path;
 use tiff::encoder::{colortype, Rational, TiffEncoder, TiffKind, TiffKindBig, TiffKindStandard, TiffValue};
 use tiff::tags::{ResolutionUnit, Tag};
 
+/// Rows in one strip of a print. The print's strip budget counts on this
+/// height, and a file written whole uses it too, so the two files match.
+pub const ROWS_PER_STRIP: u32 = 64;
+
 /// Tags written next to the pixels.
 pub struct TiffMeta<'a> {
     /// `ImageDescription`: the JSON the GUI and `print` read back.
@@ -79,7 +83,7 @@ pub fn write_gray16_u16(
     let icc = gray_profile(meta.trc);
     write_image::<colortype::Gray16>(
         path,
-        &Image { width, height, rows_per_strip: 64, data },
+        &Image { width, height, rows_per_strip: ROWS_PER_STRIP, data },
         &meta.tags(&icc),
     )
 }
@@ -115,7 +119,7 @@ pub fn write_rgb16(
     let icc = crate::icc::rgb_profile(space, meta.trc);
     write_image::<colortype::RGB16>(
         path,
-        &Image { width, height, rows_per_strip: 64, data: &data },
+        &Image { width, height, rows_per_strip: ROWS_PER_STRIP, data: &data },
         &meta.tags(&icc),
     )
 }
@@ -142,18 +146,26 @@ pub fn write_samples(
 ) -> Result<()> {
     let tags = meta.tags(icc);
     match samples {
-        Samples::Gray8(data) => {
-            write_image::<colortype::Gray8>(path, &Image { width, height, rows_per_strip: 64, data }, &tags)
-        }
-        Samples::Gray16(data) => {
-            write_image::<colortype::Gray16>(path, &Image { width, height, rows_per_strip: 64, data }, &tags)
-        }
-        Samples::Rgb8(data) => {
-            write_image::<colortype::RGB8>(path, &Image { width, height, rows_per_strip: 64, data }, &tags)
-        }
-        Samples::Rgb16(data) => {
-            write_image::<colortype::RGB16>(path, &Image { width, height, rows_per_strip: 64, data }, &tags)
-        }
+        Samples::Gray8(data) => write_image::<colortype::Gray8>(
+            path,
+            &Image { width, height, rows_per_strip: ROWS_PER_STRIP, data },
+            &tags,
+        ),
+        Samples::Gray16(data) => write_image::<colortype::Gray16>(
+            path,
+            &Image { width, height, rows_per_strip: ROWS_PER_STRIP, data },
+            &tags,
+        ),
+        Samples::Rgb8(data) => write_image::<colortype::RGB8>(
+            path,
+            &Image { width, height, rows_per_strip: ROWS_PER_STRIP, data },
+            &tags,
+        ),
+        Samples::Rgb16(data) => write_image::<colortype::RGB16>(
+            path,
+            &Image { width, height, rows_per_strip: ROWS_PER_STRIP, data },
+            &tags,
+        ),
     }
 }
 
@@ -447,7 +459,7 @@ where
         .checked_mul(height)
         .and_then(|n| n.checked_mul(channels))
         .ok_or_else(|| crate::Error::Invalid("the picture does not fit in a file".into()))?;
-    write_collected::<C, _>(path, width, height, 64, count, &meta.tags(icc), take)
+    write_collected::<C, _>(path, width, height, ROWS_PER_STRIP, count, &meta.tags(icc), take)
 }
 
 #[cfg(test)]

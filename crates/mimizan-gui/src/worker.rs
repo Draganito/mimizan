@@ -987,7 +987,12 @@ fn export(
     status: &dyn Fn(String),
 ) -> Result<Event> {
     let t = Instant::now();
-    recipe.validate()?;
+    let strips = dest.strips || recipe.sheet_needs_strips();
+    if strips {
+        recipe.validate_for_strips()?;
+    } else {
+        recipe.validate()?;
+    }
     status(if s.is_mono() { "placing".into() } else { "mixing".into() });
     let mixed = mixed_plane(s, &weights)?;
     let plane = picture_plane(s, &mixed);
@@ -1007,7 +1012,7 @@ fn export(
 
     // The print: the recipe in one pass against the negative. A sheet
     // that does not fit is the same pass, one strip at a time.
-    if dest.strips {
+    if strips {
         status("writing in strips".into());
         let info = pr::write_in_strips(&src, &params, dest.path, dest.file)?;
         return Ok(Event::Exported {
@@ -1042,7 +1047,12 @@ fn export_plate(
     status: &dyn Fn(String),
 ) -> Result<Event> {
     let t = Instant::now();
-    recipe.validate()?;
+    let strips = dest.strips || recipe.sheet_needs_strips();
+    if strips {
+        recipe.validate_for_strips()?;
+    } else {
+        recipe.validate()?;
+    }
     let Some(sep) = s.separation() else {
         return Err(anyhow::anyhow!("a three-colour plate needs a Bayer separation"));
     };
@@ -1064,7 +1074,7 @@ fn export_plate(
         name: s.path.display().to_string(),
         description: description.clone(),
     });
-    if dest.strips {
+    if strips {
         status("writing the three positives in strips".into());
         let info = pr::write_plate_in_strips(sources, &pi, &params, dest.path, dest.file)?;
         return Ok(Event::Exported {

@@ -33,7 +33,7 @@ use mimizan_core::plate::{PlateFilters, PlateParams, PlateSpace, PlateWeights};
 use mimizan_core::print::{
     memory_estimate, memory_text, peak_print_radius, FileOptions, PrintSize, LAMP_LIMIT,
 };
-use mimizan_core::recipe::{CropCorner, CropRect, Develop, Recipe, Sharpen};
+use mimizan_core::recipe::{CropCorner, CropRect, Develop, Recipe, Sharpen, STRIP_SHEET_MAX_PX};
 use mimizan_core::resize::ResampleKernel;
 use mimizan_core::separate::MaskMode;
 use mimizan_core::straighten;
@@ -5882,7 +5882,30 @@ impl App {
     /// while the estimate it was about is the current one.
     fn print_memory_line(&self, ui: &mut egui::Ui) {
         let Some(need) = self.export_memory() else { return };
-        let (text, colour) = if self.export_warned == Some(need) {
+        let samples = self.print_recipe().sheet_samples();
+        let (text, colour) = if samples.is_some_and(|n| n > STRIP_SHEET_MAX_PX) {
+            (
+                format!(
+                    "the sheet is {} samples, past the {} a strip TIFF can hold",
+                    samples.unwrap_or(0),
+                    STRIP_SHEET_MAX_PX
+                ),
+                ui.visuals().error_fg_color,
+            )
+        } else if self.print_recipe().sheet_needs_strips() && self.file_format() != ExportFormat::Tiff {
+            (
+                "a sheet past one plane is a TIFF, and this export is a JPEG".to_string(),
+                ui.visuals().error_fg_color,
+            )
+        } else if self.print_recipe().sheet_needs_strips() {
+            (
+                format!(
+                    "the sheet is past one plane of memory, so the TIFF is written in strips ({})",
+                    memory_text(need)
+                ),
+                ui.visuals().warn_fg_color,
+            )
+        } else if self.export_warned == Some(need) {
             (
                 format!("About {} at once, more than is free. Export again to go ahead.", memory_text(need)),
                 ui.visuals().warn_fg_color,
@@ -6292,6 +6315,28 @@ impl App {
     /// figures; in between, the first click warns and the second goes.
     fn export_memory_allows(&mut self) -> bool {
         self.export_strips = false;
+        let samples = self.print_recipe().sheet_samples();
+        if samples.is_some_and(|n| n > STRIP_SHEET_MAX_PX) {
+            self.export_warned = None;
+            self.log(format!(
+                "export not started: {} samples is past the {} a strip TIFF can hold",
+                samples.unwrap_or(0),
+                STRIP_SHEET_MAX_PX
+            ));
+            return false;
+        }
+        if self.print_recipe().sheet_needs_strips() {
+            self.export_warned = None;
+            if self.file_format() == ExportFormat::Tiff {
+                self.export_strips = true;
+                self.log("the sheet is past what one plane can hold; writing the TIFF in strips".to_string());
+                return true;
+            }
+            self.log(
+                "export not started: a sheet past one plane is a TIFF, and this export is a JPEG".to_string(),
+            );
+            return false;
+        }
         let Some(need) = self.export_memory() else { return true };
         let mut sys = sysinfo::System::new();
         sys.refresh_memory();

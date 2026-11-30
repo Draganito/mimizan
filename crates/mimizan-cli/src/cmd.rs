@@ -451,7 +451,15 @@ fn usm_default_from_negative(negative: &Path, cameras: &Path) -> Result<Option<f
 }
 
 /// The recipe of a `print` run: the file, then every explicit flag on top.
+/// A sheet past one whole plane fails here. [`print`] asks again, for a
+/// strip TIFF, before it refuses that sheet.
 pub fn print_recipe(a: &PrintArgs) -> Result<mimizan_core::recipe::Recipe> {
+    let r = assemble_print_recipe(a)?;
+    r.validate()?;
+    Ok(r)
+}
+
+fn assemble_print_recipe(a: &PrintArgs) -> Result<mimizan_core::recipe::Recipe> {
     use mimizan_core::calib::LookFile;
     use mimizan_core::paper::SplitGrade;
     use mimizan_core::print::PrintSize;
@@ -526,7 +534,6 @@ pub fn print_recipe(a: &PrintArgs) -> Result<mimizan_core::recipe::Recipe> {
             r.sharpen = Sharpen::Usm { amount: usm_amount };
         }
     }
-    r.validate()?;
     Ok(r)
 }
 
@@ -549,7 +556,17 @@ pub fn print(a: &PrintArgs) -> Result<()> {
     if a.write_recipe.as_deref().is_some_and(|p| mimizan_core::outfile::same_file(p, &a.out) || p == a.out) {
         bail!("--write-recipe and -o name one file: {}", a.out.display());
     }
-    let recipe = print_recipe(a)?;
+    let recipe = if pr::is_jpeg_path(&a.out) {
+        print_recipe(a)?
+    } else {
+        let recipe = assemble_print_recipe(a)?;
+        if recipe.sheet_needs_strips() {
+            recipe.validate_for_strips()?;
+        } else {
+            recipe.validate()?;
+        }
+        recipe
+    };
     if let Some(p) = &a.write_recipe {
         recipe.save(p).with_context(|| format!("writing recipe {}", p.display()))?;
         info!("recipe {}", p.display());
@@ -575,7 +592,11 @@ pub fn print(a: &PrintArgs) -> Result<()> {
     let rendered = pr::render_within(&a.negative, &p, budget);
     let strips = rendered.as_ref().err().is_some_and(|e| {
         !pr::is_jpeg_path(&a.out)
-            && matches!(e, mimizan_core::Error::Invalid(m) if m.starts_with("the print would hold about"))
+            && matches!(
+                e,
+                mimizan_core::Error::Invalid(m)
+                    if m.starts_with("the print would hold about") || m.starts_with("the sheet is ")
+            )
     });
     let out = if strips {
         info!("the print does not fit in memory; writing the TIFF in strips");

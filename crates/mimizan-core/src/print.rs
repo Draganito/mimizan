@@ -380,6 +380,13 @@ pub fn render_within(neg_path: &Path, p: &PrintParams, budget: Option<u64>) -> R
         memory_estimate(fw, fh, turned, &on_turned)
     };
     info!("print holds about {} at its widest", memory_text(need));
+    if p.recipe.sheet_needs_strips() {
+        let (w, h) = p.recipe.size.map(|s| s.pixels(p.recipe.dpi)).unwrap_or((fw, fh));
+        return Err(Error::Invalid(format!(
+            "the sheet is {w}x{h} samples, above the {} a whole sheet may hold",
+            crate::recipe::SHEET_MAX_PX
+        )));
+    }
     if let Some(limit) = budget {
         if need > limit {
             return Err(Error::Invalid(format!(
@@ -1600,6 +1607,69 @@ fn render_prepared_rows(prep: &Prepared, y0: usize, rows: usize) -> Result<Plane
     render_rect(PlaneWindow::full(&prep.plane), prep.mask.as_ref().map(PlaneWindow::full), &prep.params, &g)
 }
 
+/// Most bytes of f64 one strip may hold at once, halo included, for every
+/// plane rendered together. Two gigabytes. A wider sheet, or a sharpening
+/// whose halo reaches across it, is refused before that memory is asked for.
+pub const STRIP_WORK_MAX: u64 = 1 << 31;
+
+/// Rows of the picture a strip sharpens: the TIFF strip plus the halo on
+/// both sides, and never more than the sheet. The halo is clamped, so a
+/// kernel wider than the sheet would otherwise allocate the whole sheet
+/// under the name of one strip.
+fn strip_band_rows(lay: &Layout, recipe: &Recipe) -> usize {
+    let passes = recipe.sharpen.deconv_passes() as usize;
+    let usm = recipe.sharpen.usm_amount() > 0.0;
+    let from_sharpen = if lay.resample_sigma_px > 0.0 && (passes > 0 || usm) {
+        sharpen_halo(lay.resample_sigma_px, passes, usm)
+    } else {
+        0
+    };
+    let halo = from_sharpen.saturating_add(peak_halo_px(recipe, lay.enlargement));
+    let rows = usize::try_from(crate::tiffout::ROWS_PER_STRIP).unwrap_or(64);
+    rows.saturating_add(halo.saturating_mul(2)).clamp(1, lay.out_h.max(1))
+}
+
+/// Whether a strip write of this sheet may start. The whole sheet is not
+/// allocated either way. `planes` is how many of those bands are held
+/// together: one grey sheet, three for a plate.
+pub fn strip_export_guard(lay: &Layout, recipe: &Recipe, planes: usize) -> Result<()> {
+    if lay.out_w > u32::MAX as usize || lay.out_h > u32::MAX as usize {
+        return Err(Error::Invalid(format!(
+            "a TIFF side is at most {} px and this sheet is {}x{}",
+            u32::MAX,
+            lay.out_w,
+            lay.out_h
+        )));
+    }
+    let samples = (lay.out_w as u64)
+        .checked_mul(lay.out_h as u64)
+        .ok_or_else(|| Error::Invalid("the sheet does not fit in a count".into()))?;
+    if samples > crate::recipe::STRIP_SHEET_MAX_PX {
+        return Err(Error::Invalid(format!(
+            "size {}x{} px exceeds the strip limit of {} samples",
+            lay.out_w,
+            lay.out_h,
+            crate::recipe::STRIP_SHEET_MAX_PX
+        )));
+    }
+    let rows = strip_band_rows(lay, recipe);
+    let bytes = (lay.out_w as u64)
+        .checked_mul(rows as u64)
+        .and_then(|n| n.checked_mul(8))
+        .and_then(|n| n.checked_mul(planes.max(1) as u64))
+        .ok_or_else(|| Error::Invalid("a print strip does not fit in a count".into()))?;
+    if bytes > STRIP_WORK_MAX {
+        return Err(Error::Invalid(format!(
+            "one strip of this {}x{} sheet would hold about {} at once, and a strip stays within {}",
+            lay.out_w,
+            lay.out_h,
+            memory_text(bytes),
+            memory_text(STRIP_WORK_MAX)
+        )));
+    }
+    Ok(())
+}
+
 /// The TIFF [`write_as`] writes, built one strip at a time. A JPEG is
 /// refused: that encoder holds the whole sheet. The samples are
 /// [`render_planes`]. The description differs from a whole-sheet write
@@ -1618,6 +1688,7 @@ pub fn write_in_strips(
     }
     let t = Instant::now();
     let prep = prepare_print(src, p)?;
+    strip_export_guard(&prep.lay, &prep.params.recipe, 1)?;
     crate::burn::settle_for_file(&prep.params.recipe.burns);
     // The header is written before the rows, so this is the time to stand
     // the negative up. The samples are the whole pass.
@@ -1657,6 +1728,7 @@ pub fn write_plate_in_strips(
     if preps.iter().any(|q| (q.lay.out_w, q.lay.out_h) != (preps[0].lay.out_w, preps[0].lay.out_h)) {
         return Err(Error::Invalid("the three print planes differ in size".into()));
     }
+    strip_export_guard(&preps[0].lay, &preps[0].params.recipe, 3)?;
     let mut info = prepared_info(&preps[0], t.elapsed().as_millis());
     info.recipe = p.recipe.clone();
     info.plate = Some(PlatePrintInfo { filters: pi.filters, space: pi.space, lamps: p.lamps });
@@ -4094,5 +4166,35 @@ mod tests {
         db["ms"] = serde_json::json!(0);
         assert_eq!(da, db, "plate");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The enlargement that does not fit in one plane is a legal strip, and
+    /// the band it would sharpen stays inside the strip budget. A sheet that
+    /// is only wide, so one row is already huge, is refused before any
+    /// plane of that width is allocated.
+    #[test]
+    fn a_sheet_past_one_plane_is_a_bounded_strip() {
+        use crate::recipe::{Recipe, Sharpen, SHEET_MAX_PX, STRIP_SHEET_MAX_PX};
+        let mut recipe = Recipe::on_paper();
+        recipe.dpi = 300.0;
+        recipe.size = Some(PrintSize::Physical { width_in: 75005.0 / 300.0, height_in: 50000.0 / 300.0 });
+        recipe.sharpen = Sharpen::Deconv { passes: 2, usm_amount: 0.4 };
+        recipe.peak.on = true;
+        recipe.peak.amount = 1.0;
+        let params = PrintParams { recipe, ..PrintParams::default() };
+        let lay = layout(7073, 4715, 1, &params);
+        let samples = (lay.out_w as u64) * (lay.out_h as u64);
+        assert!(samples > SHEET_MAX_PX as u64 && samples <= STRIP_SHEET_MAX_PX, "{samples}");
+        strip_export_guard(&lay, &params.recipe, 1).unwrap();
+        strip_export_guard(&lay, &params.recipe, 3).unwrap();
+        let mut wide = lay;
+        wide.out_w = 20_000_000;
+        wide.out_h = 128;
+        wide.image_w = wide.out_w;
+        wide.image_h = wide.out_h;
+        wide.resample_sigma_px = 0.0;
+        wide.enlargement = 1.0;
+        let err = strip_export_guard(&wide, &params.recipe, 1).unwrap_err();
+        assert!(err.to_string().contains("one strip"), "{err}");
     }
 }
