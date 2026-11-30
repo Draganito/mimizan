@@ -289,10 +289,13 @@ fn run_heavy(job: Job, events: &Sender<Event>, ctx: &egui::Context) -> Result<Ev
                 message: format!("{e:#}"),
             }),
         },
-        Job::Export { session, weights, plate, recipe, file, strips, path } => match plate {
-            Some(plate) => export_plate(&session, weights, &plate, recipe, file, strips, &path, &status),
-            None => export(&session, weights, recipe, file, strips, &path, &status),
-        },
+        Job::Export { session, weights, plate, recipe, file, strips, path } => {
+            let dest = ExportFile { file, strips, path: &path };
+            match plate {
+                Some(plate) => export_plate(&session, weights, &plate, recipe, dest, &status),
+                None => export(&session, weights, recipe, dest, &status),
+            }
+        }
         Job::ExportLinear { session, weights, plate, framing, path } => {
             export_linear(&session, weights, plate, &framing, &path, &status)
         }
@@ -968,13 +971,19 @@ impl PeakMeasure {
     }
 }
 
+/// The file one export writes. `strips` is a sheet that does not fit in
+/// memory: the same samples, written one strip at a time.
+struct ExportFile<'a> {
+    file: FileOptions,
+    strips: bool,
+    path: &'a Path,
+}
+
 fn export(
     s: &Session,
     weights: Weights,
     recipe: Recipe,
-    file: FileOptions,
-    strips: bool,
-    path: &Path,
+    dest: ExportFile<'_>,
     status: &dyn Fn(String),
 ) -> Result<Event> {
     let t = Instant::now();
@@ -998,11 +1007,11 @@ fn export(
 
     // The print: the recipe in one pass against the negative. A sheet
     // that does not fit is the same pass, one strip at a time.
-    if strips {
+    if dest.strips {
         status("writing in strips".into());
-        let info = pr::write_in_strips(&src, &params, path, file)?;
+        let info = pr::write_in_strips(&src, &params, dest.path, dest.file)?;
         return Ok(Event::Exported {
-            path: path.to_path_buf(),
+            path: dest.path.to_path_buf(),
             width: info.width,
             height: info.height,
             ms: t.elapsed().as_millis(),
@@ -1010,10 +1019,10 @@ fn export(
     }
     status("rendering".into());
     let out = pr::render_planes(&src, &params);
-    status(format!("writing {}", path.display()));
-    pr::write_as(&out, path, &params, file)?;
+    status(format!("writing {}", dest.path.display()));
+    pr::write_as(&out, dest.path, &params, dest.file)?;
     Ok(Event::Exported {
-        path: path.to_path_buf(),
+        path: dest.path.to_path_buf(),
         width: out.info.width,
         height: out.info.height,
         ms: t.elapsed().as_millis(),
@@ -1029,9 +1038,7 @@ fn export_plate(
     weights: Weights,
     plate: &PlateView,
     recipe: Recipe,
-    file: FileOptions,
-    strips: bool,
-    path: &Path,
+    dest: ExportFile<'_>,
     status: &dyn Fn(String),
 ) -> Result<Event> {
     let t = Instant::now();
@@ -1057,11 +1064,11 @@ fn export_plate(
         name: s.path.display().to_string(),
         description: description.clone(),
     });
-    if strips {
+    if dest.strips {
         status("writing the three positives in strips".into());
-        let info = pr::write_plate_in_strips(sources, &pi, &params, path, file)?;
+        let info = pr::write_plate_in_strips(sources, &pi, &params, dest.path, dest.file)?;
         return Ok(Event::Exported {
-            path: path.to_path_buf(),
+            path: dest.path.to_path_buf(),
             width: info.width,
             height: info.height,
             ms: t.elapsed().as_millis(),
@@ -1069,10 +1076,10 @@ fn export_plate(
     }
     status("rendering the three positives".into());
     let out = pr::render_plate(sources, &pi, &params);
-    status(format!("writing {}", path.display()));
-    pr::write_as(&out, path, &params, file)?;
+    status(format!("writing {}", dest.path.display()));
+    pr::write_as(&out, dest.path, &params, dest.file)?;
     Ok(Event::Exported {
-        path: path.to_path_buf(),
+        path: dest.path.to_path_buf(),
         width: out.info.width,
         height: out.info.height,
         ms: t.elapsed().as_millis(),
@@ -2169,10 +2176,24 @@ mod tests {
         let grey = dir.join("grey.tif");
         let recipe = Recipe::on_paper();
         let file = FileOptions::default();
-        let ev = export(&session, Weights::default(), recipe.clone(), file, false, &grey, &quiet).unwrap();
+        let ev = export(
+            &session,
+            Weights::default(),
+            recipe.clone(),
+            ExportFile { file, strips: false, path: &grey },
+            &quiet,
+        )
+        .unwrap();
         let Event::Exported { width, height, .. } = ev else { panic!("not exported") };
         let strips_path = dir.join("grey-strips.tif");
-        export(&session, Weights::default(), recipe.clone(), file, true, &strips_path, &quiet).unwrap();
+        export(
+            &session,
+            Weights::default(),
+            recipe.clone(),
+            ExportFile { file, strips: true, path: &strips_path },
+            &quiet,
+        )
+        .unwrap();
         let whole = mimizan_core::tiffin::read_gray(&grey).unwrap();
         let striped = mimizan_core::tiffin::read_gray(&strips_path).unwrap();
         assert_eq!(striped.plane.data, whole.plane.data, "a strip TIFF is the whole-sheet TIFF");
@@ -2180,8 +2201,15 @@ mod tests {
         let plate =
             PlateView { weights: PlateWeights::channels(), space: PlateSpace::AdobeRgb, lamps: [0.0; 3] };
         let path = dir.join("plate.tif");
-        let ev =
-            export_plate(&session, Weights::default(), &plate, recipe.clone(), file, false, &path, &quiet).unwrap();
+        let ev = export_plate(
+            &session,
+            Weights::default(),
+            &plate,
+            recipe.clone(),
+            ExportFile { file, strips: false, path: &path },
+            &quiet,
+        )
+        .unwrap();
         let Event::Exported { width: pw, height: ph, .. } = ev else { panic!("not exported") };
         assert_eq!((pw, ph), (width, height));
         let [r, g, b] = mimizan_core::tiffin::read_rgb16(&path).unwrap();
@@ -2193,7 +2221,15 @@ mod tests {
 
         let lit = PlateView { lamps: [0.0, 0.0, 0.5], ..plate };
         let path = dir.join("plate_blue.tif");
-        export_plate(&session, Weights::default(), &lit, recipe.clone(), file, false, &path, &quiet).unwrap();
+        export_plate(
+            &session,
+            Weights::default(),
+            &lit,
+            recipe.clone(),
+            ExportFile { file, strips: false, path: &path },
+            &quiet,
+        )
+        .unwrap();
         let [r2, g2, b2] = mimizan_core::tiffin::read_rgb16(&path).unwrap();
         assert_eq!(r2.data, r.data);
         assert_eq!(g2.data, g.data);
@@ -2205,7 +2241,14 @@ mod tests {
         // for the light of the grey print.
         let path = dir.join("grey_rgb.tif");
         let as_rgb = FileOptions { eight_bit: false, rgb: true };
-        let ev = export(&session, Weights::default(), recipe, as_rgb, false, &path, &quiet).unwrap();
+        let ev = export(
+            &session,
+            Weights::default(),
+            recipe,
+            ExportFile { file: as_rgb, strips: false, path: &path },
+            &quiet,
+        )
+        .unwrap();
         let Event::Exported { width: rw, height: rh, .. } = ev else { panic!("not exported") };
         assert_eq!((rw, rh), (width, height));
         let [r3, g3, b3] = mimizan_core::tiffin::read_rgb16(&path).unwrap();

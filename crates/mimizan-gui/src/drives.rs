@@ -105,11 +105,14 @@ pub(crate) fn read_name(kind: u32) -> bool {
 /// Whether the menu keeps a drive. `name_was_read` is false when the name
 /// was not asked for, or the call failed. A fixed disk stays either way. A
 /// removable one or a disc stays only when the call answered, so an empty
-/// reader is not offered.
+/// reader is not offered. A network drive stays, and its name is never
+/// asked: that call can wait on a server that is gone.
 pub(crate) fn keep_volume(kind: u32, name_was_read: bool) -> bool {
     match kind {
         DRIVE_UNKNOWN | DRIVE_NO_ROOT_DIR => false,
         DRIVE_REMOVABLE | DRIVE_CDROM => name_was_read,
+        DRIVE_FIXED | DRIVE_RAMDISK | DRIVE_REMOTE => true,
+        // A kind this program does not know stays, as a fixed disk does.
         _ => true,
     }
 }

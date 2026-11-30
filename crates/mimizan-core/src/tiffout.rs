@@ -221,14 +221,22 @@ where
     C::Inner: Clone,
 {
     let mut at = 0usize;
-    write_collected::<C, _>(path, image.width, image.height, image.rows_per_strip, image.data.len(), tags, |n| {
-        let Some(end) = at.checked_add(n).filter(|end| *end <= image.data.len()) else {
-            return Err(crate::Error::Invalid("the picture has fewer samples than its size".into()));
-        };
-        let strip = image.data[at..end].to_vec();
-        at = end;
-        Ok(strip)
-    })
+    write_collected::<C, _>(
+        path,
+        image.width,
+        image.height,
+        image.rows_per_strip,
+        image.data.len(),
+        tags,
+        |n| {
+            let Some(end) = at.checked_add(n).filter(|end| *end <= image.data.len()) else {
+                return Err(crate::Error::Invalid("the picture has fewer samples than its size".into()));
+            };
+            let strip = image.data[at..end].to_vec();
+            at = end;
+            Ok(strip)
+        },
+    )
 }
 
 /// One picture whose strips are handed over as they are written. `take`

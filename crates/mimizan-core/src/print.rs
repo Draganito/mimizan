@@ -3968,12 +3968,7 @@ mod tests {
                 assert_eq!((band.width, band.height), (full.plane.width, n), "{label}");
                 for row in 0..n {
                     for x in 0..band.width {
-                        assert_eq!(
-                            band.at(x, row),
-                            full.plane.at(x, y + row),
-                            "{label} at {x},{}",
-                            y + row
-                        );
+                        assert_eq!(band.at(x, row), full.plane.at(x, y + row), "{label} at {x},{}", y + row);
                     }
                 }
                 y += n;
@@ -4069,11 +4064,7 @@ mod tests {
             name: "strip-test".into(),
             description: None,
         };
-        let printed = render_plate(
-            [red_src, green_src, blue_src],
-            &pi,
-            &plate_params,
-        );
+        let printed = render_plate([red_src, green_src, blue_src], &pi, &plate_params);
         let whole = dir.join("plate-whole.tif");
         let strips = dir.join("plate-strips.tif");
         write_as(&printed, &whole, &plate_params, FileOptions::default()).unwrap();
