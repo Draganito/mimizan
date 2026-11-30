@@ -11,9 +11,9 @@ No account. No network. The pictures stay on your computer.
 
 **Computer**
 
-- [Linux (Debian/Ubuntu)](https://github.com/Draganito/mimizan/releases/download/v0.99.4/mimizan_0.99.4-1_amd64.deb) — open the file, or `sudo apt install ./mimizan_0.99.4-1_amd64.deb`
-- [Windows](https://github.com/Draganito/mimizan/releases/download/v0.99.4/mimizan-0.99.4-x86_64-windows.zip) — unzip it and start `mimizan-gui.exe`. `mimizan-compare.exe` is in the same folder; the Store package has no loupe. Leave `cameras` and `look` next to the programs. Or the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5).
-- [Mac, Apple silicon](https://github.com/Draganito/mimizan/releases/download/v0.99.4/mimizan-0.99.4-aarch64-macos.zip) — unzip it. `mimizan-compare` sits next to `Mimizan Lab.app`. macOS blocks the unsigned download and says the app is damaged. Open a Terminal next to the app and run:
+- [Linux (Debian/Ubuntu)](https://github.com/Draganito/mimizan/releases/download/v0.99.5/mimizan_0.99.5-1_amd64.deb) — open the file, or `sudo apt install ./mimizan_0.99.5-1_amd64.deb`
+- [Windows](https://github.com/Draganito/mimizan/releases/download/v0.99.5/mimizan-0.99.5-x86_64-windows.zip) — unzip it and start `mimizan-gui.exe`. `mimizan-compare.exe` is in the same folder; the Store package has no loupe. Leave `cameras` and `look` next to the programs. Or the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5).
+- [Mac, Apple silicon](https://github.com/Draganito/mimizan/releases/download/v0.99.5/mimizan-0.99.5-aarch64-macos.zip) — unzip it. `mimizan-compare` sits next to `Mimizan Lab.app`. macOS blocks the unsigned download and says the app is damaged. Open a Terminal next to the app and run:
 
 ```bash
 xattr -cr "Mimizan Lab.app" mimizan-compare && codesign --force --deep -s - "Mimizan Lab.app" && codesign --force -s - mimizan-compare
@@ -47,9 +47,11 @@ separation, every pixel a sum of photosites. *Apply* develops again when you
 have changed something. What you chose stays with this file, in its recipe;
 the next file opens with its own. The five demosaic checkboxes are the
 program's, and they are remembered. One of them is on at a time. A Fuji
-X-Trans RAF has one path, this program's own
-demosaic: the first open writes a linear DNG beside the RAF, and after that
-the DNG is what opens.
+X-Trans RAF writes a linear DNG beside it the first time it opens, and after
+that the DNG is what opens. The demosaic is this program's own. *Markesteijn
+demosaic* is the other reading: 1-pass or 3-pass, and on the 3-pass a
+false-colour suppression from 0 to 5, where 0 is none. Switching writes that
+same DNG again, and the view stays.
 
 **Enlarger** (below) is the paper.
 

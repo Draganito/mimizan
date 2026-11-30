@@ -58,6 +58,12 @@ pub enum Job {
         bayer_lmmse: bool,
         bayer_dcb: bool,
         bayer_dht: bool,
+        /// X-Trans opens through Markesteijn. Off, the program's own demosaic.
+        xtrans_markesteijn: bool,
+        /// 1 or 3. A 1-pass is written with suppression 0.
+        xtrans_passes: u8,
+        /// False-colour steps, 0 to 5. 0 is none. The 3-pass uses it.
+        xtrans_suppression: u8,
     },
     /// Develop the already decoded frame again with other parameters. The
     /// frame alone, not the session: the UI may let the session go while
@@ -249,7 +255,19 @@ fn run_heavy(job: Job, events: &Sender<Event>, ctx: &egui::Context) -> Result<Ev
         ctx.request_repaint();
     };
     match job {
-        Job::Open { path, own, cameras_dir, bayer_amaze, bayer_rcd, bayer_lmmse, bayer_dcb, bayer_dht } => {
+        Job::Open {
+            path,
+            own,
+            cameras_dir,
+            bayer_amaze,
+            bayer_rcd,
+            bayer_lmmse,
+            bayer_dcb,
+            bayer_dht,
+            xtrans_markesteijn,
+            xtrans_passes,
+            xtrans_suppression,
+        } => {
             match open(
                 &path,
                 own.as_ref(),
@@ -261,6 +279,8 @@ fn run_heavy(job: Job, events: &Sender<Event>, ctx: &egui::Context) -> Result<Ev
                     dcb: bayer_dcb,
                     dht: bayer_dht,
                 },
+                crate::fuji::Reading::choose(xtrans_markesteijn, xtrans_passes, xtrans_suppression),
+                true,
                 &status,
             ) {
                 Ok(s) => Ok(Event::Opened(Arc::new(s))),
@@ -276,6 +296,9 @@ fn run_heavy(job: Job, events: &Sender<Event>, ctx: &egui::Context) -> Result<Ev
                         bayer_lmmse,
                         bayer_dcb,
                         bayer_dht,
+                        xtrans_markesteijn,
+                        xtrans_passes,
+                        xtrans_suppression,
                     }),
                     message: format!("{e:#}"),
                 }),
@@ -512,11 +535,96 @@ impl BayerDemosaic {
     const OFF: Self = Self { amaze: false, rcd: false, lmmse: false, dcb: false, dht: false };
 }
 
+/// Write `raf` out as `dng` in `reading`, then open that DNG.
+/// `replace` writes over a DNG this program already wrote. A name that
+/// another program holds is left where it is.
+fn write_xtrans(
+    raf: &Path,
+    dng: &Path,
+    own: Option<&(PathBuf, Develop)>,
+    cameras_dir: &Path,
+    reading: crate::fuji::Reading,
+    replace: bool,
+    status: &dyn Fn(String),
+) -> Result<Session> {
+    let sized = crate::fuji::head(raf).ok_or_else(|| anyhow::Error::msg("not an X-Trans file"))?;
+    let need = crate::fuji::reading_memory(sized.width, sized.height, reading);
+    let room = Room::read();
+    if !room.holds(need) {
+        let name = raf.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+        return Err(anyhow::Error::new(refused(
+            &name,
+            "converted",
+            sized.width,
+            sized.height,
+            "the DNG is written",
+            need,
+            room,
+        )));
+    }
+    if room.on_swap(need) {
+        status("the swap holds the rest".into());
+    }
+    // Written under a name of ours, carrying this process's id, and then
+    // linked onto the DNG. A rewrite renames onto the name, which replaces
+    // it. The old file is not deleted first. A stale staging file is ours.
+    let staging = crate::fuji::staging_dng(dng);
+    for stale in [crate::fuji::earlier_staging(dng), staging.clone()] {
+        if std::fs::symlink_metadata(&stale).is_ok() {
+            let _ = std::fs::remove_file(&stale);
+        }
+    }
+    let written = crate::fuji::write_reading(raf, &staging, reading, status);
+    let note = match written {
+        Ok(note) => {
+            if replace {
+                if crate::fuji::name_is_there(dng) && !crate::fuji::dng_is_ours(dng) {
+                    let _ = std::fs::remove_file(&staging);
+                    return Err(anyhow::Error::msg(crate::fuji::taken_sentence(dng)));
+                }
+                std::fs::rename(&staging, dng)
+                    .map_err(|e| anyhow::Error::msg(crate::fuji::write_error(e.kind(), &e.to_string())))?;
+                Some(note)
+            } else {
+                match mimizan_core::outfile::place_new(&staging, dng) {
+                    Ok(()) => Some(note),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                        if crate::fuji::dng_is_ours(dng) {
+                            None
+                        } else {
+                            return Err(anyhow::Error::msg(crate::fuji::taken_sentence(dng)));
+                        }
+                    }
+                    Err(e) => return Err(anyhow::Error::msg(crate::fuji::write_error(e.kind(), &e.to_string()))),
+                }
+            }
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&staging);
+            if !replace && crate::fuji::dng_is_ours(dng) {
+                None
+            } else if !replace && crate::fuji::name_is_there(dng) {
+                return Err(anyhow::Error::msg(crate::fuji::taken_sentence(dng)));
+            } else {
+                return Err(anyhow::Error::msg(crate::fuji::write_error_text(&e)));
+            }
+        }
+    };
+    status(format!("opening {}", dng.display()));
+    let mut session = open(dng, own, cameras_dir, BayerDemosaic::OFF, reading, false, status)?;
+    if let Some(note) = note {
+        session.note = Some(note);
+    }
+    Ok(session)
+}
+
 fn open(
     path: &Path,
     own: Option<&(PathBuf, Develop)>,
     cameras_dir: &Path,
     bayer: BayerDemosaic,
+    reading: crate::fuji::Reading,
+    rewrite: bool,
     status: &dyn Fn(String),
 ) -> Result<Session> {
     let BayerDemosaic {
@@ -527,91 +635,37 @@ fn open(
         dht: bayer_dht,
     } = bayer;
     // An X-Trans RAF is opened as the DNG beside it. The first time, that
-    // DNG is written here, highlights kept; after that only the DNG is read.
+    // DNG is written here. A later open of the same DNG writes it again
+    // when the reading asked for is not the one the file holds, from the
+    // RAF that still sits beside it. The view stays: the path does not change.
+    let mut raf_gone = false;
     match crate::fuji::place(path) {
         crate::fuji::Place::Ready(dng) => {
-            status(format!("opening {}", dng.display()));
-            return open(&dng, own, cameras_dir, BayerDemosaic::OFF, status);
+            if !rewrite || crate::fuji::file_has(&dng, reading) {
+                status(format!("opening {}", dng.display()));
+                return open(&dng, own, cameras_dir, BayerDemosaic::OFF, reading, false, status);
+            }
+            return write_xtrans(path, &dng, own, cameras_dir, reading, true, status);
         }
         crate::fuji::Place::Taken(dng) => {
             return Err(anyhow::Error::msg(crate::fuji::taken_sentence(&dng)));
         }
-        crate::fuji::Place::Needs(head) => {
-            // The conversion is the wide part, and it is not the DNG's
-            // development. Refusing here leaves the RAF unwritten; the
-            // window lets the open picture go and sends the job again.
-            let need = crate::fuji::convert_memory(head.width, head.height);
-            let room = Room::read();
-            if !room.holds(need) {
-                let name = path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
-                return Err(anyhow::Error::new(refused(
-                    &name,
-                    "converted",
-                    head.width,
-                    head.height,
-                    "the DNG is written",
-                    need,
-                    room,
-                )));
-            }
-            if room.on_swap(need) {
-                status("the swap holds the rest".into());
-            }
-            // The conversion checks its target once and renames onto it
-            // about a minute later, which would replace a file that
-            // arrived meanwhile. It is written under a name of ours,
-            // carrying this process's id, and linked onto the DNG's
-            // name, which fails where that name is taken. The converter's
-            // part file sits beside that name, so another window has its
-            // own. A stale file of the temporary name is ours, and so is
-            // a leftover of the older name without the process id.
-            let staging = crate::fuji::staging_dng(&head.dng);
-            for stale in [crate::fuji::earlier_staging(&head.dng), staging.clone()] {
-                if std::fs::symlink_metadata(&stale).is_ok() {
-                    let _ = std::fs::remove_file(&stale);
-                }
-            }
-            status("reading the X-Trans file".into());
-            let written =
-                mimizan_lab_xtrans::file::convert(path, &staging, &crate::fuji::plate_options(), &|event| {
-                    status(crate::fuji::words(&event));
-                });
-            let report = match written {
-                Ok(report) => match mimizan_core::outfile::place_new(&staging, &head.dng) {
-                    Ok(()) => Some(report),
-                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                        // A file landed on the DNG's name while the
-                        // conversion worked. One this program wrote is
-                        // the file, as a later open would find it.
-                        if crate::fuji::dng_is_ours(&head.dng) {
-                            None
-                        } else {
-                            return Err(anyhow::Error::msg(crate::fuji::taken_sentence(&head.dng)));
-                        }
-                    }
-                    Err(e) => {
-                        return Err(anyhow::Error::msg(crate::fuji::write_error(e.kind(), &e.to_string())))
-                    }
-                },
-                Err(e) => {
-                    let _ = std::fs::remove_file(&staging);
-                    if crate::fuji::dng_is_ours(&head.dng) {
-                        None
-                    } else if crate::fuji::name_is_there(&head.dng) {
-                        return Err(anyhow::Error::msg(crate::fuji::taken_sentence(&head.dng)));
-                    } else {
-                        return Err(anyhow::Error::msg(crate::fuji::write_error_text(&e)));
-                    }
-                }
-            };
-            status(format!("opening {}", head.dng.display()));
-            let mut session = open(&head.dng, own, cameras_dir, BayerDemosaic::OFF, status)?;
-            session.note = report.map(|r| crate::fuji::written_note(&r));
-            return Ok(session);
+        crate::fuji::Place::Needs(head) if rewrite => {
+            return write_xtrans(path, &head.dng, own, cameras_dir, reading, false, status);
         }
-        crate::fuji::Place::NotXtrans => {}
+        crate::fuji::Place::Needs(_) => {
+            return Err(anyhow::Error::msg("the DNG of this X-Trans file was not written"));
+        }
+        crate::fuji::Place::NotXtrans => {
+            if rewrite && crate::fuji::dng_is_ours(path) && !crate::fuji::file_has(path, reading) {
+                if let Some(raf) = crate::fuji::raf_beside(path) {
+                    return write_xtrans(&raf, path, own, cameras_dir, reading, true, status);
+                }
+                raf_gone = true;
+            }
+        }
     }
-    let mut open_note = None;
+    let mut open_note = raf_gone.then(|| crate::fuji::RAF_GONE.to_owned());
     status(format!("decoding {}", path.display()));
     let t = Instant::now();
     // The size is known before the pixels. A file the machine cannot hold
@@ -2120,6 +2174,9 @@ mod tests {
             bayer_lmmse: false,
             bayer_dcb: false,
             bayer_dht: false,
+            xtrans_markesteijn: false,
+            xtrans_passes: 3,
+            xtrans_suppression: 0,
         });
         assert!(!heavy.writing(), "opening a file writes none");
         heavy.send(export_job(&session, "a.tif".into()));

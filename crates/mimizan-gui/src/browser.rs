@@ -888,6 +888,12 @@ pub struct Persisted {
     /// Bayer files open through DHT, computed as the file opens, with
     /// no DNG. `None` means off.
     pub bayer_dht: Option<bool>,
+    /// X-Trans opens through Markesteijn. `None` means the program's own demosaic.
+    pub xtrans_markesteijn: Option<bool>,
+    /// 1 or 3. `None` means the 3-pass.
+    pub xtrans_passes: Option<u8>,
+    /// False-colour steps, 0 to 5. `None` means none.
+    pub xtrans_suppression: Option<u8>,
     /// Moves of the paper strip that changed the grade or the exposure.
     /// The sentence in the strip stays while this is under three. A new
     /// install has none of them.

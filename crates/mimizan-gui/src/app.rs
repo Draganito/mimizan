@@ -894,11 +894,13 @@ fn opening_memory(
     bayer_demosaic: bool,
     lmmse: bool,
     dht: bool,
+    xtrans_markesteijn: bool,
 ) -> Option<u64> {
     target
         .map(|(w, h, xtrans)| {
             if xtrans {
-                crate::fuji::convert_memory(w, h)
+                let reading = crate::fuji::Reading::choose(xtrans_markesteijn, 3, 0);
+                crate::fuji::reading_memory(w, h, reading)
             } else if bayer_demosaic {
                 let develop =
                     mimizan_core::pipeline::develop_memory(w, h, mimizan_core::decode::SensorKind::Rgb);
@@ -1027,6 +1029,15 @@ pub struct App {
     bayer_dcb: bool,
     /// Bayer files open through DHT, the same way.
     bayer_dht: bool,
+    /// X-Trans opens through Markesteijn. Off, the program's own demosaic.
+    xtrans_markesteijn: bool,
+    /// 1 or 3. Remembered with the checkbox.
+    xtrans_passes: u8,
+    /// False-colour steps, 0 to 5. The 1-pass writes 0.
+    xtrans_suppression: u8,
+    /// The file on the stage is a DNG this program wrote from an X-Trans RAF.
+    /// Set when a file opens, not read again each frame.
+    xtrans_ours: bool,
     /// Moves of the paper strip that changed the grade or the exposure.
     /// The sentence in the strip stays while this is under three.
     grade_moves: u8,
@@ -1401,6 +1412,10 @@ impl App {
             bayer_lmmse,
             bayer_dcb,
             bayer_dht,
+            xtrans_markesteijn: persisted.xtrans_markesteijn.unwrap_or(false),
+            xtrans_passes: if persisted.xtrans_passes == Some(1) { 1 } else { 3 },
+            xtrans_suppression: persisted.xtrans_suppression.unwrap_or(0).min(5),
+            xtrans_ours: false,
             grade_moves: persisted.grade_moves,
             plate_last: PlateParams {
                 filters: persisted.plate_filters.unwrap_or_default(),
@@ -1586,6 +1601,9 @@ impl App {
             bayer_lmmse: Some(self.bayer_lmmse),
             bayer_dcb: Some(self.bayer_dcb),
             bayer_dht: Some(self.bayer_dht),
+            xtrans_markesteijn: Some(self.xtrans_markesteijn),
+            xtrans_passes: Some(self.xtrans_passes),
+            xtrans_suppression: Some(self.xtrans_suppression),
             grade_moves: self.grade_moves,
             plate_filters: Some(self.plate_last.filters),
             plate_space: Some(self.plate_last.space),
@@ -3485,6 +3503,7 @@ impl App {
             self.bayer_amaze || self.bayer_rcd || self.bayer_lmmse || self.bayer_dcb || self.bayer_dht,
             self.bayer_lmmse,
             self.bayer_dht,
+            self.xtrans_markesteijn,
         ) {
             self.make_room(need);
         }
@@ -3501,6 +3520,9 @@ impl App {
             bayer_lmmse: self.bayer_lmmse,
             bayer_dcb: self.bayer_dcb,
             bayer_dht: self.bayer_dht,
+            xtrans_markesteijn: self.xtrans_markesteijn,
+            xtrans_passes: self.xtrans_passes,
+            xtrans_suppression: self.xtrans_suppression,
         });
     }
 
@@ -4004,6 +4026,7 @@ impl App {
                 Event::Status(s) => self.busy = Some(s),
                 Event::Opened(s) => {
                     let opened = s.path.clone();
+                    let xtrans_ours = crate::fuji::dng_is_ours(&opened);
                     // Another file than the one asked for, the DNG written
                     // for it, and no listing to put it in: the folder is
                     // still being read, or could not be. Ask again, so the
@@ -4071,6 +4094,7 @@ impl App {
                         )
                     });
                     let developed_with = s.develop;
+                    self.xtrans_ours = xtrans_ours;
                     self.session = Some(s);
                     if fresh {
                         // The panel shows this file's development, not
@@ -5006,7 +5030,7 @@ impl App {
         let Some(s) = self.session.clone() else {
             ui.label("Open a RAW file or drop it here.");
             ui.add_space(8.0);
-            ui.label(RichText::new("Bayer sensors: Nikon Z f (NEF) and other rawler-supported cameras, in either process, the monochrome negative or the three-colour plate. Monochrome sensors (DNG without CFA) pass through without separation, and so does a linear DNG, which has its three channels already. A Fuji X-Trans RAF has one path, this program's own demosaic, written out as that kind of DNG the first time it is opened. *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic* and *DHT demosaic* in Development are there so a Bayer file can be set beside the frequency separation, and if you would rather take a demosaicer's path. One of them can be on, and all five stay off until one is turned on. Nothing is written beside the RAW.").weak());
+            ui.label(RichText::new("Bayer sensors: Nikon Z f (NEF) and other rawler-supported cameras, in either process, the monochrome negative or the three-colour plate. Monochrome sensors (DNG without CFA) pass through without separation, and so does a linear DNG, which has its three channels already. A Fuji X-Trans RAF is written out as that kind of DNG the first time it is opened. The demosaic is this program's own, and Markesteijn is the other reading, in Development: 1-pass or 3-pass, and on the 3-pass a false-colour suppression from 0 to 5. Switching writes that same DNG again. *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic* and *DHT demosaic* in Development are there so a Bayer file can be set beside the frequency separation, and if you would rather take a demosaicer's path. One of them can be on, and all five stay off until one is turned on. Nothing is written beside the RAW.").weak());
             return;
         };
         let n = &s.negative;
@@ -5166,6 +5190,9 @@ impl App {
                     );
                     return;
                 }
+                if self.xtrans_ours {
+                    self.xtrans_box(ui, &s);
+                }
                 if !s.is_channels() || s.from_amaze || s.from_rcd || s.from_lmmse || s.from_dcb || s.from_dht {
                     self.bayer_demosaic_box(ui, &s);
                 }
@@ -5181,6 +5208,10 @@ impl App {
                         "DCB demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
                     } else if s.from_dht {
                         "DHT demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
+                    } else if self.xtrans_ours && self.xtrans_markesteijn {
+                        "Markesteijn demosaic: the other reading of this X-Trans file. The DNG beside the RAF is written again, and the view stays."
+                    } else if self.xtrans_ours {
+                        "This program's X-Trans demosaic, written out as the DNG beside the RAF. Markesteijn is the other reading."
                     } else if s.is_channels() {
                         "The file's three channels: nothing to separate, the mask does not apply."
                     } else if self.bayer_amaze {
@@ -5365,6 +5396,55 @@ impl App {
         self.bayer_dht = dht;
         self.persist();
         self.open_anew(s.path.clone());
+    }
+
+    /// *Markesteijn demosaic*, the other reading of an X-Trans file this
+    /// program wrote. Off, the program's own demosaic. The DNG beside the
+    /// RAF is written again, and the view stays where it is. A 1-pass has
+    /// no false-colour suppression.
+    fn xtrans_box(&mut self, ui: &mut egui::Ui, s: &Session) {
+        let mut on = self.xtrans_markesteijn;
+        let mut passes = if self.xtrans_passes == 1 { 1u8 } else { 3 };
+        let mut suppression = self.xtrans_suppression.min(5);
+        let on_changed = ui
+            .add_enabled(self.busy.is_none(), egui::Checkbox::new(&mut on, "Markesteijn demosaic"))
+            .on_hover_text(
+                "Demosaic this X-Trans file with Markesteijn. The DNG beside the RAF is written again, \
+                 and the view stays where it is. Off, the file is this program's own demosaic, which is \
+                 where it opens. 1-pass or 3-pass. False-colour suppression is the 3-pass, from 0 to 5, \
+                 and 0 is none.",
+            )
+            .changed();
+        let mut pass_changed = false;
+        ui.add_enabled_ui(on && self.busy.is_none(), |ui| {
+            ui.horizontal(|ui| {
+                pass_changed |= ui.radio_value(&mut passes, 1, "1-pass (medium)").changed();
+                pass_changed |= ui.radio_value(&mut passes, 3, "3-pass (best)").changed();
+            });
+        });
+        let suppression_changed = ui
+            .add_enabled(
+                on && passes == 3 && self.busy.is_none(),
+                egui::Slider::new(&mut suppression, 0..=5).integer().text("false colour"),
+            )
+            .on_hover_text("False-colour suppression on the 3-pass. 0 is none. The 1-pass leaves it off.")
+            .changed();
+        if !on_changed && !pass_changed && !suppression_changed {
+            return;
+        }
+        if crate::fuji::raf_beside(&s.path).is_none() {
+            self.log(crate::fuji::RAF_GONE.to_owned());
+            return;
+        }
+        let ask = crate::fuji::Reading::choose(on, passes, suppression);
+        let same = crate::fuji::file_has(&s.path, ask);
+        self.xtrans_markesteijn = on;
+        self.xtrans_passes = passes;
+        self.xtrans_suppression = suppression;
+        self.persist();
+        if !same {
+            self.open_anew(s.path.clone());
+        }
     }
 
     /// What the process line explains: for a plate, the weights the
@@ -9929,23 +10009,26 @@ mod crop_drag_tests {
         // 24 MP picture on the stage. Without the strip's size the session's
         // own stands in; without either there is nothing to go by.
         let small = develop_memory_of_size(6048, 4032);
-        let big = opening_memory(Some((9504, 6336, false)), Some(small), false, false, false).unwrap();
+        let big = opening_memory(Some((9504, 6336, false)), Some(small), false, false, false, false).unwrap();
         assert!(big > small * 2, "{big} vs {small}");
         // An X-Trans file of the same pixels is the conversion, which
-        // holds about four times a Bayer development. A demosaic holds the
+        // holds about four times a Bayer development. Markesteijn is the
+        // other reading and holds far less. A Bayer demosaic holds the
         // three-channel development, and no DNG. LMMSE and DHT hold their
         // working planes on top of that.
-        let writing = opening_memory(Some((6048, 4032, true)), Some(small), false, false, false).unwrap();
+        let writing = opening_memory(Some((6048, 4032, true)), Some(small), false, false, false, false).unwrap();
         assert!(writing > small * 3, "{writing} vs {small}");
-        let amaze = opening_memory(Some((6048, 4032, false)), Some(small), true, false, false).unwrap();
+        let markesteijn = opening_memory(Some((6048, 4032, true)), Some(small), false, false, false, true).unwrap();
+        assert!(markesteijn < writing, "{markesteijn} vs {writing}");
+        let amaze = opening_memory(Some((6048, 4032, false)), Some(small), true, false, false, false).unwrap();
         assert!(amaze > small, "{amaze} vs {small}");
         assert!(amaze < writing, "{amaze} vs {writing}");
-        let lmmse = opening_memory(Some((6048, 4032, false)), Some(small), true, true, false).unwrap();
+        let lmmse = opening_memory(Some((6048, 4032, false)), Some(small), true, true, false, false).unwrap();
         assert!(lmmse > amaze, "{lmmse} vs {amaze}");
-        let dht = opening_memory(Some((6048, 4032, false)), Some(small), true, false, true).unwrap();
+        let dht = opening_memory(Some((6048, 4032, false)), Some(small), true, false, true, false).unwrap();
         assert!(dht > amaze, "{dht} vs {amaze}");
-        assert_eq!(opening_memory(None, Some(small), false, false, false), Some(small));
-        assert_eq!(opening_memory(None, None, true, true, true), None);
+        assert_eq!(opening_memory(None, Some(small), false, false, false, false), Some(small));
+        assert_eq!(opening_memory(None, None, true, true, true, false), None);
         assert_eq!(one_bayer_demosaic(true, true, true, true, true), (true, false, false, false, false));
         assert_eq!(one_bayer_demosaic(false, true, true, true, true), (false, true, false, false, false));
         assert_eq!(one_bayer_demosaic(false, false, true, true, true), (false, false, true, false, false));
