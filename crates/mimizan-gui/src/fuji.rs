@@ -12,12 +12,12 @@
 
 use mimizan_core::decode::Exposure;
 use mimizan_core::thumb::Thumb;
-use mimizan_lab_xtrans::convert::{self, frame_of, Developed, WHITE};
+use mimizan_lab_xtrans::convert::{self, frame_of, Developed};
 use mimizan_lab_xtrans::file::{self, Event, Options, Report};
-use mimizan_lab_xtrans::xtrans::{Color, Prior, XTile};
+use mimizan_lab_xtrans::xtrans::Prior;
 use rawler::decoders::{Decoder, RawDecodeParams};
 use rawler::rawsource::RawSource;
-use rawler::{RawImage, RawImageData};
+use rawler::RawImage;
 use std::io::{BufWriter, Cursor};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -480,191 +480,21 @@ fn dng_write(
 /// scaled by the file's white minus its black into the same sixteen-bit
 /// range, and the balance is the tag, not a factor on the samples.
 fn develop_markesteijn(img: &RawImage, passes: u8, suppression: u8, status: &dyn Fn(String)) -> Result<Developed, String> {
-    let frame = frame_of(img)?;
-    let RawImageData::Integer(raw) = &img.data else {
-        return Err("the mosaic is not in whole numbers".into());
-    };
-    if img.cpp != 1 || raw.len() != img.width * img.height {
-        return Err("the mosaic does not have one value per photosite".into());
-    }
-    let white = f64::from(*img.whitelevel.0.first().ok_or("the file gives no white level")?);
-    let levels = &img.blacklevel;
-    if levels.cpp != 1 || levels.levels.len() != levels.width * levels.height || levels.levels.is_empty() {
-        return Err("the file's black levels are not per photosite".into());
-    }
-    let blacks: Vec<f64> = levels.levels.iter().map(|l| f64::from(l.as_f32())).collect();
-    let black = blacks.iter().sum::<f64>() / blacks.len() as f64;
-    if !(white.is_finite() && black.is_finite() && white > black && black >= 0.0 && white <= 65535.0) {
-        return Err(format!("black {black} and white {white} are no range"));
-    }
-    let span = white - black;
-    let black_at = |x: usize, y: usize| blacks[(y % levels.height) * levels.width + x % levels.width];
-    let sensor = sensor_tile(img)?;
-    let mut mosaic = vec![0.0f32; img.width * img.height];
-    for y in 0..img.height {
-        for x in 0..img.width {
-            let sample = f64::from(raw[y * img.width + x]) - black_at(x, y);
-            mosaic[y * img.width + x] = sample as f32;
-        }
-    }
-    let xtrans = tile_at_origin(&sensor);
-    let xyz = camera_xyz(img);
     let method = if passes == mimizan_cli::markesteijn::PASS_MEDIUM { "1-pass" } else { "3-pass" };
     status(format!("demosaicing with Markesteijn, {method}"));
-    let (red, green, blue) =
-        mimizan_cli::markesteijn::demosaic(&mosaic, img.width, img.height, xtrans, xyz, passes, suppression)?;
-    drop(mosaic);
-    let balance = balance_of(img, raw, &frame, &sensor, span, &black_at);
-    let mut data = vec![0u16; frame.width * frame.height * 3];
-    let mut below = 0usize;
-    let planes = [&red, &green, &blue];
-    for y in 0..frame.height {
-        for x in 0..frame.width {
-            let src = (frame.y + y) * img.width + frame.x + x;
-            let at = (y * frame.width + x) * 3;
-            for c in 0..3 {
-                let (level, under) = level_of(planes[c][src], span);
-                below += usize::from(under);
-                data[at + c] = level;
-            }
-        }
-    }
-    let burnt = (0..frame.height)
-        .map(|y| {
-            raw[(frame.y + y) * img.width + frame.x..][..frame.width]
-                .iter()
-                .filter(|v| f64::from(**v) >= white - 1.0)
-                .count()
-        })
-        .sum();
+    let plate = mimizan_cli::markesteijn::develop_image(img, passes, suppression)?;
+    let tile = frame_of(img)?.tile;
     Ok(Developed {
-        frame,
-        data,
-        below,
-        balance: balance.0,
-        balance_from_file: balance.1,
+        frame: convert::Frame { x: plate.x, y: plate.y, width: plate.width, height: plate.height, tile },
+        data: plate.data,
+        below: plate.below,
+        balance: plate.balance,
+        balance_from_file: plate.balance_from_file,
         prior: Prior::default(),
-        burnt,
+        burnt: plate.burnt,
         sums: [0.0; 3],
         seconds: [0.0; 3],
     })
-}
-
-fn sensor_tile(img: &RawImage) -> Result<XTile, String> {
-    let rawler::rawimage::RawPhotometricInterpretation::Cfa(config) = &img.photometric else {
-        return Err("the file holds no mosaic".into());
-    };
-    XTile::from_name(&config.cfa.name).ok_or_else(|| format!("not an X-Trans mosaic (its tile is {})", config.cfa.name))
-}
-
-/// The 6×6 tile at the sensor origin: 0 red, 1 green, 2 blue. The
-/// demosaic runs on the whole sensor, and the frame is cut afterwards,
-/// so a crop that starts a photosite in does not shift the pattern.
-fn tile_at_origin(sensor: &XTile) -> [[u8; 6]; 6] {
-    let mut xtrans = [[1u8; 6]; 6];
-    for (y, row) in xtrans.iter_mut().enumerate() {
-        for (x, cell) in row.iter_mut().enumerate() {
-            *cell = match sensor.color_at(x as isize, y as isize) {
-                Color::R => 0,
-                Color::G => 1,
-                Color::B => 2,
-            };
-        }
-    }
-    xtrans
-}
-
-/// Camera RGB to XYZ divided by D65, which is the matrix the 3-pass
-/// chooses a direction with. The file stores XYZ to camera; a matrix
-/// that does not invert falls back to sRGB.
-fn camera_xyz(img: &RawImage) -> [[f32; 3]; 3] {
-    use rawler::imgop::xyz::Illuminant;
-    let from_flat = |m: &[f32]| -> Option<[[f32; 3]; 3]> {
-        if m.len() < 9 || m.iter().take(9).all(|v| *v == 0.0) {
-            return None;
-        }
-        let row = |i: usize| [m[3 * i], m[3 * i + 1], m[3 * i + 2]];
-        Some([row(0), row(1), row(2)])
-    };
-    let preferred = [Illuminant::D65, Illuminant::D55, Illuminant::Daylight, Illuminant::D50, Illuminant::D75];
-    let xyz_to_cam = preferred
-        .iter()
-        .find_map(|k| img.color_matrix.get(k).and_then(|m| from_flat(m)))
-        .or_else(|| img.color_matrix.values().find_map(|m| from_flat(m)));
-    xyz_to_cam
-        .and_then(invert3)
-        .map(mimizan_cli::markesteijn::xyz_cam_from)
-        .unwrap_or_else(mimizan_cli::markesteijn::xyz_cam_srgb)
-}
-
-fn invert3(m: [[f32; 3]; 3]) -> Option<[[f32; 3]; 3]> {
-    let det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
-        - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
-        + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
-    if !det.is_finite() || det.abs() < 1.0e-8 {
-        return None;
-    }
-    let inv = 1.0 / det;
-    Some([
-        [
-            (m[1][1] * m[2][2] - m[1][2] * m[2][1]) * inv,
-            (m[0][2] * m[2][1] - m[0][1] * m[2][2]) * inv,
-            (m[0][1] * m[1][2] - m[0][2] * m[1][1]) * inv,
-        ],
-        [
-            (m[1][2] * m[2][0] - m[1][0] * m[2][2]) * inv,
-            (m[0][0] * m[2][2] - m[0][2] * m[2][0]) * inv,
-            (m[0][2] * m[1][0] - m[0][0] * m[1][2]) * inv,
-        ],
-        [
-            (m[1][0] * m[2][1] - m[1][1] * m[2][0]) * inv,
-            (m[0][1] * m[2][0] - m[0][0] * m[2][1]) * inv,
-            (m[0][0] * m[1][1] - m[0][1] * m[1][0]) * inv,
-        ],
-    ])
-}
-
-/// The same balance the least-squares writer stores: the file's, or the
-/// one that makes the frame's mean grey. It is not applied to the samples.
-fn balance_of(
-    img: &RawImage,
-    raw: &[u16],
-    frame: &convert::Frame,
-    sensor: &XTile,
-    span: f64,
-    black_at: &dyn Fn(usize, usize) -> f64,
-) -> ([f64; 3], bool) {
-    let from_file = [img.wb_coeffs[0], img.wb_coeffs[1], img.wb_coeffs[2]].map(f64::from);
-    if from_file.iter().all(|v| v.is_finite() && *v > 0.0) {
-        return ([from_file[0] / from_file[1], 1.0, from_file[2] / from_file[1]], true);
-    }
-    let mut sums = [(0.0f64, 0.0f64); 3];
-    for y in 0..frame.height {
-        for x in 0..frame.width {
-            let sample = (f64::from(raw[(frame.y + y) * img.width + frame.x + x]) - black_at(frame.x + x, frame.y + y))
-                / span;
-            let channel = match sensor.color_at((frame.x + x) as isize, (frame.y + y) as isize) {
-                Color::R => 0,
-                Color::G => 1,
-                Color::B => 2,
-            };
-            sums[channel] = (sums[channel].0 + sample, sums[channel].1 + 1.0);
-        }
-    }
-    let mean = sums.map(|(s, n)| (s / n).max(1e-6));
-    ([mean[1] / mean[0], 1.0, mean[1] / mean[2]], false)
-}
-
-/// One sample, black-subtracted counts, into the DNG's range. The second
-/// value is whether it lay below black.
-fn level_of(value: f32, span: f64) -> (u16, bool) {
-    if !value.is_finite() || !span.is_finite() || span <= 0.0 {
-        return (0, true);
-    }
-    let level = f64::from(value) / span * f64::from(WHITE);
-    let below = level < 0.0;
-    let stored = level.round().clamp(0.0, f64::from(WHITE)) as u16;
-    (stored, below)
 }
 
 #[cfg(test)]
@@ -848,15 +678,9 @@ mod tests {
 
     #[test]
     fn the_tile_is_the_sensor_origin_and_the_count_scale_is_the_file_range() {
-        let sensor = XTile::from_name(mimizan_lab_xtrans::xtrans::FUJI).unwrap();
-        let tile = tile_at_origin(&sensor);
+        let sensor = mimizan_lab_xtrans::xtrans::XTile::from_name(mimizan_lab_xtrans::xtrans::FUJI).unwrap();
+        let tile = mimizan_cli::markesteijn::pattern_at_origin(&sensor);
         assert_eq!(tile[0], [1, 1, 0, 1, 1, 2]);
-        let (mid, under) = level_of(500.0, 1000.0);
-        assert!(!under);
-        assert_eq!(mid, (500.0 / 1000.0 * f64::from(WHITE)).round() as u16);
-        let (zero, below) = level_of(-2.0, 1000.0);
-        assert!(below);
-        assert_eq!(zero, 0);
         let markesteijn = reading_memory(1000, 1000, Reading::Markesteijn { passes: 3, suppression: 0 });
         assert!(markesteijn < convert_memory(1000, 1000));
     }

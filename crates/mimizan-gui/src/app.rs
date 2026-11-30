@@ -1035,6 +1035,11 @@ pub struct App {
     xtrans_passes: u8,
     /// False-colour steps, 0 to 5. The 1-pass writes 0.
     xtrans_suppression: u8,
+    /// The X-Trans controls have moved and that choice has not been
+    /// demosaiced yet. It stays set while the pointer is down and while a
+    /// demosaic is running, so a drag, and the clicks during a run, become
+    /// one demosaic on the frame both are clear.
+    xtrans_pending: bool,
     /// The file on the stage is a DNG this program wrote from an X-Trans RAF.
     /// Set when a file opens, not read again each frame.
     xtrans_ours: bool,
@@ -1415,6 +1420,7 @@ impl App {
             xtrans_markesteijn: persisted.xtrans_markesteijn.unwrap_or(false),
             xtrans_passes: if persisted.xtrans_passes == Some(1) { 1 } else { 3 },
             xtrans_suppression: persisted.xtrans_suppression.unwrap_or(0).min(5),
+            xtrans_pending: false,
             xtrans_ours: false,
             grade_moves: persisted.grade_moves,
             plate_last: PlateParams {
@@ -5030,7 +5036,7 @@ impl App {
         let Some(s) = self.session.clone() else {
             ui.label("Open a RAW file or drop it here.");
             ui.add_space(8.0);
-            ui.label(RichText::new("Bayer sensors: Nikon Z f (NEF) and other rawler-supported cameras, in either process, the monochrome negative or the three-colour plate. Monochrome sensors (DNG without CFA) pass through without separation, and so does a linear DNG, which has its three channels already. A Fuji X-Trans RAF is written out as that kind of DNG the first time it is opened. The demosaic is this program's own, and Markesteijn is the other reading, in Development: 1-pass or 3-pass, and on the 3-pass a false-colour suppression from 0 to 5. Switching writes that same DNG again. *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic* and *DHT demosaic* in Development are there so a Bayer file can be set beside the frequency separation, and if you would rather take a demosaicer's path. One of them can be on, and all five stay off until one is turned on. Nothing is written beside the RAW.").weak());
+            ui.label(RichText::new("Bayer sensors: Nikon Z f (NEF) and other rawler-supported cameras, in either process, the monochrome negative or the three-colour plate. Monochrome sensors (DNG without CFA) pass through without separation, and so does a linear DNG, which has its three channels already. A Fuji X-Trans RAF is written out as that kind of DNG the first time it is opened. The demosaic is this program's own, and Markesteijn is the other reading, in Development: 1-pass or 3-pass, and on the 3-pass a false-colour suppression from 0 to 5. Switching writes that same DNG again, once the control is released. *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic* and *DHT demosaic* in Development are there so a Bayer file can be set beside the frequency separation, and if you would rather take a demosaicer's path. One of them can be on, and all five stay off until one is turned on. Nothing is written beside the RAW.").weak());
             return;
         };
         let n = &s.negative;
@@ -5401,22 +5407,23 @@ impl App {
     /// *Markesteijn demosaic*, the other reading of an X-Trans file this
     /// program wrote. Off, the program's own demosaic. The DNG beside the
     /// RAF is written again, and the view stays where it is. A 1-pass has
-    /// no false-colour suppression.
+    /// no false-colour suppression. The writing waits until the pointer is
+    /// up, so dragging the slider is one demosaic.
     fn xtrans_box(&mut self, ui: &mut egui::Ui, s: &Session) {
         let mut on = self.xtrans_markesteijn;
         let mut passes = if self.xtrans_passes == 1 { 1u8 } else { 3 };
         let mut suppression = self.xtrans_suppression.min(5);
         let on_changed = ui
-            .add_enabled(self.busy.is_none(), egui::Checkbox::new(&mut on, "Markesteijn demosaic"))
+            .checkbox(&mut on, "Markesteijn demosaic")
             .on_hover_text(
-                "Demosaic this X-Trans file with Markesteijn. The DNG beside the RAF is written again, \
-                 and the view stays where it is. Off, the file is this program's own demosaic, which is \
-                 where it opens. 1-pass or 3-pass. False-colour suppression is the 3-pass, from 0 to 5, \
-                 and 0 is none.",
+                "Demosaic this X-Trans file with Markesteijn. The DNG beside the RAF is written again \
+                 when the control is released, and the view stays where it is. Off, the file is this \
+                 program's own demosaic, which is where it opens. 1-pass or 3-pass. False-colour \
+                 suppression is the 3-pass, from 0 to 5, and 0 is none. A drag writes once.",
             )
             .changed();
         let mut pass_changed = false;
-        ui.add_enabled_ui(on && self.busy.is_none(), |ui| {
+        ui.add_enabled_ui(on, |ui| {
             ui.horizontal(|ui| {
                 pass_changed |= ui.radio_value(&mut passes, 1, "1-pass (medium)").changed();
                 pass_changed |= ui.radio_value(&mut passes, 3, "3-pass (best)").changed();
@@ -5424,26 +5431,58 @@ impl App {
         });
         let suppression_changed = ui
             .add_enabled(
-                on && passes == 3 && self.busy.is_none(),
+                on && passes == 3,
                 egui::Slider::new(&mut suppression, 0..=5).integer().text("false colour"),
             )
-            .on_hover_text("False-colour suppression on the 3-pass. 0 is none. The 1-pass leaves it off.")
+            .on_hover_text(
+                "False-colour suppression on the 3-pass. 0 is none. The 1-pass leaves it off. \
+                 The picture is written when the slider is released, once.",
+            )
             .changed();
         if !on_changed && !pass_changed && !suppression_changed {
+            return;
+        }
+        if on == self.xtrans_markesteijn && passes == self.xtrans_passes && suppression == self.xtrans_suppression
+        {
             return;
         }
         if crate::fuji::raf_beside(&s.path).is_none() {
             self.log(crate::fuji::RAF_GONE.to_owned());
             return;
         }
-        let ask = crate::fuji::Reading::choose(on, passes, suppression);
-        let same = crate::fuji::file_has(&s.path, ask);
         self.xtrans_markesteijn = on;
         self.xtrans_passes = passes;
         self.xtrans_suppression = suppression;
+        self.xtrans_pending = true;
         self.persist();
-        if !same {
-            self.open_anew(s.path.clone());
+    }
+
+    /// One demosaic for the choice the controls settled on. A drag keeps
+    /// the latest value and waits. A demosaic already running finishes,
+    /// and the frame it is done starts one more when the choice moved.
+    fn settle_xtrans(&mut self, pointer_down: bool) {
+        if !xtrans_due(self.xtrans_pending, pointer_down, self.busy.is_some()) {
+            return;
+        }
+        let Some(path) = self.session.as_ref().map(|s| s.path.clone()) else {
+            self.xtrans_pending = false;
+            return;
+        };
+        self.xtrans_pending = false;
+        if !self.xtrans_ours {
+            return;
+        }
+        if crate::fuji::raf_beside(&path).is_none() {
+            self.log(crate::fuji::RAF_GONE.to_owned());
+            return;
+        }
+        let ask = crate::fuji::Reading::choose(
+            self.xtrans_markesteijn,
+            self.xtrans_passes,
+            self.xtrans_suppression,
+        );
+        if !crate::fuji::file_has(&path, ask) {
+            self.open_anew(path);
         }
     }
 
@@ -8557,6 +8596,7 @@ impl eframe::App for App {
         // For the keys of the next frame.
         self.typing = text_edit_focused(&ctx);
         self.list_open = egui::Popup::is_any_open(&ctx);
+        self.settle_xtrans(ctx.input(|i| i.pointer.any_down()));
         self.flush_settings(ctx.input(|i| i.pointer.any_down()));
     }
 }
@@ -8567,6 +8607,13 @@ impl eframe::App for App {
 /// written: the defaults would replace its bytes.
 fn settings_due(unread: bool, dirty: bool, pointer_down: bool) -> bool {
     !unread && dirty && !pointer_down
+}
+
+/// Whether this frame starts the X-Trans demosaic the controls asked for.
+/// A drag's frames, and the frames a demosaic is already running, wait.
+/// The frame the pointer is up and nothing is running starts one.
+fn xtrans_due(pending: bool, pointer_down: bool, busy: bool) -> bool {
+    pending && !pointer_down && !busy
 }
 
 /// The docked windows' places for one frame.
@@ -10622,7 +10669,7 @@ mod thumb_list_tests {
 
 #[cfg(test)]
 mod settings_write_tests {
-    use super::settings_due;
+    use super::{settings_due, xtrans_due};
 
     /// The frames a kept brush is pulled back through, then the frame the
     /// pointer is up. One of them writes. A window that is not dirty never does.
@@ -10638,6 +10685,24 @@ mod settings_write_tests {
         }
         assert_eq!(writes, 0);
         assert!(settings_due(false, true, false));
+    }
+
+    /// Dragging the false-colour slider, then letting go. The frames the
+    /// pointer is down do not demosaic. The frame it is up does, once.
+    /// A demosaic already running holds the latest choice for one more.
+    #[test]
+    fn a_drag_demosaics_once_when_the_pointer_is_up() {
+        let mut launches = 0;
+        for (pending, pointer_down, busy) in [(true, true, false), (true, true, false), (true, true, false)] {
+            if xtrans_due(pending, pointer_down, busy) {
+                launches += 1;
+            }
+        }
+        assert_eq!(launches, 0, "the frames of the drag");
+        assert!(xtrans_due(true, false, false), "the frame the slider is released");
+        assert!(!xtrans_due(true, false, true), "a demosaic is already running");
+        assert!(xtrans_due(true, false, false), "that run has finished and the choice moved");
+        assert!(!xtrans_due(false, false, false), "the choice has been written");
     }
 
     /// The file could not be read. The frame the pointer is up does not

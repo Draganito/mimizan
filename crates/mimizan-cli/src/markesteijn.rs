@@ -22,6 +22,9 @@
 #![allow(clippy::too_many_lines)]
 #![allow(clippy::too_many_arguments)]
 
+use mimizan_lab_xtrans::convert::{frame_of, WHITE};
+use mimizan_lab_xtrans::xtrans::{Color, XTile};
+use rawler::{RawImage, RawImageData};
 use std::sync::OnceLock;
 
 /// Red, green and blue, on the scale the mosaic was handed in.
@@ -134,6 +137,222 @@ pub fn demosaic(
         suppress(&mut red, &mut green, &mut blue, width, height, steps);
     }
     Ok((red, green, blue))
+}
+
+/// The frame a Markesteijn DNG holds: the whole sensor, then the same crop
+/// the least-squares DNG uses. Samples are black-subtracted counts scaled
+/// into 0..=[`WHITE`](mimizan_lab_xtrans::convert::WHITE). The balance is
+/// not applied to them.
+pub struct DevelopedFrame {
+    pub x: usize,
+    pub y: usize,
+    pub width: usize,
+    pub height: usize,
+    pub data: Vec<u16>,
+    pub balance: [f64; 3],
+    pub balance_from_file: bool,
+    pub below: usize,
+    pub burnt: usize,
+}
+
+/// Markesteijn on a decoded X-Trans file. `passes` is 1 or 3. `suppression`
+/// is the false-colour steps, clamped to 0..=5. The mosaic is scaled by
+/// the camera white balance the way RawTherapee scales it. The samples
+/// written back are not: the balance stays a tag.
+pub fn develop_image(img: &RawImage, passes: u8, suppression: u8) -> Result<DevelopedFrame, String> {
+    let frame = frame_of(img)?;
+    let RawImageData::Integer(raw) = &img.data else {
+        return Err("the mosaic is not in whole numbers".into());
+    };
+    if img.cpp != 1 || raw.len() != img.width * img.height {
+        return Err("the mosaic does not have one value per photosite".into());
+    }
+    let white = f64::from(*img.whitelevel.0.first().ok_or("the file gives no white level")?);
+    let levels = &img.blacklevel;
+    if levels.cpp != 1 || levels.levels.len() != levels.width * levels.height || levels.levels.is_empty() {
+        return Err("the file's black levels are not per photosite".into());
+    }
+    let blacks: Vec<f64> = levels.levels.iter().map(|l| f64::from(l.as_f32())).collect();
+    let black = blacks.iter().sum::<f64>() / blacks.len() as f64;
+    if !(white.is_finite() && black.is_finite() && white > black && black >= 0.0 && white <= 65535.0) {
+        return Err(format!("black {black} and white {white} are no range"));
+    }
+    let span = white - black;
+    let black_at = |x: usize, y: usize| blacks[(y % levels.height) * levels.width + x % levels.width];
+    let sensor = sensor_tile(img)?;
+    let xtrans = pattern_at_origin(&sensor);
+    // RawTherapee multiplies the mosaic by the camera white balance and
+    // stretches white to 65535 before Markesteijn. The direction choice
+    // reads those values. Dividing the same factor out afterwards leaves
+    // the stored samples unbalanced: the balance stays a tag.
+    let scale = channel_scale([img.wb_coeffs[0], img.wb_coeffs[1], img.wb_coeffs[2]], span);
+    let mut mosaic = vec![0.0f32; img.width * img.height];
+    for y in 0..img.height {
+        for x in 0..img.width {
+            let sample = (f64::from(raw[y * img.width + x]) - black_at(x, y)).max(0.0);
+            let channel = xtrans[y % 6][x % 6] as usize;
+            mosaic[y * img.width + x] = sample as f32 * scale[channel];
+        }
+    }
+    let xyz = camera_xyz(img);
+    let (red, green, blue) = demosaic(&mosaic, img.width, img.height, xtrans, xyz, passes, suppression)?;
+    let balance = balance_of(img, raw, frame.x, frame.y, frame.width, frame.height, &sensor, span, &black_at);
+    let mut data = vec![0u16; frame.width * frame.height * 3];
+    let mut below = 0usize;
+    let planes = [&red, &green, &blue];
+    for y in 0..frame.height {
+        for x in 0..frame.width {
+            let src = (frame.y + y) * img.width + frame.x + x;
+            let at = (y * frame.width + x) * 3;
+            for c in 0..3 {
+                let (level, under) = level_of(planes[c][src] / scale[c], span);
+                below += usize::from(under);
+                data[at + c] = level;
+            }
+        }
+    }
+    let burnt = (0..frame.height)
+        .map(|y| {
+            raw[(frame.y + y) * img.width + frame.x..][..frame.width]
+                .iter()
+                .filter(|v| f64::from(**v) >= white - 1.0)
+                .count()
+        })
+        .sum();
+    Ok(DevelopedFrame {
+        x: frame.x,
+        y: frame.y,
+        width: frame.width,
+        height: frame.height,
+        data,
+        balance: balance.0,
+        balance_from_file: balance.1,
+        below,
+        burnt,
+    })
+}
+
+/// The per-channel factor RawTherapee applies before the demosaic.
+/// The largest camera multiplier stays 1, and white lands on 65535.
+fn channel_scale(wb: [f32; 3], span: f64) -> [f32; 3] {
+    let gain = if wb.iter().all(|v| v.is_finite() && *v > 0.0) {
+        let max_wb = wb[0].max(wb[1]).max(wb[2]);
+        wb.map(|w| w / max_wb)
+    } else {
+        [1.0; 3]
+    };
+    gain.map(|g| g * 65535.0 / span as f32)
+}
+
+fn sensor_tile(img: &RawImage) -> Result<XTile, String> {
+    let rawler::rawimage::RawPhotometricInterpretation::Cfa(config) = &img.photometric else {
+        return Err("the file holds no mosaic".into());
+    };
+    XTile::from_name(&config.cfa.name).ok_or_else(|| format!("not an X-Trans mosaic (its tile is {})", config.cfa.name))
+}
+
+/// The 6×6 tile at the sensor origin: 0 red, 1 green, 2 blue.
+pub fn pattern_at_origin(sensor: &XTile) -> [[u8; 6]; 6] {
+    let mut xtrans = [[1u8; 6]; 6];
+    for (y, row) in xtrans.iter_mut().enumerate() {
+        for (x, cell) in row.iter_mut().enumerate() {
+            *cell = match sensor.color_at(x as isize, y as isize) {
+                Color::R => 0,
+                Color::G => 1,
+                Color::B => 2,
+            };
+        }
+    }
+    xtrans
+}
+
+/// Camera RGB to XYZ divided by D65, the matrix the 3-pass chooses a
+/// direction with. The file stores XYZ to camera. A matrix that does not
+/// invert falls back to sRGB.
+fn camera_xyz(img: &RawImage) -> [[f32; 3]; 3] {
+    use rawler::imgop::xyz::Illuminant;
+    let from_flat = |m: &[f32]| -> Option<[[f32; 3]; 3]> {
+        if m.len() < 9 || m.iter().take(9).all(|v| *v == 0.0) {
+            return None;
+        }
+        let row = |i: usize| [m[3 * i], m[3 * i + 1], m[3 * i + 2]];
+        Some([row(0), row(1), row(2)])
+    };
+    let preferred = [Illuminant::D65, Illuminant::D55, Illuminant::Daylight, Illuminant::D50, Illuminant::D75];
+    let xyz_to_cam = preferred
+        .iter()
+        .find_map(|k| img.color_matrix.get(k).and_then(|m| from_flat(m)))
+        .or_else(|| img.color_matrix.values().find_map(|m| from_flat(m)));
+    xyz_to_cam.and_then(invert3).map(xyz_cam_from).unwrap_or_else(xyz_cam_srgb)
+}
+
+fn invert3(m: [[f32; 3]; 3]) -> Option<[[f32; 3]; 3]> {
+    let det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+        - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+        + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    if !det.is_finite() || det.abs() < 1.0e-8 {
+        return None;
+    }
+    let inv = 1.0 / det;
+    Some([
+        [
+            (m[1][1] * m[2][2] - m[1][2] * m[2][1]) * inv,
+            (m[0][2] * m[2][1] - m[0][1] * m[2][2]) * inv,
+            (m[0][1] * m[1][2] - m[0][2] * m[1][1]) * inv,
+        ],
+        [
+            (m[1][2] * m[2][0] - m[1][0] * m[2][2]) * inv,
+            (m[0][0] * m[2][2] - m[0][2] * m[2][0]) * inv,
+            (m[0][2] * m[1][0] - m[0][0] * m[1][2]) * inv,
+        ],
+        [
+            (m[1][0] * m[2][1] - m[1][1] * m[2][0]) * inv,
+            (m[0][1] * m[2][0] - m[0][0] * m[2][1]) * inv,
+            (m[0][0] * m[1][1] - m[0][1] * m[1][0]) * inv,
+        ],
+    ])
+}
+
+/// The file's balance, or the one that makes the frame's mean grey.
+fn balance_of(
+    img: &RawImage,
+    raw: &[u16],
+    frame_x: usize,
+    frame_y: usize,
+    frame_w: usize,
+    frame_h: usize,
+    sensor: &XTile,
+    span: f64,
+    black_at: &dyn Fn(usize, usize) -> f64,
+) -> ([f64; 3], bool) {
+    let from_file = [img.wb_coeffs[0], img.wb_coeffs[1], img.wb_coeffs[2]].map(f64::from);
+    if from_file.iter().all(|v| v.is_finite() && *v > 0.0) {
+        return ([from_file[0] / from_file[1], 1.0, from_file[2] / from_file[1]], true);
+    }
+    let mut sums = [(0.0f64, 0.0f64); 3];
+    for y in 0..frame_h {
+        for x in 0..frame_w {
+            let sample = (f64::from(raw[(frame_y + y) * img.width + frame_x + x]) - black_at(frame_x + x, frame_y + y)) / span;
+            let channel = match sensor.color_at((frame_x + x) as isize, (frame_y + y) as isize) {
+                Color::R => 0,
+                Color::G => 1,
+                Color::B => 2,
+            };
+            sums[channel] = (sums[channel].0 + sample, sums[channel].1 + 1.0);
+        }
+    }
+    let mean = sums.map(|(s, n)| (s / n).max(1e-6));
+    ([mean[1] / mean[0], 1.0, mean[1] / mean[2]], false)
+}
+
+fn level_of(value: f32, span: f64) -> (u16, bool) {
+    if !value.is_finite() || !span.is_finite() || span <= 0.0 {
+        return (0, true);
+    }
+    let level = f64::from(value) / span * f64::from(WHITE);
+    let below = level < 0.0;
+    let stored = level.round().clamp(0.0, f64::from(WHITE)) as u16;
+    (stored, below)
 }
 
 fn rt_min(a: f32, b: f32) -> f32 {
@@ -1032,8 +1251,8 @@ fn cbrt_lut() -> &'static [f32] {
 }
 
 /// Scalar tail of `RawImageSource::cielab`. The table is the one that
-/// file builds for `i / 65535`. An index past the table is its last
-/// entry: the source would read off the end.
+/// file builds for `i / 65535`. `LUTf::operator[]` clips an index onto
+/// that table, and so does this.
 fn cielab(rgb: &[f32], dir: i32, lab: &mut [f32], lab_w: usize, rows: i32, xyz_cam: &[[f32; 3]; 3]) {
     let lut = cbrt_lut();
     let last = (lut.len() - 1) as i32;
@@ -1434,6 +1653,18 @@ mod tests {
     }
 
     #[test]
+    fn the_origin_tile_is_the_fuji_pattern_and_black_stays_black() {
+        let sensor = mimizan_lab_xtrans::xtrans::XTile::from_name(mimizan_lab_xtrans::xtrans::FUJI).unwrap();
+        assert_eq!(pattern_at_origin(&sensor)[0], [1, 1, 0, 1, 1, 2]);
+        let (mid, under) = level_of(500.0, 1000.0);
+        assert!(!under);
+        assert_eq!(mid, (500.0 / 1000.0 * f64::from(WHITE)).round() as u16);
+        let (zero, below) = level_of(-2.0, 1000.0);
+        assert!(below);
+        assert_eq!(zero, 0);
+    }
+
+    #[test]
     fn the_middle_of_seven_is_the_median() {
         assert_eq!(median7([1.0, 9.0, 3.0, 7.0, 5.0, 4.0, 8.0]), 5.0);
     }
@@ -1525,9 +1756,13 @@ mod tests {
     fn matches_the_original(w: usize, h: usize, passes: u8, steps: u8) {
         let xtrans = fuji();
         let raw = mosaic(w, h, xtrans);
+        matches_given(&raw, w, h, xtrans, passes, steps);
+    }
+
+    fn matches_given(raw: &[f32], w: usize, h: usize, xtrans: [[u8; 6]; 6], passes: u8, steps: u8) {
         let xyz = xyz_cam_srgb();
-        let (r, g, b) = demosaic(&raw, w, h, xtrans, xyz, passes, steps).unwrap();
-        let Some((or, og, ob)) = oracle(&raw, w, h, xtrans, xyz, passes, steps) else {
+        let (r, g, b) = demosaic(raw, w, h, xtrans, xyz, passes, steps).unwrap();
+        let Some((or, og, ob)) = oracle(raw, w, h, xtrans, xyz, passes, steps) else {
             return;
         };
         let worst = max_abs(&r, &or).max(max_abs(&g, &og)).max(max_abs(&b, &ob));
@@ -1560,5 +1795,42 @@ mod tests {
         matches_the_original(96, 80, PASS_BEST, 3);
         matches_the_original(216, 180, PASS_BEST, 0);
         matches_the_original(216, 180, PASS_MEDIUM, 5);
+        // Values outside the CIELab table. The source clips the index.
+        let xtrans = fuji();
+        let mut raw = mosaic(96, 80, xtrans);
+        for y in 24..44 {
+            for x in 24..44 {
+                raw[y * 96 + x] = 400_000.0;
+            }
+        }
+        for y in 50..66 {
+            for x in 50..66 {
+                raw[y * 96 + x] = -8_000.0;
+            }
+        }
+        matches_given(&raw, 96, 80, xtrans, PASS_BEST, 0);
+    }
+
+    /// RawTherapee multiplies each photosite by the camera balance, with the
+    /// largest multiplier left at 1, and puts white at 65535. Dividing that
+    /// factor out returns the count. A missing balance scales every channel
+    /// the same.
+    #[test]
+    fn the_scale_is_rawtherapees_and_comes_back_out() {
+        let wb = [1.9768212f32, 1.0, 1.5066226];
+        let span = 15360.0f64;
+        let scale = channel_scale(wb, span);
+        let full = 65535.0f32 / span as f32;
+        assert!((scale[0] - full).abs() < 1e-4, "the largest multiplier stays one");
+        assert!((scale[1] - full * wb[1] / wb[0]).abs() < 1e-4);
+        assert!((scale[2] - full * wb[2] / wb[0]).abs() < 1e-4);
+        let count = 4000.0f32;
+        assert!((count * scale[1] / scale[1] - count).abs() < 1e-3);
+        for broken in [[f32::NAN, 1.0, 1.0], [0.0, 1.0, 1.0], [-1.0, 1.0, 2.0]] {
+            let plain = channel_scale(broken, span);
+            assert_eq!(plain[0], plain[1]);
+            assert_eq!(plain[1], plain[2]);
+            assert!((plain[0] - full).abs() < 1e-4);
+        }
     }
 }

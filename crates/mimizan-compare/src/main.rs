@@ -3,7 +3,8 @@
 //! The left pane is one Mimizan path. *Separation* is the Bayer frequency
 //! separation. *AMaZE*, *RCD*, *LMMSE*, *DCB* and *DHT* are this program's
 //! demosaics of a Bayer file. *X-Trans* is this program's demosaic of a Fuji
-//! file, and the only path that file has. The right pane is another demosaic of the same
+//! file. *3-pass* and *1-pass* are this program's Markesteijn of that file,
+//! false colour off. The right pane is another demosaic of the same
 //! mosaic: RawTherapee's RCD, LMMSE, DCB and AMaZE and dcraw's DHT on Bayer,
 //! and Markesteijn in four, three, two and one pass on X-Trans.
 //! Scroll zooms both panes together, a drag pans both, a click on the
@@ -76,10 +77,23 @@ enum Algo {
     Dcb,
     Dht,
     Xtrans,
+    /// This program's Markesteijn, three passes. False colour is off.
+    Markesteijn3,
+    /// This program's Markesteijn, one pass. False colour is off.
+    Markesteijn1,
 }
 
-const ALGOS: [Algo; 7] =
-    [Algo::Separation, Algo::Amaze, Algo::Rcd, Algo::Lmmse, Algo::Dcb, Algo::Dht, Algo::Xtrans];
+const ALGOS: [Algo; 9] = [
+    Algo::Separation,
+    Algo::Amaze,
+    Algo::Rcd,
+    Algo::Lmmse,
+    Algo::Dcb,
+    Algo::Dht,
+    Algo::Xtrans,
+    Algo::Markesteijn3,
+    Algo::Markesteijn1,
+];
 
 impl Algo {
     fn label(self) -> &'static str {
@@ -91,6 +105,8 @@ impl Algo {
             Algo::Dcb => "DCB",
             Algo::Dht => "DHT",
             Algo::Xtrans => "X-Trans",
+            Algo::Markesteijn3 => "3-pass",
+            Algo::Markesteijn1 => "1-pass",
         }
     }
 
@@ -105,6 +121,8 @@ impl Algo {
             Algo::Dcb => "mimizan-dcb",
             Algo::Dht => "mimizan-dht",
             Algo::Xtrans => "xtrans",
+            Algo::Markesteijn3 => "mk3",
+            Algo::Markesteijn1 => "mk1",
         }
     }
 
@@ -121,13 +139,15 @@ impl Algo {
             Algo::Dcb => "Mimizan's DCB.",
             Algo::Dht => "Mimizan's DHT.",
             Algo::Xtrans => "Mimizan's X-Trans demosaic.",
+            Algo::Markesteijn3 => "Mimizan's Markesteijn, 3-pass. False colour is off, as on the right.",
+            Algo::Markesteijn1 => "Mimizan's Markesteijn, 1-pass. False colour is off, as on the right.",
         }
     }
 
     fn fits(self, sensor: Sensor) -> bool {
         matches!(
             (self, sensor),
-            (Algo::Xtrans, Sensor::Xtrans)
+            (Algo::Xtrans | Algo::Markesteijn3 | Algo::Markesteijn1, Sensor::Xtrans)
                 | (
                     Algo::Separation | Algo::Amaze | Algo::Rcd | Algo::Lmmse | Algo::Dcb | Algo::Dht,
                     Sensor::Bayer
@@ -701,7 +721,9 @@ impl App {
                                         "This file is Bayer. Separation, AMaZE, RCD, LMMSE, DCB and DHT read it."
                                             .into()
                                     }
-                                    Sensor::Xtrans => "This file is X-Trans. X-Trans reads it.".into(),
+                                    Sensor::Xtrans => {
+                                        "This file is X-Trans. X-Trans, 3-pass and 1-pass read it.".into()
+                                    }
                                 });
                             }
                             Some(_) => {
@@ -1111,7 +1133,7 @@ fn develop_ours(
             out.status("Reading the camera matrix…");
             ensure_plate(raw, work, anew, out)
         }
-        Algo::Xtrans => {
+        Algo::Xtrans | Algo::Markesteijn3 | Algo::Markesteijn1 => {
             out.status("Reading the camera matrix…");
             xtrans_meta(raw)
         }
@@ -1127,6 +1149,8 @@ fn develop_ours(
                 develop_bayer(raw, &meta, &file, algo, out)?
             }
             Algo::Xtrans => develop_xtrans(raw, &meta, &file, out)?,
+            Algo::Markesteijn3 => develop_markesteijn(raw, &meta, &file, 3, out)?,
+            Algo::Markesteijn1 => develop_markesteijn(raw, &meta, &file, 1, out)?,
             Algo::Separation => {}
         }
     }
@@ -1165,7 +1189,11 @@ fn develop_rival(
             Kind::Dht => Transfer::Linear,
             Kind::Bayer(_) | Kind::Xtrans(_) => Transfer::Srgb,
         };
-        finish_demosaic(&linear, &meta, &file, transfer, orientation)
+        let place = match rival.kind {
+            Kind::Xtrans(_) => xtrans_place(raw),
+            Kind::Bayer(_) | Kind::Dht => None,
+        };
+        finish_demosaic(&linear, &meta, &file, transfer, orientation, place)
     });
     let _ = std::fs::remove_file(&linear);
     made.map(|()| file)
@@ -1446,7 +1474,9 @@ fn develop_bayer(raw: &Path, meta: &PlateMeta, file: &Path, algo: Algo, out: &Ou
         Algo::Lmmse => mimizan_cli::lmmse::rgb_frame(&src).map(|o| o.frame).map_err(anyhow::Error::msg)?,
         Algo::Dcb => mimizan_cli::dcb::rgb_frame(&src).map(|o| o.frame).map_err(anyhow::Error::msg)?,
         Algo::Dht => mimizan_cli::dht::rgb_frame(&src).map(|o| o.frame).map_err(anyhow::Error::msg)?,
-        Algo::Separation | Algo::Xtrans => bail!("{} is not a Bayer demosaic", algo.label()),
+        Algo::Separation | Algo::Xtrans | Algo::Markesteijn3 | Algo::Markesteijn1 => {
+            bail!("{} is not a Bayer demosaic", algo.label())
+        }
     };
     let (width, height) = (frame.width, frame.height);
     let balance = frame.wb_as_shot.context("the demosaic states no white balance")?;
@@ -1471,6 +1501,17 @@ fn develop_xtrans(raw: &Path, meta: &PlateMeta, file: &Path, out: &Out) -> Resul
     .map_err(anyhow::Error::msg)?;
     let rgb = encode_balanced(&dev.data, dev.frame.width, dev.frame.height, dev.balance, meta.rows);
     write_display(file, dev.frame.width, dev.frame.height, &rgb)
+}
+
+/// This program's Markesteijn, then the same matrix the RawTherapee picture takes.
+/// False colour stays off: the profile on the right leaves that slider at 0.
+fn develop_markesteijn(raw: &Path, meta: &PlateMeta, file: &Path, passes: u8, out: &Out) -> Result<()> {
+    let name = if passes == mimizan_cli::markesteijn::PASS_MEDIUM { "1-pass" } else { "3-pass" };
+    out.status(format!("Developing Mimizan's Markesteijn, {name}…"));
+    let img = load_image(raw, Depth::Pixels)?;
+    let plate = mimizan_cli::markesteijn::develop_image(&img, passes, 0).map_err(anyhow::Error::msg)?;
+    let rgb = encode_balanced(&plate.data, plate.width, plate.height, plate.balance, meta.rows);
+    write_display(file, plate.width, plate.height, &rgb)
 }
 
 /// Unbalanced camera channels, 0 at black and [`WHITE`](mimizan_lab_xtrans::convert::WHITE)
@@ -2056,6 +2097,9 @@ fn find_cameras(bin: &Path) -> Option<PathBuf> {
 /// camera channels left as they are. No sharpening, no noise reduction, no
 /// highlight recovery, no baseline exposure. The sRGB curve is only so the
 /// 16-bit file has a known encoding; it is undone before the shared matrix.
+///
+/// X-Trans keeps a border of seven. RawTherapee drops those pixels on every
+/// side, and [`xtrans_frame_in`] puts our frame back on what remains.
 fn rt_profile(bayer: &str, xtrans: &str) -> String {
     format!(
         "[Version]\nAppVersion=5.11\nVersion=351\n\n\
@@ -2072,7 +2116,7 @@ ApplyHueSatMap=false\nDCPIlluminant=0\nWorkingProfile=sRGB\nOutputProfile=RTv4_s
 [RAW Bayer]\nMethod={bayer}\nBorder=0\nCcSteps=0\nPreBlack0=0\nPreBlack1=0\nPreBlack2=0\nPreBlack3=0\n\
 PreTwoGreen=true\nLineDenoise=0\nGreenEqThreshold=0\nDCBIterations=2\nDCBEnhance=false\nLMMSEIterations=2\n\
 DualDemosaicAutoContrast=false\nDualDemosaicContrast=0\nPDAFLinesFilter=false\n\n\
-[RAW X-Trans]\nMethod={xtrans}\n"
+[RAW X-Trans]\nMethod={xtrans}\nBorder=7\n"
     )
 }
 
@@ -2186,17 +2230,105 @@ enum Transfer {
     Srgb,
 }
 
+/// Where our frame sits in an X-Trans file RawTherapee has already turned.
+///
+/// RawTherapee demosaics the rectangle LibRaw hands it, then drops
+/// [`XTRANS_BORDER`] pixels on every side. That rectangle is not the
+/// file's own crop, and it is not the raw origin. The 16-megapixel bodies
+/// are the measured case: LibRaw keeps 4934 columns and starts them at
+/// column 6, seven more come off, and the frame lands at (13, 11) of a
+/// 4920×3282 picture. A camera this does not recognise keeps the old crop.
+fn xtrans_place(raw: &Path) -> Option<(usize, usize, Crop, Crop)> {
+    let img = load_image(raw, Depth::Header).ok()?;
+    let frame = mimizan_lab_xtrans::convert::frame_of(&img).ok()?;
+    let file =
+        img.crop_area.or(img.active_area).map_or(Crop { x: 0, y: 0, w: img.width, h: img.height }, |r| {
+            Crop { x: r.p.x, y: r.p.y, w: r.d.w, h: r.d.h }
+        });
+    Some((img.width, img.height, file, Crop { x: frame.x, y: frame.y, w: frame.width, h: frame.height }))
+}
+
+/// RawTherapee's top left, in raw pixels, when its picture measures `out`.
+fn xtrans_origin(raw: (usize, usize), file: Crop, out: (usize, usize)) -> Option<(usize, usize)> {
+    let inset = |x: usize, y: usize, w: usize, h: usize| {
+        let (w, h) = (w.saturating_sub(XTRANS_BORDER * 2), h.saturating_sub(XTRANS_BORDER * 2));
+        (x + XTRANS_BORDER, y + XTRANS_BORDER, w, h)
+    };
+    let fuji = fuji_picture(raw);
+    let candidates = [
+        Some(inset(file.x, file.y, file.w, file.h)),
+        Some(inset(0, 0, raw.0, raw.1)),
+        Some((file.x, file.y, file.w, file.h)),
+        Some((0, 0, raw.0, raw.1)),
+        fuji.map(|(x, y, w, h)| inset(x, y, w, h)),
+        fuji,
+    ];
+    candidates.into_iter().flatten().find(|(_, _, w, h)| (*w, *h) == out).map(|(x, y, _, _)| (x, y))
+}
+
+/// The frame, in the coordinates of RawTherapee's unturned picture.
+fn xtrans_frame_in(raw: (usize, usize), file: Crop, frame: Crop, out: (usize, usize)) -> Option<Crop> {
+    let (ox, oy) = xtrans_origin(raw, file, out)?;
+    let x = frame.x.checked_sub(ox)?;
+    let y = frame.y.checked_sub(oy)?;
+    if frame.w == 0 || frame.h == 0 || x + frame.w > out.0 || y + frame.h > out.1 {
+        return None;
+    }
+    Some(Crop { x, y, w: frame.w, h: frame.h })
+}
+
+/// LibRaw's picture for the Fuji widths RawTherapee 5.11 develops whole.
+/// `(left, top, width, height)` in raw pixels, before the border.
+fn fuji_picture(raw: (usize, usize)) -> Option<(usize, usize, usize, usize)> {
+    let (full_w, full_h) = raw;
+    let even = |full: usize, picture: usize| (full.saturating_sub(picture) >> 2) << 1;
+    let placed = |left: usize, top: usize, width: usize, height: usize| {
+        (left + width <= full_w && top + height <= full_h).then_some((left, top, width, height))
+    };
+    match full_w {
+        // X100T, X100S, X-T1, X-E2, X-T10. The official picture is 4936
+        // wide and starts at column 4. LibRaw keeps 4934 and starts at
+        // column 6, so the right edge stays put.
+        4992 => placed(6, 0, 4934, full_h),
+        // X-T3, X-T4, X-Pro3, the 3:2 frame.
+        6384 => placed(0, 6, 6246, 4170),
+        // X-T5, X-H2.
+        7872 => {
+            let (width, height) = (7752, 5184);
+            placed(even(full_w, width), even(full_h, height), width, height)
+        }
+        // X-E3, X-T20, X-H1. Two pixels under LibRaw's height, both at the bottom.
+        6048 => {
+            let top = even(full_h, 4028);
+            placed(0, top, 6032, 4026)
+        }
+        _ => None,
+    }
+}
+
+/// The border the X-Trans profile names. RawTherapee drops this many
+/// pixels on every side of LibRaw's picture.
+const XTRANS_BORDER: usize = 7;
+
 /// A rival's linear camera channels through the plate matrix and the sRGB
-/// curve, cropped to the active area the negative kept.
+/// curve, cropped to the same frame the left pane developed. `place` is
+/// the raw and its crops, for an X-Trans file RawTherapee shrank.
 fn finish_demosaic(
     linear: &Path,
     meta: &PlateMeta,
     out: &Path,
     transfer: Transfer,
     orientation: u8,
+    place: Option<(usize, usize, Crop, Crop)>,
 ) -> Result<()> {
     let (width, height, samples, _) = read_tiff_u16(linear, 3)?;
-    let crop = placed(width, height, turned_crop(width, height, meta.crop, orientation));
+    let unturned = if matches!(orientation, 5..=8) { (height, width) } else { (width, height) };
+    let sensor =
+        match place.and_then(|(rw, rh, file, frame)| xtrans_frame_in((rw, rh), file, frame, unturned)) {
+            Some(crop) => crop,
+            None => meta.crop,
+        };
+    let crop = placed(width, height, turned_crop(width, height, sensor, orientation));
     let mut rgb = vec![0u8; crop.w * crop.h * 3];
     for y in 0..crop.h {
         for x in 0..crop.w {
@@ -2752,7 +2884,11 @@ mod tests {
         assert!(Algo::Dcb.fits(Sensor::Bayer));
         assert!(Algo::Dht.fits(Sensor::Bayer));
         assert!(!Algo::Xtrans.fits(Sensor::Bayer));
+        assert!(!Algo::Markesteijn3.fits(Sensor::Bayer));
+        assert!(!Algo::Markesteijn1.fits(Sensor::Bayer));
         assert!(Algo::Xtrans.fits(Sensor::Xtrans));
+        assert!(Algo::Markesteijn3.fits(Sensor::Xtrans));
+        assert!(Algo::Markesteijn1.fits(Sensor::Xtrans));
         assert!(!Algo::Separation.fits(Sensor::Xtrans));
         assert!(!Algo::Amaze.fits(Sensor::Xtrans));
         assert!(!Algo::Rcd.fits(Sensor::Xtrans));
@@ -2763,7 +2899,7 @@ mod tests {
         assert_eq!(Sensor::Xtrans.home(), Algo::Xtrans);
         assert_eq!(
             ALGOS.map(|a| a.label()),
-            ["Separation", "AMaZE", "RCD", "LMMSE", "DCB", "DHT", "X-Trans"]
+            ["Separation", "AMaZE", "RCD", "LMMSE", "DCB", "DHT", "X-Trans", "3-pass", "1-pass"]
         );
         assert_eq!(
             ALGOS.map(|a| a.caption()),
@@ -2775,6 +2911,8 @@ mod tests {
                 "DCB · Mimizan",
                 "DHT · Mimizan",
                 "X-Trans · Mimizan",
+                "3-pass · Mimizan",
+                "1-pass · Mimizan",
             ]
         );
         let right: Vec<_> = RIVALS.iter().map(|r| r.label).collect();
@@ -2792,7 +2930,8 @@ mod tests {
         keys.dedup();
         assert_eq!(keys.len(), n, "a Mimizan file and a rival file share a name");
         assert_eq!(Sensor::Xtrans.rivals().len(), 4);
-        assert!(rt_profile("rcd", "1-pass (medium)").contains("[RAW X-Trans]\nMethod=1-pass (medium)"));
+        assert!(rt_profile("rcd", "1-pass (medium)")
+            .contains("[RAW X-Trans]\nMethod=1-pass (medium)\nBorder=7\n"));
     }
 
     #[test]
@@ -2826,6 +2965,27 @@ mod tests {
         let mid = mimizan_core::kodak::srgb_encode(0.5);
         assert!((mid - 0.735356983).abs() < 1e-6);
         assert!((mimizan_core::kodak::srgb_decode(mid) - 0.5).abs() < 1e-9);
+    }
+
+    /// RawTherapee's X-Trans picture is not the raw, and not our frame.
+    /// The frame is placed where that picture actually starts.
+    #[test]
+    fn the_xtrans_frame_sits_where_rawtherapee_starts() {
+        let file = Crop { x: 24, y: 16, w: 4896, h: 3264 };
+        let frame = Crop { x: 26, y: 18, w: 4894, h: 3262 };
+        // X100T. 4920×3282, and the frame is at (13, 11), not at (26, 18).
+        let got = xtrans_frame_in((4992, 3296), file, frame, (4920, 3282)).unwrap();
+        assert_eq!((got.x, got.y, got.w, got.h), (13, 11, 4894, 3262));
+        assert_eq!(xtrans_origin((4992, 3296), file, (4920, 3282)), Some((13, 7)));
+        // The same widths the other bodies were measured at.
+        assert_eq!(xtrans_origin((6384, 4182), file, (6232, 4156)), Some((7, 13)));
+        assert_eq!(xtrans_origin((7872, 5196), file, (7738, 5170)), Some((67, 13)));
+        assert_eq!(xtrans_origin((6048, 4038), file, (6018, 4012)), Some((7, 11)));
+        let xe3 = Crop { x: 0, y: 5, w: 6032, h: 4026 };
+        let inside = Crop { x: 8, y: 14, w: 5998, h: 3997 };
+        let got = xtrans_frame_in((6160, 4032), xe3, inside, (6018, 4012)).unwrap();
+        assert_eq!((got.x, got.y, got.w, got.h), (1, 2, 5998, 3997));
+        assert!(xtrans_frame_in((100, 80), file, frame, (10, 10)).is_none());
     }
 
     #[test]
