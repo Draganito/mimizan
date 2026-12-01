@@ -3,11 +3,12 @@
 //! Copyright (C) 2010 Jacek Gozdz. The tiled form is RawTherapee's
 //! `dcb_demosaic` in `rtengine/demosaic_algos.cc`, GPL-3.0, the same terms
 //! as the rest of Mimizan Lab. The names of the passes are the names in
-//! that file. A tile is 192 photosites with a margin of 10. The measured
-//! setting is two iterations and no enhance: the loop of three green
-//! corrections runs twice, and the refinement pass is left out. One
-//! photosite at the edge of the picture is filled by the same 3×3 average
-//! the source runs afterwards. Each tile has its own buffer.
+//! that file. A tile is 192 photosites with a margin of 10. The setting is
+//! RawTherapee's own, and the one its DCB was measured with: two
+//! iterations and enhance. The loop of three green corrections runs twice,
+//! then the refinement pass and the full colour interpolation finish the
+//! tile. One photosite at the edge of the picture is filled by the same
+//! 3×3 average the source runs afterwards. Each tile has its own buffer.
 
 #![allow(clippy::similar_names)]
 #![allow(clippy::many_single_char_names)]
@@ -29,7 +30,7 @@ const TILE: i32 = 192;
 const MARGIN: i32 = 10;
 const CACHE: i32 = TILE + 2 * MARGIN;
 const FULL: usize = (CACHE * CACHE) as usize;
-/// Two iterations, and the enhance pass stays off.
+/// Two iterations. The enhance pass follows them.
 const ITERATIONS: i32 = 2;
 
 const MIN_SIDE: usize = 8;
@@ -332,6 +333,152 @@ fn dcb_correction2(image: &mut [[f32; 3]], map: &[u8], x0: i32, y0: i32, w: i32,
     }
 }
 
+/// The enhance pass on green: at every red and blue photosite, green
+/// from the ratios to its neighbours, weighted by the direction map and
+/// held between the four greens around it.
+fn dcb_refinement(image: &mut [[f32; 3]], map: &[u8], x0: i32, y0: i32, w: i32, h: i32, pat: [[u8; 2]; 2]) {
+    let u = CACHE;
+    let v = 2 * CACHE;
+    let (col_min, row_min, col_max, row_max) = limits(h, w, 4, x0, y0);
+    for row in row_min..row_max {
+        let mut col = col_min + (fc(pat, y0 - MARGIN + row, x0 - MARGIN + col_min) as i32 & 1);
+        let mut indx = row * CACHE + col;
+        let c = fc(pat, y0 - MARGIN + row, x0 - MARGIN + col);
+        while col < col_max {
+            let at = |offset: i32| (indx + offset) as usize;
+            let votes = |offset: i32| i32::from(map[at(offset)]);
+            let current = (4 * votes(0)
+                + 2 * (votes(u) + votes(-u) + votes(1) + votes(-1))
+                + votes(v)
+                + votes(-v)
+                + votes(-2)
+                + votes(2)) as f32;
+            let mut pix = image[at(0)][c];
+            let f0 = (image[at(-u)][1] + image[at(u)][1]) / (1.0 + 2.0 * pix);
+            let f1 = 2.0 * image[at(-u)][1] / (1.0 + image[at(-v)][c] + pix);
+            let f2 = 2.0 * image[at(u)][1] / (1.0 + image[at(v)][c] + pix);
+            let g1 = f0 + f1 + f2;
+            let h0 = (image[at(-1)][1] + image[at(1)][1]) / (1.0 + 2.0 * pix);
+            let h1 = 2.0 * image[at(-1)][1] / (1.0 + image[at(-2)][c] + pix);
+            let h2 = 2.0 * image[at(1)][1] / (1.0 + image[at(2)][c] + pix);
+            let g2 = h0 + h1 + h2;
+            pix *= (current * g1 + (16.0 - current) * g2) / 48.0;
+            let around = [image[at(-1)][1], image[at(1)][1], image[at(-u)][1], image[at(u)][1]];
+            let low = fmin(around[0], fmin(around[1], fmin(around[2], around[3])));
+            let high = fmax(around[0], fmax(around[1], fmax(around[2], around[3])));
+            image[at(0)][1] = fmax(low, fmin(pix, high));
+            col += 2;
+            indx += 2;
+        }
+    }
+}
+
+/// `a * b + (1 - a) * c`, the way the source writes it.
+fn intp(a: f32, b: f32, c: f32) -> f32 {
+    a * (b - c) + c
+}
+
+/// The enhance pass on colour: red and blue from the differences to
+/// green, weighted by how even they are along each direction. `chroma`
+/// holds red minus green and blue minus green and comes in cleared.
+fn dcb_color_full(
+    image: &mut [[f32; 3]],
+    chroma: &mut [[f32; 2]],
+    x0: i32,
+    y0: i32,
+    w: i32,
+    h: i32,
+    pat: [[u8; 2]; 2],
+) {
+    let u = CACHE;
+    let w3 = 3 * CACHE;
+    let (col_min, row_min, col_max, row_max) = limits(h, w, 3, x0, y0);
+    for row in 1..CACHE - 1 {
+        let mut col = 1 + (fc(pat, y0 - MARGIN + row, x0 - MARGIN + 1) as i32 & 1);
+        let mut indx = row * CACHE + col;
+        let c = fc(pat, y0 - MARGIN + row, x0 - MARGIN + col);
+        let d = c / 2;
+        while col < CACHE - 1 {
+            let i = indx as usize;
+            chroma[i][d] = image[i][c] - image[i][1];
+            col += 2;
+            indx += 2;
+        }
+    }
+    // The colour a red or blue photosite does not have, from the diagonals.
+    for row in row_min..row_max {
+        let mut col = col_min + (fc(pat, y0 - MARGIN + row, x0 - MARGIN + col_min) as i32 & 1);
+        let mut indx = row * CACHE + col;
+        let c = 1 - fc(pat, y0 - MARGIN + row, x0 - MARGIN + col) / 2;
+        while col < col_max {
+            let ch = |offset: i32| chroma[(indx + offset) as usize][c];
+            let f = [
+                1.0 / (1.0
+                    + (ch(-u - 1) - ch(u + 1)).abs()
+                    + (ch(-u - 1) - ch(-w3 - 3)).abs()
+                    + (ch(u + 1) - ch(-w3 - 3)).abs()),
+                1.0 / (1.0
+                    + (ch(-u + 1) - ch(u - 1)).abs()
+                    + (ch(-u + 1) - ch(-w3 + 3)).abs()
+                    + (ch(u - 1) - ch(-w3 + 3)).abs()),
+                1.0 / (1.0
+                    + (ch(u - 1) - ch(-u + 1)).abs()
+                    + (ch(u - 1) - ch(w3 + 3)).abs()
+                    + (ch(-u + 1) - ch(w3 - 3)).abs()),
+                1.0 / (1.0
+                    + (ch(u + 1) - ch(-u - 1)).abs()
+                    + (ch(u + 1) - ch(w3 - 3)).abs()
+                    + (ch(-u - 1) - ch(w3 + 3)).abs()),
+            ];
+            let g = [
+                1.325 * ch(-u - 1) - 0.175 * ch(-w3 - 3) - 0.075 * (ch(-w3 - 1) + ch(-u - 3)),
+                1.325 * ch(-u + 1) - 0.175 * ch(-w3 + 3) - 0.075 * (ch(-w3 + 1) + ch(-u + 3)),
+                1.325 * ch(u - 1) - 0.175 * ch(w3 - 3) - 0.075 * (ch(w3 - 1) + ch(u - 3)),
+                1.325 * ch(u + 1) - 0.175 * ch(w3 + 3) - 0.075 * (ch(w3 + 1) + ch(u + 3)),
+            ];
+            chroma[indx as usize][c] =
+                (f[0] * g[0] + f[1] * g[1] + f[2] * g[2] + f[3] * g[3]) / (f[0] + f[1] + f[2] + f[3]);
+            col += 2;
+            indx += 2;
+        }
+    }
+    // Both colours of a green photosite, from above, below and beside it.
+    for row in row_min..row_max {
+        let mut col = col_min + (fc(pat, y0 - MARGIN + row, x0 - MARGIN + col_min + 1) as i32 & 1);
+        let mut indx = row * CACHE + col;
+        let mut c = fc(pat, y0 - MARGIN + row, x0 - MARGIN + col + 1) / 2;
+        while col < col_max {
+            for _ in 0..2 {
+                let ch = |offset: i32| chroma[(indx + offset) as usize][c];
+                let f = [
+                    1.0 / (1.0 + (ch(-u) - ch(u)).abs() + (ch(-u) - ch(-w3)).abs() + (ch(u) - ch(-w3)).abs()),
+                    1.0 / (1.0 + (ch(1) - ch(-1)).abs() + (ch(1) - ch(3)).abs() + (ch(-1) - ch(3)).abs()),
+                    1.0 / (1.0 + (ch(-1) - ch(1)).abs() + (ch(-1) - ch(-3)).abs() + (ch(1) - ch(-3)).abs()),
+                    1.0 / (1.0 + (ch(u) - ch(-u)).abs() + (ch(u) - ch(w3)).abs() + (ch(-u) - ch(w3)).abs()),
+                ];
+                let g = [
+                    intp(0.875, ch(-u), ch(-w3)),
+                    intp(0.875, ch(1), ch(3)),
+                    intp(0.875, ch(-1), ch(-3)),
+                    intp(0.875, ch(u), ch(w3)),
+                ];
+                chroma[indx as usize][c] =
+                    (f[0] * g[0] + f[1] * g[1] + f[2] * g[2] + f[3] * g[3]) / (f[0] + f[1] + f[2] + f[3]);
+                c = 1 - c;
+            }
+            col += 2;
+            indx += 2;
+        }
+    }
+    for row in row_min..row_max {
+        for col in col_min..col_max {
+            let i = (row * CACHE + col) as usize;
+            image[i][0] = chroma[i][0] + image[i][1];
+            image[i][2] = chroma[i][1] + image[i][1];
+        }
+    }
+}
+
 fn border(
     raw: &[f32],
     red: &mut [f32],
@@ -436,11 +583,15 @@ fn one_tile(
     dcb_map(&image, &mut map, x0, y0, w, h);
     dcb_correction(&mut image, &map, x0, y0, w, h, pat);
     dcb_map(&image, &mut map, x0, y0, w, h);
-    for (px, keep) in image.iter_mut().zip(saved) {
+    for (px, keep) in image.iter_mut().zip(saved.iter()) {
         px[0] = keep[0];
         px[2] = keep[1];
     }
-    dcb_color(&mut image, x0, y0, w, h, pat);
+    // The source reuses the buffer the red and blue were kept in.
+    let mut chroma = saved;
+    chroma.fill([0.0; 2]);
+    dcb_refinement(&mut image, &map, x0, y0, w, h, pat);
+    dcb_color_full(&mut image, &mut chroma, x0, y0, w, h, pat);
     let width = w as usize;
     for y in 0..TILE {
         if y0 + y >= h {
@@ -675,6 +826,9 @@ mod tests {
                 &pat[0][1].to_string(),
                 &pat[1][0].to_string(),
                 &pat[1][1].to_string(),
+                // Two iterations, and a tenth argument turns enhance on.
+                &super::ITERATIONS.to_string(),
+                "enhance",
             ])
             .status()
             .expect("the scalar original runs");
@@ -700,7 +854,7 @@ mod tests {
     fn the_scalar_path_matches_the_original_on_a_pattern() {
         let raw = pattern(128, 96);
         let (r, g, b) = demosaic(&raw, 128, 96, RGGB).unwrap();
-        assert_eq!(signature(&r, &g, &b), 0x07cf_18ce_51fb_9046);
+        assert_eq!(signature(&r, &g, &b), 0xcd62_a557_6c43_3802);
         let Some((or, og, ob)) = oracle(&raw, 128, 96, RGGB) else {
             return;
         };
@@ -734,14 +888,14 @@ mod tests {
     /// `pattern` at a size and a phase, and the signature of the picture the
     /// scalar original made of it.
     const FROZEN: [(usize, usize, [[u8; 2]; 2], u64); 8] = [
-        (96, 96, RGGB, 0x7f95_8bf5_9593_899d),
-        (96, 96, BGGR, 0xd667_b2ef_5442_b109),
-        (96, 96, GRBG, 0x18f9_538a_5e97_a580),
-        (96, 96, GBRG, 0x0c34_287d_772f_0c74),
-        (400, 300, RGGB, 0xc3f5_9e0a_36f5_e98d),
-        (135, 101, BGGR, 0xb516_32d9_df21_7ebe),
-        (257, 143, GRBG, 0x7a73_9451_619e_b4b7),
-        (64, 201, GBRG, 0x5e80_1e5c_d751_6b5d),
+        (96, 96, RGGB, 0x38a7_d542_4497_f781),
+        (96, 96, BGGR, 0x99fb_989e_6fea_e9ad),
+        (96, 96, GRBG, 0x1912_0a15_62b4_17a8),
+        (96, 96, GBRG, 0xf42e_8a07_7e8d_0e8c),
+        (400, 300, RGGB, 0x1bbd_b6b4_faf8_437c),
+        (135, 101, BGGR, 0x7496_9a39_aef7_971e),
+        (257, 143, GRBG, 0x5ab9_ba46_340e_441a),
+        (64, 201, GBRG, 0x8e13_5035_7e55_c8d1),
     ];
 
     /// These run everywhere, with no original beside them. With

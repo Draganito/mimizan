@@ -1024,7 +1024,7 @@ pub struct App {
     bayer_rcd: bool,
     /// Bayer files open through LMMSE, the same way.
     bayer_lmmse: bool,
-    /// Bayer files open through DCB, the same way. Two iterations and no
+    /// Bayer files open through DCB, the same way. Two iterations and
     /// enhance, the measured RawTherapee setting.
     bayer_dcb: bool,
     /// Bayer files open through DHT, the same way.
@@ -5348,7 +5348,7 @@ impl App {
         let dcb_changed = ui
             .add_enabled(self.busy.is_none(), egui::Checkbox::new(&mut dcb, "DCB demosaic"))
             .on_hover_text(
-                "Demosaic this Bayer file with DCB when it opens, two iterations and no enhance. \
+                "Demosaic this Bayer file with DCB when it opens, two iterations and enhance. \
                  The picture is three colour values a pixel, and the file stays the RAW: nothing is \
                  written beside it. The darkroom then treats those channels as it treats a linear DNG. \
                  Optional, and off until it is turned on. AMaZE, RCD, LMMSE and DHT turn off. Off, with \
