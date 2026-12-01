@@ -63,27 +63,97 @@ pub fn working_bytes(width: usize, height: usize) -> u64 {
     planes.saturating_add(tile)
 }
 
-/// CIELab's camera matrix when `cam_to_xyz` is the file's, rows of XYZ
-/// and columns of camera red, green and blue. A matrix that does not
-/// move the white point falls back to sRGB, so a 3-pass still has a
-/// direction to choose.
-pub fn xyz_cam_from(cam_to_xyz: [[f32; 3]; 3]) -> [[f32; 3]; 3] {
-    let mut sum = 0.0f32;
-    for row in cam_to_xyz {
-        for v in row {
-            sum += v.abs();
+/// The same matrix in double, as dcraw states it.
+const XYZ_RGB_DCRAW: [[f64; 3]; 3] =
+    [[0.412453, 0.357580, 0.180423], [0.212671, 0.715160, 0.072169], [0.019334, 0.119193, 0.950227]];
+
+/// CIELab's camera matrix from the file's XYZ to camera, the way
+/// RawTherapee arrives at it. dcraw's `cam_xyz_coeff` multiplies the
+/// file's matrix by sRGB, scales each camera channel until white is
+/// (1, 1, 1), and inverts. `xtrans_interpolate` takes that on to XYZ and
+/// divides by the D65 white. The mosaic is white-balanced when the
+/// demosaic reads it, so a grey photosite is a grey in this Lab. Without
+/// the scaling it is a colour, and the 3-pass weighs its directions in a
+/// tinted space. A matrix that does not invert is `None`.
+pub fn xyz_cam_from(xyz_to_cam: [[f32; 3]; 3]) -> Option<[[f32; 3]; 3]> {
+    // The camera table is in ten-thousandths, as dcraw's is. The float it
+    // came through is taken back to that number.
+    let cam_xyz = xyz_to_cam.map(|row| row.map(|v| (f64::from(v) * 10000.0).round() / 10000.0));
+    let mut cam_rgb = [[0.0f64; 3]; 3];
+    for i in 0..3 {
+        for j in 0..3 {
+            for k in 0..3 {
+                cam_rgb[i][j] += cam_xyz[i][k] * XYZ_RGB_DCRAW[k][j];
+            }
         }
     }
-    if sum < 1.0e-6 {
-        return xyz_cam_srgb();
+    for row in &mut cam_rgb {
+        let mut num = 0.0f64;
+        for v in *row {
+            num += v;
+        }
+        for v in row {
+            *v /= num;
+        }
     }
+    // dcraw inverts whatever it is given. Three channels that are not three
+    // colours have no inverse to give.
+    let c = cam_rgb;
+    let det = c[0][0] * (c[1][1] * c[2][2] - c[1][2] * c[2][1])
+        - c[0][1] * (c[1][0] * c[2][2] - c[1][2] * c[2][0])
+        + c[0][2] * (c[1][0] * c[2][1] - c[1][1] * c[2][0]);
+    if !det.is_finite() || det.abs() < 1.0e-6 {
+        return None;
+    }
+    let inverse = pseudoinverse(cam_rgb);
     let mut m = [[0.0f32; 3]; 3];
     for i in 0..3 {
         for j in 0..3 {
-            m[i][j] = cam_to_xyz[i][j] / D65[i];
+            for k in 0..3 {
+                // `rgb_cam[k][j]` in the source is `inverse[j][k]`, as a float.
+                m[i][j] += XYZ_RGB[i][k] * (inverse[j][k] as f32) / D65[i];
+            }
         }
     }
-    m
+    m.as_flattened().iter().all(|v| v.is_finite()).then_some(m)
+}
+
+/// dcraw's `pseudoinverse` for three colours: Gauss-Jordan on the normal
+/// equations, in the order that file works them.
+fn pseudoinverse(input: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
+    let mut work = [[0.0f64; 6]; 3];
+    for i in 0..3 {
+        work[i][i + 3] = 1.0;
+        for j in 0..3 {
+            for k in 0..3 {
+                work[i][j] += input[k][i] * input[k][j];
+            }
+        }
+    }
+    for i in 0..3 {
+        let num = work[i][i];
+        for j in 0..6 {
+            work[i][j] /= num;
+        }
+        for k in 0..3 {
+            if k == i {
+                continue;
+            }
+            let num = work[k][i];
+            for j in 0..6 {
+                work[k][j] -= work[i][j] * num;
+            }
+        }
+    }
+    let mut out = [[0.0f64; 3]; 3];
+    for i in 0..3 {
+        for j in 0..3 {
+            for k in 0..3 {
+                out[i][j] += work[j][k + 3] * input[i][k];
+            }
+        }
+    }
+    out
 }
 
 /// The matrix of an identity camera, sRGB itself.
@@ -265,9 +335,9 @@ pub fn pattern_at_origin(sensor: &XTile) -> [[u8; 6]; 6] {
     xtrans
 }
 
-/// Camera RGB to XYZ divided by D65, the matrix the 3-pass chooses a
-/// direction with. The file stores XYZ to camera. A matrix that does not
-/// invert falls back to sRGB.
+/// The matrix the 3-pass chooses a direction with, from the file's XYZ to
+/// camera. A file without one, or with one that does not invert, falls
+/// back to sRGB.
 fn camera_xyz(img: &RawImage) -> [[f32; 3]; 3] {
     use rawler::imgop::xyz::Illuminant;
     let from_flat = |m: &[f32]| -> Option<[[f32; 3]; 3]> {
@@ -283,34 +353,7 @@ fn camera_xyz(img: &RawImage) -> [[f32; 3]; 3] {
         .iter()
         .find_map(|k| img.color_matrix.get(k).and_then(|m| from_flat(m)))
         .or_else(|| img.color_matrix.values().find_map(|m| from_flat(m)));
-    xyz_to_cam.and_then(invert3).map(xyz_cam_from).unwrap_or_else(xyz_cam_srgb)
-}
-
-fn invert3(m: [[f32; 3]; 3]) -> Option<[[f32; 3]; 3]> {
-    let det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
-        - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
-        + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
-    if !det.is_finite() || det.abs() < 1.0e-8 {
-        return None;
-    }
-    let inv = 1.0 / det;
-    Some([
-        [
-            (m[1][1] * m[2][2] - m[1][2] * m[2][1]) * inv,
-            (m[0][2] * m[2][1] - m[0][1] * m[2][2]) * inv,
-            (m[0][1] * m[1][2] - m[0][2] * m[1][1]) * inv,
-        ],
-        [
-            (m[1][2] * m[2][0] - m[1][0] * m[2][2]) * inv,
-            (m[0][0] * m[2][2] - m[0][2] * m[2][0]) * inv,
-            (m[0][2] * m[1][0] - m[0][0] * m[1][2]) * inv,
-        ],
-        [
-            (m[1][0] * m[2][1] - m[1][1] * m[2][0]) * inv,
-            (m[0][1] * m[2][0] - m[0][0] * m[2][1]) * inv,
-            (m[0][0] * m[1][1] - m[0][1] * m[1][0]) * inv,
-        ],
-    ])
+    xyz_to_cam.and_then(xyz_cam_from).unwrap_or_else(xyz_cam_srgb)
 }
 
 /// The file's balance, or the one that makes the frame's mean grey.
@@ -1746,6 +1789,70 @@ mod tests {
         let (zero, below) = level_of(-2.0, 1000.0);
         assert!(below);
         assert_eq!(zero, 0);
+    }
+
+    /// What dcraw's `cam_xyz_coeff` and RawTherapee's lines after it make of
+    /// the camera tables of the X-T3, the X-T2 and the X-Pro1, bit for bit.
+    /// Each row adds up to one: a grey photosite of the balanced mosaic is
+    /// a grey in Lab.
+    // 0.5235 is the X-T2's table, not a sixth of π.
+    #[allow(clippy::approx_constant)]
+    #[test]
+    fn the_lab_matrix_is_rawtherapees_and_keeps_grey_grey() {
+        let cameras: [([[f32; 3]; 3], [u32; 9]); 3] = [
+            (
+                [[1.3426, -0.6334, -0.1177], [-0.4244, 1.2136, 0.2371], [-0.058, 0.1303, 0.598]],
+                [
+                    0x3ef7_34c3,
+                    0x3f06_3d4f,
+                    0xbbeb_d880,
+                    0x3e22_567d,
+                    0x3f8b_bb20,
+                    0xbe80_17c1,
+                    0x3c15_f816,
+                    0xbe32_4057,
+                    0x3f95_1c1a,
+                ],
+            ),
+            (
+                [[1.1434, -0.4948, -0.121], [-0.3746, 1.2042, 0.1903], [-0.0666, 0.1479, 0.5235]],
+                [
+                    0x3efa_fe89,
+                    0x3ee6_7348,
+                    0x3d74_7168,
+                    0x3e11_5107,
+                    0x3f86_1923,
+                    0xbe42_1a20,
+                    0x3c90_57c3,
+                    0xbe63_30a0,
+                    0x3f9a_24b5,
+                ],
+            ),
+            (
+                [[1.0413, -0.3996, -0.0993], [-0.3721, 1.164, 0.2361], [-0.0733, 0.154, 0.6011]],
+                [
+                    0x3f0e_3a1e,
+                    0x3ed5_95d4,
+                    0x3cdf_5f00,
+                    0x3e28_38cf,
+                    0x3f8b_9959,
+                    0xbe82_81cb,
+                    0x3ca7_d200,
+                    0xbe59_5228,
+                    0x3f98_8afc,
+                ],
+            ),
+        ];
+        for (xyz_to_cam, bits) in cameras {
+            let m = xyz_cam_from(xyz_to_cam).expect("the table inverts");
+            let got: Vec<u32> = m.as_flattened().iter().map(|v| v.to_bits()).collect();
+            assert_eq!(got, bits, "{xyz_to_cam:?}");
+            for row in m {
+                assert!((row[0] + row[1] + row[2] - 1.0).abs() < 1.0e-5, "white is not white: {row:?}");
+            }
+        }
+        assert!(xyz_cam_from([[0.0; 3]; 3]).is_none());
+        assert!(xyz_cam_from([[1.0, 2.0, 3.0], [2.0, 4.0, 6.0], [1.0, 0.0, 1.0]]).is_none());
     }
 
     #[test]
