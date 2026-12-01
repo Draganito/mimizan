@@ -1784,9 +1784,10 @@ mod tests {
         a.iter().zip(b).map(|(p, q)| (p - q).abs()).fold(0.0, f32::max)
     }
 
-    /// The scalar original, built beside this test from RawTherapee's own
-    /// file. Absent, the comparison is skipped; present, every sample
-    /// must match.
+    /// The scalar original, when `MARKESTEIJN_ORACLE` names the program
+    /// built from RawTherapee's own file. Unset, the frozen signatures stand
+    /// for it. A name with no file behind it is a mistake, not a reason to
+    /// skip.
     fn oracle(
         raw: &[f32],
         w: usize,
@@ -1796,14 +1797,15 @@ mod tests {
         passes: u8,
         steps: u8,
     ) -> Option<Planes> {
-        let path = std::env::var("MARKESTEIJN_ORACLE").unwrap_or_else(|_| "/tmp/markesteijn_oracle".into());
-        if !std::path::Path::new(&path).is_file() {
-            return None;
-        }
-        let dir = std::env::temp_dir().join(format!("markesteijn-oracle-{}", std::process::id()));
+        let path = std::env::var("MARKESTEIJN_ORACLE").ok()?;
+        assert!(std::path::Path::new(&path).is_file(), "MARKESTEIJN_ORACLE names no file: {path}");
+        // Tests run side by side, and two of them ask for the same size.
+        static CALL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let call = CALL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("markesteijn-oracle-{}-{call}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
-        let input = dir.join(format!("in-{w}x{h}-{passes}-{steps}.bin"));
-        let output = dir.join(format!("out-{w}x{h}-{passes}-{steps}.bin"));
+        let input = dir.join("in.bin");
+        let output = dir.join("out.bin");
         let mut bytes = Vec::new();
         for v in [w as u32, h as u32, u32::from(passes), u32::from(passes > 1), u32::from(steps)] {
             bytes.extend(v.to_le_bytes());
@@ -1827,6 +1829,7 @@ mod tests {
             .expect("the scalar original runs");
         assert!(status.success(), "the scalar original failed");
         let got = std::fs::read(&output).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
         let n = w * h;
         assert_eq!(got.len(), n * 3 * 4);
         let plane = |k: usize| {
@@ -1889,6 +1892,35 @@ mod tests {
             }
         }
         matches_given(&raw, 96, 80, xtrans, PASS_BEST, 0);
+    }
+
+    /// `mosaic` at a size, a pass count and a suppression step, and the
+    /// signature of the picture the scalar original made of it.
+    const FROZEN: [(usize, usize, u8, u8, u64); 6] = [
+        (96, 80, PASS_MEDIUM, 0, 0x316f_3848_fab1_f427),
+        (96, 80, PASS_BEST, 0, 0x667d_dac6_086d_9c65),
+        (96, 80, PASS_BEST, 3, 0x11a9_c15e_f7c8_646a),
+        (216, 180, PASS_BEST, 0, 0x6397_cdb5_fdfc_b06b),
+        (216, 180, PASS_MEDIUM, 5, 0xe0a5_cb45_5dce_c2a6),
+        (131, 245, PASS_BEST, 2, 0xc82d_0868_11b4_97cb),
+    ];
+
+    /// These run everywhere, with no original beside them. With
+    /// `MARKESTEIJN_ORACLE` set the original is run as well.
+    #[test]
+    fn the_frozen_pictures_are_the_originals() {
+        let xtrans = fuji();
+        let mut changed = Vec::new();
+        for (w, h, passes, steps, frozen) in FROZEN {
+            let raw = mosaic(w, h, xtrans);
+            matches_given(&raw, w, h, xtrans, passes, steps);
+            let (r, g, b) = demosaic(&raw, w, h, xtrans, xyz_cam_srgb(), passes, steps).unwrap();
+            let got = signature(&r, &g, &b);
+            if got != frozen {
+                changed.push(format!("({w}, {h}, {passes}, {steps}, {got:#018x})"));
+            }
+        }
+        assert!(changed.is_empty(), "these pictures changed:\n{}", changed.join("\n"));
     }
 
     /// RawTherapee multiplies each photosite by the camera balance, with the

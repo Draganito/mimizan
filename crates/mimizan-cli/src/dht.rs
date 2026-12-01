@@ -849,7 +849,11 @@ pub fn rgb_frame(src: &RawFrame) -> Result<Opened, String> {
         let src_y = y0 + y;
         for x in 0..width {
             let sample = src.data.get(src_y * src.width + x0 + x);
-            linear[y * width + x] = (sample - src.black_at(x0 + x, src_y)) / (white - black);
+            // LibRaw hands DHT unsigned samples: one below black is zero
+            // there, and zero is the sample DHT leaves out. A negative one
+            // turns the ratios it works in upside down.
+            let over_black = (sample - src.black_at(x0 + x, src_y)).max(0.0);
+            linear[y * width + x] = over_black / (white - black);
             burnt += usize::from(sample >= white - 1.0);
         }
     }
@@ -949,17 +953,17 @@ mod tests {
         a.iter().zip(b).map(|(p, q)| (p - q).abs()).fold(0.0, f32::max)
     }
 
+    /// The scalar original, when `DHT_ORACLE` names the program built from
+    /// it. Unset, the frozen signatures stand for it. A name with no file
+    /// behind it is a mistake, not a reason to skip.
     fn oracle(raw: &[f32], w: usize, h: usize, pat: [[u8; 2]; 2]) -> Option<(Vec<f32>, Vec<f32>, Vec<f32>)> {
-        let path = std::env::var("DHT_ORACLE").unwrap_or_else(|_| "/tmp/dht_oracle".into());
-        if !std::path::Path::new(&path).is_file() {
-            return None;
-        }
+        let path = std::env::var("DHT_ORACLE").ok()?;
+        assert!(std::path::Path::new(&path).is_file(), "DHT_ORACLE names no file: {path}");
         let n = raw.len();
-        let dir = std::env::temp_dir().join(format!(
-            "dht-oracle-{}-{}",
-            std::process::id(),
-            signature(raw, raw, raw)
-        ));
+        // Tests run side by side, and two of them hand over the same mosaic.
+        static CALL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let call = CALL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("dht-oracle-{}-{call}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let input = dir.join("in.f32");
         let output = dir.join("out.f32");
@@ -1020,6 +1024,45 @@ mod tests {
             let worst = max_abs(&r, &or).max(max_abs(&g, &og)).max(max_abs(&b, &ob));
             assert_eq!(worst, 0.0, "phase {pat:?} differs");
         }
+    }
+
+    const BGGR: [[u8; 2]; 2] = [[2, 1], [1, 0]];
+    const GRBG: [[u8; 2]; 2] = [[1, 0], [2, 1]];
+    const GBRG: [[u8; 2]; 2] = [[1, 2], [0, 1]];
+
+    /// `pattern` at a size and a phase, and the signature of the picture the
+    /// scalar original made of it.
+    const FROZEN: [(usize, usize, [[u8; 2]; 2], u64); 8] = [
+        (96, 96, RGGB, 0x725e_cb43_093b_bad6),
+        (96, 96, BGGR, 0x8e56_3f3d_ee50_08b6),
+        (96, 96, GRBG, 0xe0b7_1391_d04a_8905),
+        (96, 96, GBRG, 0xd65f_22a2_ac17_3ded),
+        (400, 300, RGGB, 0x6233_ecc6_fb84_c405),
+        (135, 101, BGGR, 0x9ae0_695e_5245_c86c),
+        (257, 143, GRBG, 0x60df_771c_ede4_e975),
+        (64, 201, GBRG, 0xdb8c_4e99_7872_9203),
+    ];
+
+    /// These run everywhere, with no original beside them. With
+    /// `DHT_ORACLE` set the original is run as well.
+    #[test]
+    fn the_frozen_pictures_are_the_originals() {
+        let mut changed = Vec::new();
+        for (w, h, pat, frozen) in FROZEN {
+            let raw = pattern(w, h);
+            let (r, g, b) = demosaic(&raw, w, h, pat).unwrap();
+            if let Some((or, og, ob)) = oracle(&raw, w, h, pat) {
+                let same = [(&r, &or), (&g, &og), (&b, &ob)].iter().all(|(ours, theirs)| {
+                    ours.iter().zip(theirs.iter()).all(|(p, q)| p.to_bits() == q.to_bits())
+                });
+                assert!(same, "{w}×{h} {pat:?} differs from the scalar original");
+            }
+            let got = signature(&r, &g, &b);
+            if got != frozen {
+                changed.push(format!("({w}, {h}, {pat:?}, {got:#018x})"));
+            }
+        }
+        assert!(changed.is_empty(), "these pictures changed:\n{}", changed.join("\n"));
     }
 
     fn kodak_dir() -> Option<std::path::PathBuf> {
@@ -1109,6 +1152,54 @@ mod tests {
         };
         assert_eq!(back.len(), w * h * 3);
         assert!(back.iter().any(|v| *v > 0));
+    }
+
+    /// Read noise puts samples of a deep shadow under the black level. LibRaw
+    /// clips them to zero before DHT. Left negative, they came out as specks
+    /// near white.
+    #[test]
+    fn a_sample_under_black_is_black_and_not_a_speck() {
+        let (w, h) = (96usize, 64usize);
+        let black = 1008u16;
+        let mut state = 0x2545_f491u32;
+        // 20 counts under black to 43 over it.
+        let recorded: Vec<u16> = (0..w * h)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                black - 20 + (state >> 26) as u16
+            })
+            .collect();
+        assert!(recorded.iter().filter(|s| **s < black).count() > w * h / 8);
+        let clipped: Vec<u16> = recorded.iter().map(|s| (*s).max(black)).collect();
+        let frame = |samples: Vec<u16>| mimizan_core::decode::RawFrame {
+            make: "test".into(),
+            model: "test".into(),
+            clean_make: "test".into(),
+            clean_model: "test".into(),
+            width: w,
+            height: h,
+            bits: 14,
+            kind: mimizan_core::decode::SensorKind::Bayer(mimizan_core::cfa::BayerPhase::RGGB),
+            black_tile: [f64::from(black); 4],
+            white_rgb: [16383.0; 3],
+            crop: mimizan_core::decode::Rect { x: 0, y: 0, w, h },
+            orientation: 1,
+            xyz_to_cam: None,
+            illuminant: None,
+            wb_as_shot: Some([2.0, 1.0, 1.5]),
+            exposure: mimizan_core::decode::Exposure::default(),
+            data: mimizan_core::decode::RawData::Integer(samples),
+        };
+        let levels = |samples: Vec<u16>| match rgb_frame(&frame(samples)).unwrap().frame.data {
+            mimizan_core::decode::RawData::Integer(v) => v,
+            mimizan_core::decode::RawData::Float(_) => panic!("integer samples"),
+        };
+        let got = levels(recorded);
+        assert_eq!(got, levels(clipped), "a sample under black is not the same as one at black");
+        // The brightest photosite, on the scale the picture comes back on.
+        let brightest = 43.0 / (16383.0 - f64::from(black)) * f64::from(mimizan_lab_xtrans::convert::WHITE);
+        let highest = f64::from(*got.iter().max().unwrap());
+        assert!(highest < 2.0 * brightest, "a level of {highest} in a shadow that ends at {brightest}");
     }
 
     /// A real Bayer file, when `DHT_NEF` names one. Two crops against the

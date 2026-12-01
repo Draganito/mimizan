@@ -17,6 +17,14 @@
 //! by less than one count. A Bayer file in RawTherapee has its border set
 //! to 4, so the three-pixel border fill is not run, and it is not run here
 //! either.
+//!
+//! In two places the source writes past its tile: the mirrored margin of a
+//! full tile that ends fewer than sixteen photosites past the picture, and
+//! the last column of a tile of odd width that is no wider than its
+//! margins. A width or height 1 to 15 over a multiple of 128 does the
+//! first, an odd width 1 to 15 under one the second. Those writes are left
+//! out here. Where the source's land on samples it uses again, its picture
+//! differs from this one.
 
 #![allow(clippy::similar_names)]
 #![allow(clippy::many_single_char_names)]
@@ -295,8 +303,14 @@ fn fill_tile(w: &mut Work, raw: &[f32], g: &Geom) {
             w.rgbgreen[i] = v;
         }
     }
+    // The mirrored margin is sixteen wide where the tile ends sixteen past
+    // the picture. A full tile that ends nearer than that has fewer rows,
+    // or columns, left for it. The source writes all sixteen and runs past
+    // its tile there.
+    let below = (g.rr1 - g.rrmax).min(16);
+    let beside = (g.cc1 - g.ccmax).min(16);
     if g.rrmax < g.rr1 {
-        for rr in 0..16 {
+        for rr in 0..below {
             for cc in g.ccmin..g.ccmax {
                 let v = sample(raw, width, g.height - rr - 2, g.left + cc) / 65535.0;
                 let i = ((g.rrmax + rr) * TS_I + cc) as usize;
@@ -318,7 +332,7 @@ fn fill_tile(w: &mut Work, raw: &[f32], g: &Geom) {
     }
     if g.ccmax < g.cc1 {
         for rr in g.rrmin..g.rrmax {
-            for cc in 0..16 {
+            for cc in 0..beside {
                 let v = sample(raw, width, g.top + rr, g.width - cc - 2) / 65535.0;
                 let i = (rr * TS_I + g.ccmax + cc) as usize;
                 w.cfa[i] = v;
@@ -337,8 +351,8 @@ fn fill_tile(w: &mut Work, raw: &[f32], g: &Geom) {
         }
     }
     if g.rrmax < g.rr1 && g.ccmax < g.cc1 {
-        for rr in 0..16 {
-            for cc in 0..16 {
+        for rr in 0..below {
+            for cc in 0..beside {
                 let v = sample(raw, width, g.height - rr - 2, g.width - cc - 2) / 65535.0;
                 let i = ((g.rrmax + rr) * TS_I + g.ccmax + cc) as usize;
                 w.cfa[i] = v;
@@ -348,7 +362,7 @@ fn fill_tile(w: &mut Work, raw: &[f32], g: &Geom) {
     }
     if g.rrmin > 0 && g.ccmax < g.cc1 {
         for rr in 0..16 {
-            for cc in 0..16 {
+            for cc in 0..beside {
                 let v = sample(raw, width, 32 - rr, g.width - cc - 2) / 65535.0;
                 let i = (rr * TS_I + g.ccmax + cc) as usize;
                 w.cfa[i] = v;
@@ -357,7 +371,7 @@ fn fill_tile(w: &mut Work, raw: &[f32], g: &Geom) {
         }
     }
     if g.rrmax < g.rr1 && g.ccmin > 0 {
-        for rr in 0..16 {
+        for rr in 0..below {
             for cc in 0..16 {
                 let v = sample(raw, width, g.height - rr - 2, 32 - cc) / 65535.0;
                 let i = ((g.rrmax + rr) * TS_I + cc) as usize;
@@ -1210,6 +1224,10 @@ fn store(
     row_base: isize,
 ) {
     let stride = g.width as usize;
+    // The last column of a tile of odd width. A tile no wider than its two
+    // margins has no column of its own, and the source writes one past
+    // the row there.
+    let odd_tail = g.cc1 & 1 == 1 && g.cc1 > 32;
     for rr in 16..g.rr1 - 16 {
         let row = rr + g.top - row_base;
         let mut col = g.left + 16;
@@ -1229,7 +1247,7 @@ fn store(
                 indx += 1;
                 col += 1;
             }
-            if g.cc1 & 1 == 1 {
+            if odd_tail {
                 let (r, _) = mix_chroma(w, indx, &w.dgrb0);
                 let (b, _) = mix_chroma(w, indx, &w.dgrb1);
                 put(red, stride, row, col, r);
@@ -1249,7 +1267,7 @@ fn store(
                 indx += 1;
                 col += 1;
             }
-            if g.cc1 & 1 == 1 {
+            if odd_tail {
                 let (r, b) = direct_chroma(w, indx);
                 put(red, stride, row, col, r);
                 put(blue, stride, row, col, b);
@@ -1585,6 +1603,9 @@ mod tests {
         a.iter().zip(b).map(|(p, q)| (p - q).abs()).fold(0.0, f32::max)
     }
 
+    /// The scalar original, when `AMAZE_ORACLE` names the program built
+    /// from it. Unset, the frozen signatures stand for it. A name with no
+    /// file behind it is a mistake, not a reason to skip.
     fn oracle(
         raw: &[f32],
         w: usize,
@@ -1592,16 +1613,13 @@ mod tests {
         pat: [[u8; 2]; 2],
         gain: f64,
     ) -> Option<(Vec<f32>, Vec<f32>, Vec<f32>)> {
-        let path = std::env::var("AMAZE_ORACLE").unwrap_or_else(|_| "/tmp/amaze_oracle".into());
-        if !std::path::Path::new(&path).is_file() {
-            return None;
-        }
+        let path = std::env::var("AMAZE_ORACLE").ok()?;
+        assert!(std::path::Path::new(&path).is_file(), "AMAZE_ORACLE names no file: {path}");
         let n = raw.len();
-        let dir = std::env::temp_dir().join(format!(
-            "amaze-oracle-{}-{}",
-            std::process::id(),
-            signature(raw, raw, raw)
-        ));
+        // Tests run side by side, and two of them hand over the same mosaic.
+        static CALL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let call = CALL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("amaze-oracle-{}-{call}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let input = dir.join("in.f32");
         let output = dir.join("out.f32");
@@ -1683,6 +1701,68 @@ mod tests {
             };
             let worst = max_abs(&r, &or).max(max_abs(&g, &og)).max(max_abs(&b, &ob));
             assert_eq!(worst, 0.0, "phase {pat:?} differs");
+        }
+    }
+
+    type Phase = [[u8; 2]; 2];
+    const BGGR: Phase = [[2, 1], [1, 0]];
+    const GRBG: Phase = [[1, 0], [2, 1]];
+    const GBRG: Phase = [[1, 2], [0, 1]];
+
+    /// `pattern` at a size, a phase and a gain, and the signature of the
+    /// picture the scalar original made of it. The original here has a clear
+    /// buffer for each tile and keeps its writes inside the tile, which is
+    /// the picture this file makes. The sizes past the first five are the
+    /// ones where the unchanged source writes past its tile.
+    const FROZEN: [(usize, usize, Phase, f64, u64); 12] = [
+        (96, 96, RGGB, 1.0, 0xd12c_8fac_23bf_8d10),
+        (96, 96, BGGR, 1.0, 0x1f21_e35e_7432_0ab0),
+        (96, 96, GRBG, 1.0, 0x839b_8b00_2a14_b296),
+        (96, 96, GBRG, 1.0, 0xf3d4_a843_e7e5_0656),
+        (400, 300, RGGB, 1.2, 0x5d4c_5d1e_d8ac_cb83),
+        (135, 200, BGGR, 1.0, 0xc871_932f_3670_7f9c),
+        (143, 137, GRBG, 1.0, 0xce8a_ac67_51f1_c812),
+        (200, 129, GBRG, 1.2, 0x3aca_ac27_2a40_9546),
+        (241, 130, GBRG, 1.0, 0xafc9_3652_c66a_d372),
+        (255, 271, RGGB, 1.0, 0x81f6_7306_7f67_ffd5),
+        (383, 144, BGGR, 1.2, 0x289e_06c2_755e_d5c0),
+        (127, 143, GRBG, 1.0, 0xec36_e71d_8377_2ef4),
+    ];
+
+    /// These run everywhere, with no original beside them. With
+    /// `AMAZE_ORACLE` set the original is run as well.
+    #[test]
+    fn the_frozen_pictures_are_the_originals() {
+        let mut changed = Vec::new();
+        for (w, h, pat, gain, frozen) in FROZEN {
+            let raw = pattern(w, h);
+            let (r, g, b) = demosaic(&raw, w, h, pat, gain).unwrap();
+            if let Some((or, og, ob)) = oracle(&raw, w, h, pat, gain) {
+                let same = [(&r, &or), (&g, &og), (&b, &ob)].iter().all(|(ours, theirs)| {
+                    ours.iter().zip(theirs.iter()).all(|(p, q)| p.to_bits() == q.to_bits())
+                });
+                assert!(same, "{w}×{h} {pat:?} gain {gain} differs from the scalar original");
+            }
+            let got = signature(&r, &g, &b);
+            if got != frozen {
+                changed.push(format!("({w}, {h}, {pat:?}, {gain:?}, {got:#018x})"));
+            }
+        }
+        assert!(changed.is_empty(), "these pictures changed:\n{}", changed.join("\n"));
+    }
+
+    /// Every remainder that leaves a tile short of its mirrored margin, or
+    /// with no column of its own. Each used to write past the tile.
+    #[test]
+    fn a_tile_short_of_its_margin_is_demosaiced() {
+        let narrow = (129..=143).chain((241..=255).step_by(2)).map(|w| (w, 72));
+        let short = (129..=143).map(|h| (72, h));
+        for (w, h) in narrow.chain(short).chain([(143, 143), (255, 271), (383, 257)]) {
+            let raw = pattern(w, h);
+            let (r, g, b) = demosaic(&raw, w, h, RGGB, 1.0).unwrap();
+            assert!(r.iter().chain(&g).chain(&b).all(|v| v.is_finite()), "{w}×{h}");
+            let (sr, sg, sb) = demosaic_serial(&raw, w, h, RGGB, 1.0).unwrap();
+            assert_eq!((&r[..], &g[..], &b[..]), (&sr[..], &sg[..], &sb[..]), "{w}×{h}");
         }
     }
 
@@ -1816,6 +1896,19 @@ mod tests {
         }
         let again = rgb_frame(&frame).unwrap();
         assert_eq!(opened.frame.data.get(0), again.frame.data.get(0));
+    }
+
+    /// A sensor with its red off the corner loses a row and a column, so a
+    /// width that was a multiple of 128 arrives one under it.
+    #[test]
+    fn a_frame_trimmed_to_an_odd_width_is_demosaiced() {
+        let (w, h) = (256usize, 200usize);
+        let samples: Vec<u16> = pattern(w, h).into_iter().map(|v| v.clamp(0.0, 60000.0) as u16).collect();
+        let mut frame = bayer_frame(w, h, samples, Some([1.2, 1.0, 0.8]));
+        frame.kind = mimizan_core::decode::SensorKind::Bayer(mimizan_core::cfa::BayerPhase::BGGR);
+        let opened = rgb_frame(&frame).unwrap();
+        assert_eq!((opened.frame.width, opened.frame.height), (255, 199));
+        assert_eq!(opened.frame.data.len(), 255 * 199 * 3);
     }
 
     #[test]

@@ -649,17 +649,17 @@ mod tests {
         a.iter().zip(b).map(|(p, q)| (p - q).abs()).fold(0.0, f32::max)
     }
 
+    /// The scalar original, when `DCB_ORACLE` names the program built from
+    /// it. Unset, the frozen signatures stand for it. A name with no file
+    /// behind it is a mistake, not a reason to skip.
     fn oracle(raw: &[f32], w: usize, h: usize, pat: [[u8; 2]; 2]) -> Option<(Vec<f32>, Vec<f32>, Vec<f32>)> {
-        let path = std::env::var("DCB_ORACLE").unwrap_or_else(|_| "/tmp/dcb_oracle".into());
-        if !std::path::Path::new(&path).is_file() {
-            return None;
-        }
+        let path = std::env::var("DCB_ORACLE").ok()?;
+        assert!(std::path::Path::new(&path).is_file(), "DCB_ORACLE names no file: {path}");
         let n = raw.len();
-        let dir = std::env::temp_dir().join(format!(
-            "dcb-oracle-{}-{}",
-            std::process::id(),
-            signature(raw, raw, raw)
-        ));
+        // Tests run side by side, and two of them hand over the same mosaic.
+        static CALL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let call = CALL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("dcb-oracle-{}-{call}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let input = dir.join("in.f32");
         let output = dir.join("out.f32");
@@ -725,6 +725,45 @@ mod tests {
             let worst = max_abs(&r, &or).max(max_abs(&g, &og)).max(max_abs(&b, &ob));
             assert_eq!(worst, 0.0, "phase {pat:?} differs");
         }
+    }
+
+    const BGGR: [[u8; 2]; 2] = [[2, 1], [1, 0]];
+    const GRBG: [[u8; 2]; 2] = [[1, 0], [2, 1]];
+    const GBRG: [[u8; 2]; 2] = [[1, 2], [0, 1]];
+
+    /// `pattern` at a size and a phase, and the signature of the picture the
+    /// scalar original made of it.
+    const FROZEN: [(usize, usize, [[u8; 2]; 2], u64); 8] = [
+        (96, 96, RGGB, 0x7f95_8bf5_9593_899d),
+        (96, 96, BGGR, 0xd667_b2ef_5442_b109),
+        (96, 96, GRBG, 0x18f9_538a_5e97_a580),
+        (96, 96, GBRG, 0x0c34_287d_772f_0c74),
+        (400, 300, RGGB, 0xc3f5_9e0a_36f5_e98d),
+        (135, 101, BGGR, 0xb516_32d9_df21_7ebe),
+        (257, 143, GRBG, 0x7a73_9451_619e_b4b7),
+        (64, 201, GBRG, 0x5e80_1e5c_d751_6b5d),
+    ];
+
+    /// These run everywhere, with no original beside them. With
+    /// `DCB_ORACLE` set the original is run as well.
+    #[test]
+    fn the_frozen_pictures_are_the_originals() {
+        let mut changed = Vec::new();
+        for (w, h, pat, frozen) in FROZEN {
+            let raw = pattern(w, h);
+            let (r, g, b) = demosaic(&raw, w, h, pat).unwrap();
+            if let Some((or, og, ob)) = oracle(&raw, w, h, pat) {
+                let same = [(&r, &or), (&g, &og), (&b, &ob)].iter().all(|(ours, theirs)| {
+                    ours.iter().zip(theirs.iter()).all(|(p, q)| p.to_bits() == q.to_bits())
+                });
+                assert!(same, "{w}×{h} {pat:?} differs from the scalar original");
+            }
+            let got = signature(&r, &g, &b);
+            if got != frozen {
+                changed.push(format!("({w}, {h}, {pat:?}, {got:#018x})"));
+            }
+        }
+        assert!(changed.is_empty(), "these pictures changed:\n{}", changed.join("\n"));
     }
 
     fn kodak_dir() -> Option<std::path::PathBuf> {

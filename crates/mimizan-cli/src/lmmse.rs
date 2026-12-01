@@ -707,17 +707,17 @@ mod tests {
         a.iter().zip(b).map(|(p, q)| (p - q).abs()).fold(0.0, f32::max)
     }
 
+    /// The scalar original, when `LMMSE_ORACLE` names the program built from
+    /// it. Unset, the frozen signatures stand for it. A name with no file
+    /// behind it is a mistake, not a reason to skip.
     fn oracle(raw: &[f32], w: usize, h: usize, pat: [[u8; 2]; 2]) -> Option<(Vec<f32>, Vec<f32>, Vec<f32>)> {
-        let path = std::env::var("LMMSE_ORACLE").unwrap_or_else(|_| "/tmp/lmmse_oracle".into());
-        if !std::path::Path::new(&path).is_file() {
-            return None;
-        }
+        let path = std::env::var("LMMSE_ORACLE").ok()?;
+        assert!(std::path::Path::new(&path).is_file(), "LMMSE_ORACLE names no file: {path}");
         let n = raw.len();
-        let dir = std::env::temp_dir().join(format!(
-            "lmmse-oracle-{}-{}",
-            std::process::id(),
-            signature(raw, raw, raw)
-        ));
+        // Tests run side by side, and two of them hand over the same mosaic.
+        static CALL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let call = CALL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("lmmse-oracle-{}-{call}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let input = dir.join("in.f32");
         let output = dir.join("out.f32");
@@ -770,12 +770,12 @@ mod tests {
     fn the_scalar_path_matches_the_original_on_a_pattern() {
         let raw = pattern(128, 96);
         let (r, g, b) = demosaic(&raw, 128, 96, RGGB).unwrap();
+        assert_eq!(signature(&r, &g, &b), PATTERN_SIGNATURE);
         let Some((or, og, ob)) = oracle(&raw, 128, 96, RGGB) else {
             return;
         };
         let worst = max_abs(&r, &or).max(max_abs(&g, &og)).max(max_abs(&b, &ob));
         assert_eq!(worst, 0.0, "the port and the scalar original differ");
-        assert_eq!(signature(&r, &g, &b), PATTERN_SIGNATURE);
     }
 
     #[test]
@@ -790,6 +790,45 @@ mod tests {
             let worst = max_abs(&r, &or).max(max_abs(&g, &og)).max(max_abs(&b, &ob));
             assert_eq!(worst, 0.0, "phase {pat:?} differs");
         }
+    }
+
+    const BGGR: [[u8; 2]; 2] = [[2, 1], [1, 0]];
+    const GRBG: [[u8; 2]; 2] = [[1, 0], [2, 1]];
+    const GBRG: [[u8; 2]; 2] = [[1, 2], [0, 1]];
+
+    /// `pattern` at a size and a phase, and the signature of the picture the
+    /// scalar original made of it.
+    const FROZEN: [(usize, usize, [[u8; 2]; 2], u64); 8] = [
+        (96, 96, RGGB, 0x6e5f_de90_51ab_5379),
+        (96, 96, BGGR, 0x8930_97f0_4f47_3828),
+        (96, 96, GRBG, 0x1dac_3005_3dcd_e927),
+        (96, 96, GBRG, 0xb98d_bd9c_650a_346d),
+        (400, 300, RGGB, 0x12f2_4709_890c_037d),
+        (135, 101, BGGR, 0xfe2f_8ba6_7130_b382),
+        (257, 143, GRBG, 0x9e51_aa2a_bd71_3b40),
+        (64, 201, GBRG, 0x9cda_8a97_3287_df49),
+    ];
+
+    /// These run everywhere, with no original beside them. With
+    /// `LMMSE_ORACLE` set the original is run as well.
+    #[test]
+    fn the_frozen_pictures_are_the_originals() {
+        let mut changed = Vec::new();
+        for (w, h, pat, frozen) in FROZEN {
+            let raw = pattern(w, h);
+            let (r, g, b) = demosaic(&raw, w, h, pat).unwrap();
+            if let Some((or, og, ob)) = oracle(&raw, w, h, pat) {
+                let same = [(&r, &or), (&g, &og), (&b, &ob)].iter().all(|(ours, theirs)| {
+                    ours.iter().zip(theirs.iter()).all(|(p, q)| p.to_bits() == q.to_bits())
+                });
+                assert!(same, "{w}×{h} {pat:?} differs from the scalar original");
+            }
+            let got = signature(&r, &g, &b);
+            if got != frozen {
+                changed.push(format!("({w}, {h}, {pat:?}, {got:#018x})"));
+            }
+        }
+        assert!(changed.is_empty(), "these pictures changed:\n{}", changed.join("\n"));
     }
 
     fn kodak_dir() -> Option<std::path::PathBuf> {
