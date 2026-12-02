@@ -11,8 +11,9 @@
 //! every state is one export.
 
 use mimizan_core::mix::Weights;
-use mimizan_core::plate::PlateParams;
+use mimizan_core::plate::{PlateFilters, PlateParams, PlateSpace};
 use mimizan_core::recipe::{Develop, PlateRecipe, Recipe};
+use mimizan_core::tone::Tone;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Edit {
@@ -82,6 +83,53 @@ impl Edit {
         }
         self.recipe = r;
     }
+
+    /// The enlarger's look: the filter, the plate's two lamps, the grade
+    /// and the exposure. The crop, the straighten and the dodging are the
+    /// picture's, and are not part of it.
+    pub fn copied_look(&self) -> CopiedLook {
+        CopiedLook {
+            weights: self.weights,
+            filters: self.plate.map(|p| p.filters),
+            lamps: self.lamps,
+            curve: self.recipe.curve.clone(),
+            place: self.recipe.place,
+        }
+    }
+
+    /// Write `look` over the enlarger. A monochrome sensor has no filter
+    /// and no plate, so it takes the grade and the exposure only. A plate
+    /// keeps `space`, the primaries of the print, which are not the look.
+    /// The crop, the turns, the straighten and the dodging stay.
+    pub fn take_copied_look(&mut self, look: &CopiedLook, mono_sensor: bool, space: PlateSpace) {
+        self.recipe.curve = look.curve.clone();
+        self.recipe.place = look.place;
+        if mono_sensor {
+            return;
+        }
+        self.weights = look.weights;
+        match look.filters {
+            Some(filters) => {
+                let space = self.plate.map(|p| p.space).unwrap_or(space);
+                self.plate = Some(PlateParams { filters, space });
+                self.lamps = look.lamps;
+            }
+            None => self.plate = None,
+        }
+    }
+}
+
+/// The look [`Edit::copied_look`] took. It lives in memory until the
+/// program closes. Nothing writes it out.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CopiedLook {
+    weights: Weights,
+    /// `None` is the monochrome process. The plate's primaries are not
+    /// copied: the print keeps its own.
+    filters: Option<PlateFilters>,
+    lamps: [f64; 2],
+    curve: Tone,
+    place: f64,
 }
 
 /// Linear history with a cursor. `commit` is cheap to call every frame: it
@@ -244,5 +292,63 @@ mod tests {
         }
         assert_eq!(h.position().1, MAX);
         assert_eq!(h.current().recipe.place, (MAX + 49) as f64 * 1e-3);
+    }
+
+    /// C takes the enlarger. V writes it back. The picture's own work
+    /// stays, and so do the primaries of the print.
+    #[test]
+    fn a_copied_look_is_the_enlarger_and_not_the_picture() {
+        use mimizan_core::paper::SplitGrade;
+        use mimizan_core::recipe::CropRect;
+        let mut source = Edit::new(Weights { r: 0.2, g: 0.5, b: 0.3 });
+        source.plate = Some(PlateParams { filters: PlateFilters::Wratten, space: PlateSpace::Srgb });
+        source.lamps = [0.4, -0.2];
+        source.recipe.curve = Tone::Paper(SplitGrade::new(0.5, -0.25));
+        source.recipe.place = 0.3;
+        let look = source.copied_look();
+
+        let mut target = Edit::new(Weights { r: 0.7, g: 0.2, b: 0.1 });
+        target.plate = Some(PlateParams { filters: PlateFilters::Camera, space: PlateSpace::AdobeRgb });
+        target.lamps = [0.0, 0.0];
+        target.recipe.place = -1.0;
+        target.recipe.quarter_turns = 2;
+        target.recipe.angle = 1.5;
+        target.recipe.crop = Some(CropRect { x: 4, y: 6, w: 80, h: 60 });
+        target.take_copied_look(&look, false, PlateSpace::Srgb);
+
+        assert_eq!(target.weights, source.weights);
+        assert_eq!(target.plate.map(|p| p.filters), Some(PlateFilters::Wratten));
+        assert_eq!(
+            target.plate.map(|p| p.space),
+            Some(PlateSpace::AdobeRgb),
+            "the print keeps its primaries"
+        );
+        assert_eq!(target.lamps, [0.4, -0.2]);
+        assert_eq!(target.recipe.curve, source.recipe.curve);
+        assert_eq!(target.recipe.place, 0.3);
+        assert_eq!(target.recipe.quarter_turns, 2);
+        assert_eq!(target.recipe.angle, 1.5);
+        assert_eq!(target.recipe.crop, Some(CropRect { x: 4, y: 6, w: 80, h: 60 }));
+        assert!(target.recipe.burns.is_empty());
+
+        // A monochrome look clears the plate and leaves the lamps, which
+        // belong to a plate that is no longer showing.
+        let mut mono = Edit::new(Weights { r: 0.1, g: 0.8, b: 0.1 });
+        mono.recipe.curve = Tone::Paper(SplitGrade::new(-0.5, 0.5));
+        let mono_look = mono.copied_look();
+        target.take_copied_look(&mono_look, false, PlateSpace::Srgb);
+        assert_eq!(target.plate, None);
+        assert_eq!(target.lamps, [0.4, -0.2]);
+        assert_eq!(target.weights, mono.weights);
+        assert_eq!(target.recipe.curve, mono.recipe.curve);
+
+        // A monochrome sensor takes the paper and nothing of the filter.
+        let kept = target.weights;
+        let kept_plate = target.plate;
+        target.take_copied_look(&look, true, PlateSpace::Srgb);
+        assert_eq!(target.weights, kept);
+        assert_eq!(target.plate, kept_plate);
+        assert_eq!(target.recipe.curve, look.curve);
+        assert_eq!(target.recipe.place, look.place);
     }
 }

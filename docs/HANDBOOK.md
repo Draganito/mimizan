@@ -128,6 +128,18 @@ Scroll zooms. A double click switches between the whole picture and 1:1.
 The recipe sits as a small file next to the RAW and comes back when you
 open it again.
 
+C copies the enlarger's look of the open picture: the filter, and on the
+plate the red and blue lamps, the grade and the exposure. It is remembered
+until the program closes, and nothing is written for it. The line at the
+top says *Look copied.* V pastes that look onto the open picture, and the
+line says *Look pasted.* With nothing remembered it says *No look copied.*
+and the picture stays. The crop,
+the straighten and the dodging stay, and so do the print's primaries. The
+recipe is written when you save, as always; leaving without saving leaves
+the file as it was. Undo takes the paste back. A monochrome sensor takes
+the grade and the exposure, and has no filter. C and V are those keys
+alone. In a text field they type.
+
 **Colour (Plate).** *Plate* at the top. Three plates, the same paper,
 two lamps, red and blue, as two bars under the strip, R and B at their
 left edge, zero at the mark in the middle. Click or drag, wheel for a

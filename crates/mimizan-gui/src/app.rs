@@ -6,7 +6,7 @@
 use crate::browser::{self, ExportFormat, Folder, Persisted, Ruler, Sort, ThumbJob, ThumbState, Thumbs};
 use crate::brush::{self, Brush, Hit, Tool};
 use crate::cpu::{CpuMeter, CpuView};
-use crate::edit::{Edit, History};
+use crate::edit::{CopiedLook, Edit, History};
 use crate::filter_strip::{self, filter_ink, filter_short, filter_strip, Field};
 use crate::histogram::{histogram_widget, raw_histogram_widget};
 use crate::lamp_bar::{lamp_bar, Lamp};
@@ -1107,6 +1107,9 @@ pub struct App {
     /// history. The export renders exactly `edit`.
     edit: Edit,
     history: History,
+    /// The enlarger's look last taken with C. It is not written anywhere,
+    /// and it is gone when the program closes.
+    copied_look: Option<CopiedLook>,
     // Export section
     /// The sheet in the printer as the fields show it, centimetres. The
     /// recipe always has a sheet once a file is open; 1:1 is the sheet
@@ -1452,6 +1455,7 @@ impl App {
             cpu: CpuMeter::new(),
             edit: Edit::new(Weights::default()),
             history: History::new(Edit::new(Weights::default())),
+            copied_look: None,
             export_warned: None,
             export_strips: false,
             ram_total: {
@@ -9190,9 +9194,32 @@ impl App {
         }
     }
 
+    /// Remember the enlarger's look. The line in the toolbar says so. Nothing
+    /// is written: the memory goes when the program closes.
+    fn copy_look(&mut self) {
+        self.copied_look = Some(self.edit.copied_look());
+        self.log("Look copied.");
+    }
+
+    /// Write the remembered look over the open picture's enlarger. The
+    /// recipe is saved when the picture is, like any other change, and
+    /// undo takes the paste back. With nothing remembered, the toolbar
+    /// says so and the picture stays.
+    fn paste_look(&mut self) {
+        let Some(look) = self.copied_look.clone() else {
+            self.log("No look copied.");
+            return;
+        };
+        let mono = self.session.as_ref().is_some_and(|s| s.is_mono());
+        let space = self.edit.plate.map(|p| p.space).unwrap_or(self.plate_last.space);
+        self.edit.take_copied_look(&look, mono, space);
+        self.log("Look pasted.");
+    }
+
     /// Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y: undo and redo; Tab hides or shows
     /// every panel, and 1, 2 and 3 the one with that number. Enter keeps
-    /// the crop, Escape cancels it. Not while a text field has the keyboard.
+    /// the crop, Escape cancels it. C copies the enlarger's look and V
+    /// pastes it. Not while a text field has the keyboard.
     fn edit_keys(&mut self, ctx: &egui::Context) {
         if self.keys_are_taken(ctx) {
             return;
@@ -9233,6 +9260,16 @@ impl App {
         }
         if editing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::P)) {
             self.set_process(!self.plate_process());
+        }
+        // C and V are those keys alone. With Ctrl or Cmd they belong to
+        // the text field, and `consume_key` without modifiers leaves them.
+        if editing && self.session.is_some() {
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::C)) {
+                self.copy_look();
+            }
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::V)) {
+                self.paste_look();
+            }
         }
         let numbered = ctx.input_mut(panel_keys);
         if numbered.contains(&true) {
@@ -9431,6 +9468,21 @@ mod key_tests {
         assert_eq!(panels(Key::Num4, Modifiers::NONE), [false; 3]);
         assert_eq!(panels(Key::Num1, Modifiers::COMMAND), [false; 3]);
         assert_eq!(panels(Key::Num1, Modifiers::CTRL), [false; 3]);
+    }
+
+    /// C and V are those keys alone. Ctrl stays with the text field.
+    #[test]
+    fn c_and_v_are_free_of_the_command_key() {
+        let take = |key: Key, modifiers: Modifiers| {
+            let mut i = InputState::default();
+            i.modifiers = modifiers;
+            i.events.push(Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
+            i.consume_key(Modifiers::NONE, key)
+        };
+        assert!(take(Key::C, Modifiers::NONE));
+        assert!(take(Key::V, Modifiers::NONE));
+        assert!(!take(Key::C, Modifiers::COMMAND));
+        assert!(!take(Key::V, Modifiers::CTRL));
     }
 
     /// Why the number keys ask who had the keyboard when the frame began,
