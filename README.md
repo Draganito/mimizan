@@ -10,6 +10,8 @@ You open a color file, and I ask you one thing: Monochrome, or Plate. Plate is t
 
 After that, I give you an enlarger. You set the grade and the exposure time. I took the soft curve and the hard curve—grade 00 and grade 5—straight from the Ilford Multigrade data sheets because I want the picture to look like the print that enlarger would have made. In color, you get the same grade and the same time, and two lamps set the tint.
 
+Don't worry — that's really just brightness and contrast. Click and drag in the bar to make the image brighter or darker, and scroll with your mouse wheel in the bar to adjust the contrast. It's all fast and intuitive.
+
 You can crop, straighten, and dodge and burn. I do all of that in the darkroom too.
 
 I included three taking filters with the enlarger. *Camera* is the manufacturer's matrix. *Channels* is neutral. *Wratten* stands in for the old filters.
