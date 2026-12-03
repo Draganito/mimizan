@@ -30,7 +30,7 @@ The basic principle already existed in theory from researchers like Alleysson, S
 
 To crack the puzzle, I spent a long time researching and testing with the AI models Fable 5.1 and 5.2 until the method caught up with classical demosaicers and even surpassed them in certain areas.
 
-On a Fuji file I estimate the color, and the tests so far suggest this may be the best Fuji RAW demosaicer out there. I do the same when you turn demosaicing on for a Bayer Image. Either way, the darkroom stays.
+On a Fuji file I estimate the color, and the tests so far suggest this may be the best Fuji RAW demosaicer out there. I do the same when you turn demosaicing on for a Bayer image. Either way, the darkroom stays.
 
 I kept the enlarger small on purpose. There you have the grade, the time, the tint, and the work of your hands. Those can make a stronger print out of a weak negative, but they can't conjure up a photograph that was never taken. I want the thinking done when you release the shutter.
 
