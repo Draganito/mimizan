@@ -14,7 +14,23 @@ You can crop, straighten, and dodge and burn. I do all of that in the darkroom t
 
 I included three taking filters with the enlarger. *Camera* is the manufacturer's matrix. *Channels* is neutral. *Wratten* stands in for the old filters.
 
-With Mimizan, I start by separating the sensor image into sharp luminance and soft color components instead of guessing missing colors at every pixel like conventional software does. At first, only monochrome came out of this: you simply toss out the separated color components and keep the pure, sharp luminance. Only later did I stumble across a report on Prokudin-Gorski and notice the parallels to historical three-color plates—which gave me the idea to turn it into a color image as well, because everything needed for it was already right there: you take that exact same luminance and simply mix the separated color components back in three times with different weightings for red, green, and blue. Every pixel is made purely of measured sensor values with no guessed intermediates—so you get full luminance sharpness, while the colors are inherently softer than the luminance, which also matches how human vision works. The big advantage is that because nothing is interpolated, typical demosaicing artifacts like stair-stepped edges or false color patterns stay out of the picture, and behind a real lens you often even get cleaner luminance detail than with classical methods. It's a bit like analog tripack color film, where fine detail is sharper than the color, and like working with negatives and exposure—just extracted completely digitally from the sensor values rather than real film. The basic principle already existed in theory from researchers like Alleysson, Süsstrunk, Hérault, and Dubois, though it wasn't really practical for a long time—so for Mimizan I added extra steps like pre-separation white balance, directional filtering, a structure tensor, a coherence ring, and a saturation ceiling to make the whole thing actually usable in practice. To crack the puzzle, I spent a long time researching and testing with the AI models Fable 5.1 and 5.2 until the method caught up with classical demosaicers and even surpassed them in certain areas. On a Fuji file I estimate the color, and the tests so far suggest this may be the best Fuji RAW demosaicer out there. I do the same when you turn demosaicing on, in case you'd rather take the classic path. Either way, the darkroom stays.
+With Mimizan, I start by separating the sensor image into sharp luminance and soft color components instead of guessing missing colors at every pixel like conventional software does.
+
+At first, only monochrome came out of this: you simply toss out the separated color components and keep the pure, sharp luminance.
+
+Only later did I stumble across a report on Prokudin-Gorski and notice the parallels to historical three-color plates—which gave me the idea to turn it into a color image as well, because everything needed for it was already right there: you take that exact same luminance and simply mix the separated color components back in three times with different weightings for red, green, and blue.
+
+Every pixel is made purely of measured sensor values with no guessed intermediates—so you get full luminance sharpness, while the colors are inherently softer than the luminance, which also matches how human vision works.
+
+The big advantage is that because nothing is interpolated, typical demosaicing artifacts like stair-stepped edges or false color patterns stay out of the picture, and behind a real lens you often even get cleaner luminance detail than with classical methods.
+
+It's a bit like analog tripack color film, where fine detail is sharper than the color, and like working with negatives and exposure—just extracted completely digitally from the sensor values rather than real film.
+
+The basic principle already existed in theory from researchers like Alleysson, Süsstrunk, Hérault, and Dubois, though it wasn't really practical for a long time—so for Mimizan I added extra steps like pre-separation white balance, directional filtering, a structure tensor, a coherence ring, and a saturation ceiling to make the whole thing actually usable in practice.
+
+To crack the puzzle, I spent a long time researching and testing with the AI models Fable 5.1 and 5.2 until the method caught up with classical demosaicers and even surpassed them in certain areas.
+
+On a Fuji file I estimate the color, and the tests so far suggest this may be the best Fuji RAW demosaicer out there. I do the same when you turn demosaicing on for a Bayer Image. Either way, the darkroom stays.
 
 I kept the enlarger small on purpose. There you have the grade, the time, the tint, and the work of your hands. Those can make a stronger print out of a weak negative, but they can't conjure up a photograph that was never taken. I want the thinking done when you release the shutter.
 
