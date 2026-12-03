@@ -18,6 +18,8 @@ With Mimizan, I start by separating the sensor image into sharp luminance and so
 
 I kept the enlarger small on purpose. There you have the grade, the time, the tint, and the work of your hands. Those can make a stronger print out of a weak negative, but they can't conjure up a photograph that was never taken. I want the thinking done when you release the shutter.
 
+​The whole program is my personal interpretation of how to develop RAW photographs on a computer. I'm taking a different path at every step, and you can see it in the image. Working this way is relaxing and inspiring, and it brings me back to what matters most: the photograph itself and what I want to express with it.
+
 I made it for photographers who want pictures that look natural, and for analog photographers who want to shoot digitally and feel right at home. For artists, for people who print large, and for anyone who publishes photographs. What I hand you at the end is a TIFF that a fine-art lab can take as is—sharpened or left soft, depending on what the lab asks for. Mimizan Lab can feed the Epson SureColor P20570, the 64-inch fine-art printer, a TIFF at the full resolution it prints, and even larger.
 
 I made it for photographs that should look naturally analog. A product shot, or a color that has to match an exact swatch, is outside what I built.
