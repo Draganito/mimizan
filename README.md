@@ -2,7 +2,7 @@
 
 I built this so you can develop natural-looking photographs with a digital camera, the same way they were developed in the darkroom.
 
-The name comes from the beach where I had the idea. I'm an analog photographer, and I wrote it first for myself so I could switch to a digital camera and still keep the charm of the lens. I want the photographs to look analog and natural, and to stay real.
+The name comes from the beach where I had the idea. I’m an analog photographer, and I wrote it first for myself so I could switch to a digital camera and still keep the charm of the lens. I want the photographs to look analog and natural, and to stay real.
 
 ![Mimizan Lab in the plate process: a cabin on the Swedish coast, a photograph by seume (CC0) from a Sony ILCE-6000. The colour print in the middle, the enlarger below with Monochrome and Plate in its title, and the film strip along the bottom.](docs/gui.jpg)
 
@@ -10,35 +10,35 @@ You open a color file, and I ask you one thing: Monochrome, or Plate. Plate is t
 
 After that, I give you an enlarger. You set the grade and the exposure time. I took the soft curve and the hard curve—grade 00 and grade 5—straight from the Ilford Multigrade data sheets because I want the picture to look like the print that enlarger would have made. In color, you get the same grade and the same time, and two lamps set the tint.
 
-Don't worry — that's really just brightness and contrast. Click and drag in the bar to make the image brighter or darker, and scroll with your mouse wheel in the bar to adjust the contrast. It's all fast and intuitive.
+Don’t worry — that’s really just brightness and contrast. Click and drag in the bar to make the image brighter or darker, and scroll with your mouse wheel in the bar to adjust the contrast. It’s all fast and intuitive.
 
 You can crop, straighten, and dodge and burn. I do all of that in the darkroom too.
 
-I included three taking filters with the enlarger. *Camera* is the manufacturer's matrix. *Channels* is neutral. *Wratten* stands in for the old filters.
+I included three taking filters with the enlarger. *Camera* is the manufacturer’s matrix. *Channels* is neutral. *Wratten* stands in for the old filters.
 
 With Mimizan, I start by separating the sensor image into sharp luminance and soft color components instead of guessing missing colors at every pixel like conventional software does.
 
 At first, only monochrome came out of this: you simply toss out the separated color components and keep the pure, sharp luminance.
 
-Only later did I stumble across a report on Prokudin-Gorski and notice the parallels to historical three-color plates—which gave me the idea to turn it into a color image as well, because everything needed for it was already right there: you take that exact same luminance and simply mix the separated color components back in three times with different weightings for red, green, and blue.
+Only later did I stumble across a report on Prokudin-Gorsky and notice the parallels to historical three-color plates—which gave me the idea to turn it into a color image as well, because everything needed for it was already right there: you take that exact same luminance and simply mix the separated color components back in three times with different weightings for red, green, and blue.
 
 Every pixel is made purely of measured sensor values with no guessed intermediates—so you get full luminance sharpness, while the colors are inherently softer than the luminance, which also matches how human vision works.
 
 The big advantage is that because nothing is interpolated, typical demosaicing artifacts like stair-stepped edges or false color patterns stay out of the picture, and behind a real lens you often even get cleaner luminance detail than with classical methods.
 
-It's a bit like analog tripack color film, where fine detail is sharper than the color, and like working with negatives and exposure—just extracted completely digitally from the sensor values rather than real film.
+It’s a bit like analog tripack color film, where fine detail is sharper than the color, and like working with negatives and exposure—just extracted completely digitally from the sensor values rather than real film.
 
-The basic principle already existed in theory from researchers like Alleysson, Süsstrunk, Hérault, and Dubois, though it wasn't really practical for a long time—so for Mimizan I added extra steps like pre-separation white balance, directional filtering, a structure tensor, a coherence ring, and a saturation ceiling to make the whole thing actually usable in practice.
+The basic principle already existed in theory from researchers like Alleysson, Süsstrunk, Hérault, and Dubois, though it wasn’t really practical for a long time—so for Mimizan I added extra steps like pre-separation white balance, directional filtering, a structure tensor, a coherence ring, and a saturation ceiling to make the whole thing actually usable in practice.
 
 To crack the puzzle, I spent a long time researching and testing with the AI models Fable 5.1 and 5.2 until the method caught up with classical demosaicers and even surpassed them in certain areas.
 
 On a Fuji file I estimate the color, and the tests so far suggest this may be the best Fuji RAW demosaicer out there. I do the same when you turn demosaicing on for a Bayer image. Either way, the darkroom stays.
 
-Behind all of this is a philosophy I call **Medium Reality**. Noise and hot pixels belong to the sensor—they are real physical artifacts, so I don't remove them. Lens fringing and geometric distortions belong to the optics—they are part of the character of that specific lens, so I leave them untouched. I treat the digital sensor just like analog film to keep the output honest and authentic. Mimizan is a developer, not an editor or image manipulator. If a bright hot pixel ever bothers you in a specific shot, simply export the TIFF and retouch it by hand in GIMP or another pixel editor—just like spotting dust on a darkroom print.
+Behind all of this is a philosophy I call **Medium Reality**. Noise and hot pixels belong to the sensor—they are real physical artifacts, so I don’t remove them. Lens fringing and geometric distortions belong to the optics—they are part of the character of that specific lens, so I leave them untouched. I treat the digital sensor just like analog film to keep the output honest and authentic. Mimizan is a developer, not an editor or image manipulator. If a bright hot pixel ever bothers you in a specific shot, simply export the TIFF and retouch it by hand in GIMP or another pixel editor—just like spotting dust on a darkroom print.
 
-I kept the enlarger small on purpose. There you have the grade, the time, the tint, and the work of your hands. Those can make a stronger print out of a weak negative, but they can't conjure up a photograph that was never taken. I want the thinking done when you release the shutter.
+I kept the enlarger small on purpose. There you have the grade, the time, the tint, and the work of your hands. Those can make a stronger print out of a weak negative, but they can’t conjure up a photograph that was never taken. I want the thinking done when you release the shutter.
 
-​The whole program is my personal interpretation of how to develop RAW photographs on a computer. I'm taking a different path at every step, and you can see it in the image. Working this way is relaxing and inspiring, and it brings me back to what matters most: the photograph itself and what I want to express with it.
+The whole program is my personal interpretation of how to develop RAW photographs on a computer. I’m taking a different path at every step, and you can see it in the image. Working this way is relaxing and inspiring, and it brings me back to what matters most: the photograph itself and what I want to express with it.
 
 I made it for photographers who want pictures that look natural, and for analog photographers who want to shoot digitally and feel right at home. For artists, for people who print large, and for anyone who publishes photographs. What I hand you at the end is a TIFF that a fine-art lab can take as is—sharpened or left soft, depending on what the lab asks for. Mimizan Lab can feed the Epson SureColor P20570, the 64-inch fine-art printer, a TIFF at the full resolution it prints, and even larger.
 
@@ -48,23 +48,30 @@ I made it for photographs that should look naturally analog. A product shot, or 
 
 I publish the builds on the [releases page](https://github.com/Draganito/mimizan/releases).
 
-Debian and Ubuntu: [mimizan_0.99.9-1_amd64.deb](https://github.com/Draganito/mimizan/releases/download/v0.99.9/mimizan_0.99.9-1_amd64.deb). Install the downloaded file:
+**Debian and Ubuntu**  
+[mimizan_0.99.9-1_amd64.deb](https://github.com/Draganito/mimizan/releases/download/v0.99.9/mimizan_0.99.9-1_amd64.deb)
 
 ```bash
 sudo apt install ./mimizan_0.99.9-1_amd64.deb
 ```
 
-Windows, 64-bit Intel and AMD: [mimizan-0.99.9-x86_64-windows.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.9/mimizan-0.99.9-x86_64-windows.zip). Unzip it and start `mimizan-gui.exe`. Leave `cameras` and `look` next to the program. An unsigned download asks SmartScreen for confirmation. The same program is on the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5), signed.
+**Windows, 64-bit Intel and AMD**  
+[mimizan-0.99.9-x86_64-windows.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.9/mimizan-0.99.9-x86_64-windows.zip)  
 
-Apple silicon: [mimizan-0.99.9-aarch64-macos.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.9/mimizan-0.99.9-aarch64-macos.zip). Unzip it and open `Mimizan Lab.app`. The first launch is a right-click and Open. If macOS says the app is damaged, it is blocking the unsigned download. Open a terminal next to the unzipped app and run:
+Unzip it and start `mimizan-gui.exe`. Leave `cameras` and `look` next to the program. An unsigned download asks SmartScreen for confirmation. The same program is on the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5), signed.
+
+**Apple silicon**  
+[mimizan-0.99.9-aarch64-macos.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.9/mimizan-0.99.9-aarch64-macos.zip)  
+
+Unzip it and open `Mimizan Lab.app`. The first launch is a right-click and Open. If macOS says the app is damaged, it is blocking the unsigned download. Open a terminal next to the unzipped app and run:
 
 ```bash
 xattr -cr "Mimizan Lab.app" && codesign --force --deep -s - "Mimizan Lab.app"
 ```
 
-A signed build of the window is uploaded to App Store Connect. The same paper is on the phone: [Mimizan Lab Mobile](https://github.com/Draganito/mimizan-lab-mobile).
+A signed build of the desktop app is uploaded to App Store Connect. The same paper is on the phone: [Mimizan Lab Mobile](https://github.com/Draganito/mimizan-lab-mobile).
 
-A short handbook for the window: [docs/HANDBOOK.md](docs/HANDBOOK.md).
+A short handbook for the desktop app: [docs/HANDBOOK.md](docs/HANDBOOK.md).
 
 The method, the measurements and the command are in [the longer account](docs/README-archive.md).
 
