@@ -674,3 +674,606 @@ fn markdown(r: &Report, strips_rel: &Path) -> String {
                 and <https://github.com/lemire/kodakimagecollection>.\n");
     s
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{rt_profile, Method, Tool, METHODS};
+
+    /// The five demosaicers in the program, named as the measurement ran them.
+    /// DCB on that list is RawTherapee's; libraw's DCB is a different program
+    /// and stays a different column.
+    #[test]
+    fn the_five_are_the_converters_the_paper_names() {
+        let five = [
+            ("AMaZE (RawTherapee)", Tool::RawTherapee("amaze")),
+            ("RCD (RawTherapee)", Tool::RawTherapee("rcd")),
+            ("LMMSE (RawTherapee)", Tool::RawTherapee("lmmse")),
+            ("DCB (RawTherapee)", Tool::RawTherapee("dcb")),
+            ("DHT (libraw)", Tool::Libraw(11)),
+        ];
+        for (name, tool) in five {
+            let found = METHODS.iter().find(|m| m.name == name);
+            assert_eq!(found.map(|m| m.tool), Some(tool), "{name}");
+        }
+        assert_eq!(
+            METHODS.iter().find(|m| m.name == "DCB (libraw)").map(|m| m.tool),
+            Some(Tool::Libraw(4))
+        );
+        let external: Vec<&Method> = METHODS.iter().filter(|m| m.tool != Tool::Bilinear).collect();
+        assert_eq!(external.len(), 16, "the paper's sixteen, bilinear apart");
+    }
+
+    /// The profile the measurement handed RawTherapee. Sharpening and the
+    /// tone curve stay off. DCB and LMMSE keep the iteration counts written
+    /// here; changing them would be a different measurement.
+    #[test]
+    fn the_rawtherapee_profile_measures_the_demosaicer_alone() {
+        let p = rt_profile("dcb");
+        assert!(p.contains("Method=dcb\n"), "{p}");
+        assert!(p.contains("[Sharpening]\nEnabled=false\n"), "{p}");
+        assert!(p.contains("[SharpenEdge]\nEnabled=false\n"), "{p}");
+        assert!(p.contains("[SharpenMicro]\nEnabled=false\n"), "{p}");
+        assert!(p.contains("[Impulse Denoising]\nEnabled=false\n"), "{p}");
+        assert!(p.contains("[Directional Pyramid Denoising]\nEnabled=false\n"), "{p}");
+        assert!(p.contains("[Defringing]\nEnabled=false\n"), "{p}");
+        assert!(p.contains("ToneCurve=false\n"), "{p}");
+        assert!(p.contains("InputProfile=(none)\n"), "{p}");
+        assert!(p.contains("CA=false\n"), "{p}");
+        assert!(p.contains("DCBIterations=2\nDCBEnhance=true\nLMMSEIterations=2\n"), "{p}");
+        assert!(p.contains("CcSteps=0\n"), "{p}");
+        assert_eq!(rt_profile("lmmse").matches("Method=lmmse\n").count(), 1);
+    }
+
+    /// The saved RawTherapee and LibRaw files, the DNGs, and the separation
+    /// against the Kodak JSON. Nothing here calls a converter again. The
+    /// published plate is the weighted sum from 16 November 2026, before a
+    /// negative channel was lifted; that later mix is checked to still differ.
+    /// Ignored because `out/` is local and not in git; run it before publishing
+    /// the Bayer pages.
+    #[test]
+    #[ignore = "local Kodak measurement under out/final and out/check-2026-11-16"]
+    fn saved_measurement_matches_the_files_and_the_paper() {
+        use mimizan_core::cfa::BayerPhase;
+        use mimizan_core::kodak::{self, colour_quality, quality};
+        use mimizan_core::mix::{mix, Weights};
+        use mimizan_core::plate::{mix_plate, PlateWeights};
+        use mimizan_core::separate::{separate, SeparateParams};
+        use mimizan_core::synth::Rgb;
+        use std::path::PathBuf;
+
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        // Set to a directory to write the six comparison pages after the checks pass.
+        let pages = std::env::var_os("MIMIZAN_BAYER_PAGES").map(PathBuf::from);
+        let mut all_straddles: Vec<String> = Vec::new();
+        let mut plate_file_gap: Vec<(f64, String)> = Vec::new();
+        let mut plate_now_means: Vec<(&str, f64)> = Vec::new();
+        let images = root.join("testdata/kodak");
+        let phase = BayerPhase::RGGB;
+
+        // Paper §7.2, the default column and the two demosaicers it names.
+        let mono = [
+            ("sharp", 1usize, 0.0f64, 37.29f64, 34.60f64, 0usize),
+            ("lens", 1, 0.75, 51.59, 43.95, 9),
+            ("x2", 2, 0.0, 51.83, 44.02, 24),
+        ];
+        // docs/PLATE.md. The x2 DHT row is in the local report and not in that short table.
+        let plate_pub = [
+            ("plate_sharp", 33.46f64, 33.57, 36.57, 31.70, 0usize),
+            ("plate_lens", 44.98, 47.16, 51.83, 41.92, 3),
+            ("plate_x2", 47.24, 48.37, 53.09, 44.62, 22),
+        ];
+
+        for (cond, scale, blur, mim_pub, fixed_pub, wins_pub) in mono {
+            let doc: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(root.join(format!("out/final/{cond}/kodak.json"))).unwrap())
+                    .unwrap();
+            assert_eq!(doc["scale"].as_u64().unwrap() as usize, scale);
+            assert!((doc["blur"].as_f64().unwrap() - blur).abs() < 1e-12);
+            assert_eq!(doc["border"].as_u64().unwrap(), 16);
+            assert_eq!(doc["phase"].as_str().unwrap(), "RGGB");
+            let ims = doc["images"].as_array().unwrap();
+            assert_eq!(ims.len(), 24);
+
+            let mean = |key: &str| ims.iter().map(|im| im[key]["psnr_db"].as_f64().unwrap()).sum::<f64>() / 24.0;
+            assert_eq!(round2(mean("mimizan")), mim_pub, "{cond} mimizan");
+            assert_eq!(round2(mean("mimizan_fixed")), fixed_pub, "{cond} fixed");
+            let paper_named = [
+                ("sharp", "LMMSE (RawTherapee)", 43.09f64),
+                ("sharp", "AMaZE (RawTherapee)", 40.72),
+                ("lens", "DCB (RawTherapee)", 51.47),
+                ("lens", "RCD (RawTherapee)", 50.59),
+                ("x2", "DCB (RawTherapee)", 49.13),
+                ("x2", "RCD (RawTherapee)", 48.88),
+            ];
+            for (c, name, published) in paper_named {
+                if c != cond {
+                    continue;
+                }
+                let i = METHODS.iter().position(|m| m.name == name).unwrap();
+                let m = ims.iter().map(|im| im["demosaic"][i]["psnr_db"].as_f64().unwrap()).sum::<f64>() / 24.0;
+                assert_eq!(round2(m), published, "{cond} {name}");
+            }
+
+            let mut wins = 0usize;
+            let mut false_wins = 0usize;
+            // `mix_plate` now lifts a negative channel. The published plate
+            // is the weighted sum from before that step (16 November 2026).
+            let mut plate_now = 0.0f64;
+            let mut straddles: Vec<String> = Vec::new();
+            let mut luma_pics: Vec<serde_json::Value> = Vec::new();
+            let mut plate_pics: Vec<serde_json::Value> = Vec::new();
+            if let Some(pages) = &pages {
+                let luma = page_dir(pages, luma_rel(cond));
+                let plate = page_dir(pages, &plate_rel(cond));
+                std::fs::create_dir_all(luma.join("img")).unwrap();
+                std::fs::create_dir_all(luma.join("raw")).unwrap();
+                std::fs::create_dir_all(plate.join("img")).unwrap();
+            }
+            for im in ims {
+                let stem = im["stem"].as_str().unwrap();
+                let mm = im["mimizan"]["psnr_db"].as_f64().unwrap();
+                let scores: Vec<(f64, bool)> = METHODS
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, m)| m.tool != Tool::Bilinear)
+                    .map(|(i, m)| {
+                        let five = matches!(
+                            m.name,
+                            "AMaZE (RawTherapee)"
+                                | "RCD (RawTherapee)"
+                                | "LMMSE (RawTherapee)"
+                                | "DCB (RawTherapee)"
+                                | "DHT (libraw)"
+                        );
+                        (im["demosaic"][i]["psnr_db"].as_f64().unwrap(), five)
+                    })
+                    .collect();
+                let best16 = scores.iter().map(|s| s.0).fold(f64::NEG_INFINITY, f64::max);
+                let best5 = scores.iter().filter(|s| s.1).map(|s| s.0).fold(f64::NEG_INFINITY, f64::max);
+                let beat16 = mm >= best16;
+                let beat5 = mm >= best5;
+                if beat16 {
+                    wins += 1;
+                }
+                if beat5 && !beat16 {
+                    false_wins += 1;
+                    eprintln!("{cond} {stem}: ahead of the five, behind another of the sixteen");
+                }
+
+                let file = images.join(format!("{stem}.png"));
+                let (rgb, samples) = prepare(&file, scale, blur, phase, stem);
+                let dir = root.join(format!("out/final/{cond}"));
+                let (cfa, stored) = dng_samples(&dir.join(format!("{stem}.dng")));
+                assert_eq!(cfa, vec![0, 1, 1, 2], "{stem} CFA");
+                assert_eq!(stored, samples, "{cond} {stem}: DNG is not the mosaic this code writes");
+                let truth = rgb.luminance();
+                assert_eq!(
+                    gray_png(&dir.join(format!("{stem}_truth.png"))),
+                    gray_of(&truth),
+                    "{cond} {stem}: truth png"
+                );
+
+                for (name, file) in [
+                    ("AMaZE (RawTherapee)", format!("{stem}.amaze.png")),
+                    ("RCD (RawTherapee)", format!("{stem}.rcd.png")),
+                    ("LMMSE (RawTherapee)", format!("{stem}.lmmse.png")),
+                    ("DCB (RawTherapee)", format!("{stem}.dcb.png")),
+                    ("DHT (libraw)", format!("{stem}.dng.q11.ppm")),
+                ] {
+                    let i = METHODS.iter().position(|m| m.name == name).unwrap();
+                    let est = if file.ends_with(".ppm") {
+                        kodak::read_ppm16(&dir.join(&file)).unwrap()
+                    } else {
+                        kodak::read_rgb_png(&dir.join(&file), true).unwrap()
+                    };
+                    let mono = est.luminance();
+                    let q = quality(&mono, &truth, 16);
+                    let stored_q = im["demosaic"][i]["psnr_db"].as_f64().unwrap();
+                    assert!(
+                        (q.psnr_db - stored_q).abs() < 1e-6,
+                        "{cond} {stem} {name}: file {:.6} json {:.6}",
+                        q.psnr_db,
+                        stored_q
+                    );
+                    if let Some(pages) = &pages {
+                        let dest = page_dir(pages, luma_rel(cond))
+                            .join("img")
+                            .join(format!("{stem}-{}.png", five_key(name).unwrap()));
+                        kodak::write_gray_png(&dest, &mono).unwrap();
+                    }
+                }
+
+                let sep = separate(&samples_mosaic_of(&rgb, phase, stem), &SeparateParams::default()).unwrap();
+                let mim = mix(&sep, &Weights::default());
+                let q = quality(&mim, &truth, 16);
+                assert!(
+                    (q.psnr_db - mm).abs() < 1e-6,
+                    "{cond} {stem}: today's separation {:.6} json {:.6}",
+                    q.psnr_db,
+                    mm
+                );
+                assert_eq!(
+                    gray_png(&dir.join(format!("{stem}_mimizan.png"))),
+                    gray_of(&mim),
+                    "{cond} {stem}: mimizan png is not today's default"
+                );
+
+                let plate_name = match cond {
+                    "sharp" => "plate_sharp",
+                    "lens" => "plate_lens",
+                    "x2" => "plate_x2",
+                    _ => unreachable!(),
+                };
+                let plate_doc: serde_json::Value = serde_json::from_str(
+                    &std::fs::read_to_string(root.join(format!("out/check-2026-11-16/{plate_name}/plate.json"))).unwrap(),
+                )
+                .unwrap();
+                let pim = plate_doc["images"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|p| p["stem"].as_str() == Some(stem))
+                    .unwrap();
+                let weights = PlateWeights::channels().weights();
+                let measured = Rgb {
+                    r: mix(&sep, &weights[0]),
+                    g: mix(&sep, &weights[1]),
+                    b: mix(&sep, &weights[2]),
+                };
+                let cq = colour_quality(&measured, &rgb, 16);
+                let stored_c = pim["plate"]["cpsnr_db"].as_f64().unwrap();
+                assert!(
+                    (cq.cpsnr_db - stored_c).abs() < 1e-6,
+                    "{cond} {stem}: measured plate {:.6} json {:.6}",
+                    cq.cpsnr_db,
+                    stored_c
+                );
+                for (got, key) in [
+                    (cq.psnr_r_db, "psnr_r_db"),
+                    (cq.psnr_g_db, "psnr_g_db"),
+                    (cq.psnr_b_db, "psnr_b_db"),
+                ] {
+                    let exp = pim["plate"][key].as_f64().unwrap();
+                    assert!((got - exp).abs() < 1e-6, "{cond} {stem} plate {key}");
+                }
+                let [r, g, b] = mix_plate(&sep, &PlateWeights::channels());
+                plate_now += colour_quality(&Rgb { r, g, b }, &rgb, 16).cpsnr_db;
+                if let Some(pages) = &pages {
+                    let luma = page_dir(pages, luma_rel(cond));
+                    let plate = page_dir(pages, &plate_rel(cond));
+                    std::fs::copy(
+                        dir.join(format!("{stem}.dng")),
+                        luma.join("raw").join(format!("{stem}.dng")),
+                    )
+                    .unwrap();
+                    kodak::write_gray_png(&luma.join("img").join(format!("{stem}-original.png")), &truth).unwrap();
+                    kodak::write_gray_png(&luma.join("img").join(format!("{stem}-mimizan.png")), &mim).unwrap();
+                    write_rgb_png(&plate.join("img").join(format!("{stem}-original.png")), &rgb);
+                    write_rgb_png(&plate.join("img").join(format!("{stem}-plate.png")), &measured);
+                }
+                let mut drawn_colour = serde_json::Map::new();
+                // The five colour files are the plate's demosaicers too: same mosaic, same read.
+                for (name, file) in [
+                    ("AMaZE (RawTherapee)", format!("{stem}.amaze.png")),
+                    ("RCD (RawTherapee)", format!("{stem}.rcd.png")),
+                    ("LMMSE (RawTherapee)", format!("{stem}.lmmse.png")),
+                    ("DCB (RawTherapee)", format!("{stem}.dcb.png")),
+                    ("DHT (libraw)", format!("{stem}.dng.q11.ppm")),
+                ] {
+                    let names = plate_doc["methods"].as_array().unwrap();
+                    let i = names.iter().position(|n| n.as_str() == Some(name)).unwrap();
+                    let est = if file.ends_with(".ppm") {
+                        kodak::read_ppm16(&dir.join(&file)).unwrap()
+                    } else {
+                        kodak::read_rgb_png(&dir.join(&file), true).unwrap()
+                    };
+                    let cq = colour_quality(&est, &rgb, 16);
+                    let stored_q = pim["demosaic"][i]["cpsnr_db"].as_f64().unwrap();
+                    let d = (cq.cpsnr_db - stored_q).abs();
+                    if d > 1e-6 {
+                        plate_file_gap.push((
+                            d,
+                            format!("{cond} {stem} {name}: file {:.6} json {:.6}", cq.cpsnr_db, stored_q),
+                        ));
+                    }
+                    for (got, key) in [
+                        (cq.cpsnr_db, "cpsnr_db"),
+                        (cq.psnr_r_db, "psnr_r_db"),
+                        (cq.psnr_g_db, "psnr_g_db"),
+                        (cq.psnr_b_db, "psnr_b_db"),
+                    ] {
+                        let exp = pim["demosaic"][i][key].as_f64().unwrap();
+                        if round2(got) != round2(exp) {
+                            straddles.push(format!(
+                                "{cond} {stem} {name} {key}: file {got:.6} ({:.2}) json {exp:.6} ({:.2})",
+                                round2(got),
+                                round2(exp)
+                            ));
+                        }
+                    }
+                    if pages.is_some() {
+                        drawn_colour.insert(five_key(name).unwrap().to_string(), colour_json(cq));
+                        let dest = page_dir(pages.as_ref().unwrap(), &plate_rel(cond))
+                            .join("img")
+                            .join(format!("{stem}-{}.png", five_key(name).unwrap()));
+                        write_rgb_png(&dest, &est);
+                    }
+                }
+                if pages.is_some() {
+                    let mut sixteen = Vec::new();
+                    for (i, m) in METHODS.iter().enumerate() {
+                        assert_eq!(plate_doc["methods"][i].as_str().unwrap(), m.name);
+                        if m.tool == Tool::Bilinear {
+                            continue;
+                        }
+                        sixteen.push(im["demosaic"][i]["psnr_db"].as_f64().unwrap());
+                    }
+                    luma_pics.push(serde_json::json!({
+                        "name": stem,
+                        "width": rgb.width(),
+                        "height": rgb.height(),
+                        "mimizan": mm,
+                        "amaze": im["demosaic"][METHODS.iter().position(|m| m.name == "AMaZE (RawTherapee)").unwrap()]["psnr_db"].as_f64().unwrap(),
+                        "rcd": im["demosaic"][METHODS.iter().position(|m| m.name == "RCD (RawTherapee)").unwrap()]["psnr_db"].as_f64().unwrap(),
+                        "lmmse": im["demosaic"][METHODS.iter().position(|m| m.name == "LMMSE (RawTherapee)").unwrap()]["psnr_db"].as_f64().unwrap(),
+                        "dcb": im["demosaic"][METHODS.iter().position(|m| m.name == "DCB (RawTherapee)").unwrap()]["psnr_db"].as_f64().unwrap(),
+                        "dht": im["demosaic"][METHODS.iter().position(|m| m.name == "DHT (libraw)").unwrap()]["psnr_db"].as_f64().unwrap(),
+                        "sixteen": sixteen,
+                    }));
+                    let mut plate_sixteen = Vec::new();
+                    for (i, m) in METHODS.iter().enumerate() {
+                        if m.tool == Tool::Bilinear {
+                            continue;
+                        }
+                        if let Some(key) = five_key(m.name) {
+                            plate_sixteen.push(drawn_colour[key].clone());
+                        } else {
+                            let q = &pim["demosaic"][i];
+                            plate_sixteen.push(serde_json::json!({
+                                "cpsnr": q["cpsnr_db"].as_f64().unwrap(),
+                                "r": q["psnr_r_db"].as_f64().unwrap(),
+                                "g": q["psnr_g_db"].as_f64().unwrap(),
+                                "b": q["psnr_b_db"].as_f64().unwrap(),
+                            }));
+                        }
+                    }
+                    plate_pics.push(serde_json::json!({
+                        "name": stem,
+                        "width": rgb.width(),
+                        "height": rgb.height(),
+                        "plate": colour_json(cq),
+                        "amaze": drawn_colour["amaze"],
+                        "rcd": drawn_colour["rcd"],
+                        "lmmse": drawn_colour["lmmse"],
+                        "dcb": drawn_colour["dcb"],
+                        "dht": drawn_colour["dht"],
+                        "sixteen": plate_sixteen,
+                    }));
+                }
+            }
+            if let Some(pages) = &pages {
+                let names: Vec<&str> =
+                    METHODS.iter().filter(|m| m.tool != Tool::Bilinear).map(|m| m.name).collect();
+                let luma_doc = serde_json::json!({
+                    "family": "luminance",
+                    "condition": cond,
+                    "border": 16,
+                    "sixteenNames": names,
+                    "pictures": luma_pics,
+                });
+                let plate_doc = serde_json::json!({
+                    "family": "plate",
+                    "condition": cond,
+                    "border": 16,
+                    "sixteenNames": names,
+                    "pictures": plate_pics,
+                });
+                std::fs::write(
+                    page_dir(pages, luma_rel(cond)).join("images.json"),
+                    serde_json::to_string_pretty(&luma_doc).unwrap(),
+                )
+                .unwrap();
+                std::fs::write(
+                    page_dir(pages, &plate_rel(cond)).join("images.json"),
+                    serde_json::to_string_pretty(&plate_doc).unwrap(),
+                )
+                .unwrap();
+            }
+            assert_eq!(wins, wins_pub, "{cond}: pictures at or above every one of the sixteen");
+            assert_eq!(false_wins, 0, "{cond}: the five must not hide a loss to the other eleven");
+            let now_mean = plate_now / 24.0;
+            let published_plate = match cond {
+                "sharp" => 33.46,
+                "lens" => 44.98,
+                "x2" => 47.24,
+                _ => unreachable!(),
+            };
+            plate_now_means.push((cond, now_mean));
+            eprintln!("{cond}: plate as the program mixes it now {now_mean:.4}, published table {published_plate:.2}");
+            assert!(
+                (now_mean - published_plate).abs() > 0.005,
+                "{cond}: lifting a negative channel no longer moves the published plate ({now_mean:.4})"
+            );
+            all_straddles.extend(straddles);
+        }
+
+        for (dir, c, r, g, b, wins_pub) in plate_pub {
+            let doc: serde_json::Value = serde_json::from_str(
+                &std::fs::read_to_string(root.join(format!("out/check-2026-11-16/{dir}/plate.json"))).unwrap(),
+            )
+            .unwrap();
+            let ims = doc["images"].as_array().unwrap();
+            assert_eq!(ims.len(), 24);
+            let mean = |key: &str| ims.iter().map(|im| im["plate"][key].as_f64().unwrap()).sum::<f64>() / 24.0;
+            assert_eq!(round2(mean("cpsnr_db")), c, "{dir} cpsnr");
+            assert_eq!(round2(mean("psnr_r_db")), r, "{dir} R");
+            assert_eq!(round2(mean("psnr_g_db")), g, "{dir} G");
+            assert_eq!(round2(mean("psnr_b_db")), b, "{dir} B");
+            let names = doc["methods"].as_array().unwrap();
+            let mut wins = 0usize;
+            for im in ims {
+                let mm = im["plate"]["cpsnr_db"].as_f64().unwrap();
+                let best = (0..names.len())
+                    .filter(|i| names[*i].as_str() != Some("Bilinear") && !im["demosaic"][*i].is_null())
+                    .map(|i| im["demosaic"][i]["cpsnr_db"].as_f64().unwrap())
+                    .fold(f64::NEG_INFINITY, f64::max);
+                if mm >= best {
+                    wins += 1;
+                }
+            }
+            assert_eq!(wins, wins_pub, "{dir}");
+        }
+        plate_file_gap.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
+        let over = plate_file_gap.iter().filter(|(d, _)| *d >= 0.01).count();
+        eprintln!(
+            "plate files against the November table: {} differ by more than 1e-6, {} by at least 0.01 dB, {} round to another 0.01",
+            plate_file_gap.len(),
+            over,
+            all_straddles.len()
+        );
+        for (d, line) in plate_file_gap.iter().take(12) {
+            eprintln!("  {d:.4} dB  {line}");
+        }
+        for line in all_straddles.iter().take(12) {
+            eprintln!("  round  {line}");
+        }
+        // The program's later lift of a negative channel is not the published
+        // plate. These are the means of that later mix on the same mosaics.
+        for (cond, published_now) in [("sharp", 33.35), ("lens", 44.97), ("x2", 47.01)] {
+            let got = plate_now_means.iter().find(|(c, _)| *c == cond).unwrap().1;
+            assert_eq!(round2(got), published_now, "{cond}: plate after the lift");
+        }
+        // October's LibRaw files and the November plate table agree except
+        // three DHT frames. One of those, kodim18 pixel-sharp, moves 0.011 dB.
+        assert!(plate_file_gap.iter().all(|(_, line)| line.contains("DHT (libraw)")));
+        assert_eq!(plate_file_gap.len(), 3, "{plate_file_gap:?}");
+        assert_eq!(over, 1);
+        assert!(plate_file_gap[0].1.starts_with("sharp kodim18 DHT"));
+        assert!(plate_file_gap[0].0 < 0.012, "{}", plate_file_gap[0].0);
+        assert_eq!(all_straddles.len(), 6, "{all_straddles:?}");
+    }
+
+    fn round2(v: f64) -> f64 {
+        (v * 100.0).round() / 100.0
+    }
+
+    fn prepare(
+        file: &std::path::Path,
+        scale: usize,
+        blur: f64,
+        phase: mimizan_core::cfa::BayerPhase,
+        stem: &str,
+    ) -> (mimizan_core::synth::Rgb, Vec<u16>) {
+        use mimizan_core::kodak::{self};
+        use mimizan_core::plane::Plane;
+        use mimizan_core::synth::Rgb;
+        let mut rgb = kodak::load_srgb8(file).unwrap();
+        if scale > 1 {
+            let up = |p: &Plane| mimizan_core::resize::resize(p, p.width * scale, p.height * scale);
+            rgb = Rgb { r: up(&rgb.r), g: up(&rgb.g), b: up(&rgb.b) };
+        }
+        if blur > 0.0 {
+            let bl = |p: &Plane| mimizan_core::usm::gaussian_blur(p, blur);
+            rgb = Rgb { r: bl(&rgb.r), g: bl(&rgb.g), b: bl(&rgb.b) };
+        }
+        let fb = kodak::mosaic_rgb(&rgb, phase, kodak::quantisation_noise(), stem);
+        (rgb, fb.samples)
+    }
+
+    fn samples_mosaic_of(
+        rgb: &mimizan_core::synth::Rgb,
+        phase: mimizan_core::cfa::BayerPhase,
+        stem: &str,
+    ) -> mimizan_core::ingest::Mosaic {
+        mimizan_core::kodak::mosaic_rgb(rgb, phase, mimizan_core::kodak::quantisation_noise(), stem).mosaic
+    }
+
+    fn gray_of(p: &mimizan_core::plane::Plane) -> Vec<u8> {
+        use mimizan_core::kodak::srgb_encode;
+        p.data.iter().map(|&v| (srgb_encode(v) * 255.0).round() as u8).collect()
+    }
+
+    fn gray_png(path: &std::path::Path) -> Vec<u8> {
+        image::open(path).unwrap().to_luma8().into_raw()
+    }
+
+    fn dng_samples(path: &std::path::Path) -> (Vec<u8>, Vec<u16>) {
+        let b = std::fs::read(path).unwrap();
+        let u16_at = |o: usize| u16::from_le_bytes([b[o], b[o + 1]]);
+        let u32_at = |o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+        assert_eq!(&b[0..4], b"II*\x00", "{}", path.display());
+        let ifd = u32_at(4) as usize;
+        let n = u16_at(ifd) as usize;
+        let mut cfa = Vec::new();
+        let mut strip_off = 0usize;
+        let mut strip_len = 0usize;
+        let mut photometric = 0u16;
+        for i in 0..n {
+            let e = ifd + 2 + 12 * i;
+            let (tag, count, val) = (u16_at(e), u32_at(e + 4), e + 8);
+            match tag {
+                262 => photometric = u16_at(val),
+                273 => strip_off = u32_at(val) as usize,
+                279 => strip_len = u32_at(val) as usize,
+                33422 => {
+                    assert_eq!(count, 4);
+                    cfa = b[val..val + 4].to_vec();
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(photometric, 32803, "{}", path.display());
+        assert_eq!(strip_off + strip_len, b.len(), "{}", path.display());
+        let samples = (0..strip_len / 2).map(|i| u16_at(strip_off + 2 * i)).collect();
+        (cfa, samples)
+    }
+
+    fn luma_rel(cond: &str) -> &'static str {
+        match cond {
+            "lens" => "",
+            "sharp" => "pixel",
+            "x2" => "x2",
+            _ => unreachable!(),
+        }
+    }
+
+    fn plate_rel(cond: &str) -> String {
+        match cond {
+            "lens" => "plate".to_string(),
+            "sharp" => "plate/pixel".to_string(),
+            "x2" => "plate/x2".to_string(),
+            _ => unreachable!(),
+        }
+    }
+
+    fn page_dir(root: &std::path::Path, rel: &str) -> std::path::PathBuf {
+        if rel.is_empty() { root.to_path_buf() } else { root.join(rel) }
+    }
+
+    fn five_key(name: &str) -> Option<&'static str> {
+        Some(match name {
+            "AMaZE (RawTherapee)" => "amaze",
+            "RCD (RawTherapee)" => "rcd",
+            "LMMSE (RawTherapee)" => "lmmse",
+            "DCB (RawTherapee)" => "dcb",
+            "DHT (libraw)" => "dht",
+            _ => return None,
+        })
+    }
+
+    fn colour_json(q: mimizan_core::kodak::ColourQuality) -> serde_json::Value {
+        serde_json::json!({ "cpsnr": q.cpsnr_db, "r": q.psnr_r_db, "g": q.psnr_g_db, "b": q.psnr_b_db })
+    }
+
+    fn write_rgb_png(path: &std::path::Path, rgb: &mimizan_core::synth::Rgb) {
+        use mimizan_core::kodak::srgb_encode;
+        let (w, h) = (rgb.width(), rgb.height());
+        let mut buf = vec![0u8; w * h * 3];
+        for i in 0..w * h {
+            buf[3 * i] = (srgb_encode(rgb.r.data[i]) * 255.0).round() as u8;
+            buf[3 * i + 1] = (srgb_encode(rgb.g.data[i]) * 255.0).round() as u8;
+            buf[3 * i + 2] = (srgb_encode(rgb.b.data[i]) * 255.0).round() as u8;
+        }
+        image::save_buffer(path, &buf, w as u32, h as u32, image::ColorType::Rgb8).unwrap();
+    }
+}
