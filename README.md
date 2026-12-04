@@ -34,6 +34,8 @@ To crack the puzzle, I spent a long time researching and testing with the AI mod
 
 On a Fuji file I estimate the color, and the tests so far suggest this may be the best Fuji RAW demosaicer out there. I do the same when you turn demosaicing on for a Bayer image. Either way, the darkroom stays.
 
+The Kodak set is the check: the original, RawTherapee’s Markesteijn, and Mimizan, same pixels and the measured numbers. [docs/xtrans/index.html](docs/xtrans/index.html).
+
 Behind all of this is a philosophy I call **Medium Reality**. Noise and hot pixels belong to the sensor—they are real physical artifacts, so I don’t remove them. Lens fringing and geometric distortions belong to the optics—they are part of the character of that specific lens, so I leave them untouched. I treat the digital sensor just like analog film to keep the output honest and authentic. Mimizan is a developer, not an editor or image manipulator. If a bright hot pixel ever bothers you in a specific shot, simply export the TIFF and retouch it by hand in GIMP or another pixel editor—just like spotting dust on a darkroom print.
 
 I kept the enlarger small on purpose. There you have the grade, the time, the tint, and the work of your hands. Those can make a stronger print out of a weak negative, but they can’t conjure up a photograph that was never taken. I want the thinking done when you release the shutter.
@@ -74,6 +76,8 @@ A signed build of the desktop app is uploaded to App Store Connect. The same pap
 A short handbook for the desktop app: [docs/HANDBOOK.md](docs/HANDBOOK.md).
 
 The method, the measurements and the command are in [the longer account](docs/README-archive.md).
+
+The Kodak comparison is [docs/xtrans/index.html](docs/xtrans/index.html).
 
 Free software, GPL-3.0-or-later.
 
