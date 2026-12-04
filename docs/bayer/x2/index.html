@@ -49,6 +49,7 @@
 <main>
   <h1>Bayer luminance, twice the size</h1>
   <p>Twenty-four pictures, enlarged with Lanczos-3 to twice the width and height before sampling, and not blurred. This is a 48&nbsp;MP sensor seen from the distance of 12&nbsp;MP. The grey is the luminance (R&nbsp;+&nbsp;2G&nbsp;+&nbsp;B)&nbsp;/&nbsp;4, in sRGB.</p>
+  <p>The separation is a measurement. Every pixel is a sum of sensor values, not an interpolated colour. That is the point of it, not a higher score. On this set it stands with the best demosaicers in places and ahead of them in places. On the pixel-sharp pictures it is behind. It has artifacts of its own, and they are in these pictures.</p>
   <p class="muted">The score is on sRGB codes 0…255. A border of 16&nbsp;px is left out. AMaZE, RCD, LMMSE and DCB are RawTherapee 5.11. DCB ran with RawTherapee’s own settings, two iterations and enhance on. DHT is LibRaw, <span class="mono">dcraw_emu -q 11</span>. Sharpening, edge sharpen, microcontrast, impulse and pyramid denoise, defringe, chromatic aberration and the tone curve were off, and the input profile was none. LibRaw’s DCB is a different program and is not shown. Eleven further demosaicers were measured and are not drawn. The count is against all sixteen, so a picture where one of those eleven wins is a loss. The ports inside this program were not used. Mimizan is the default separation. The number is the whole frame apart from that border. Moving over the picture does not change it.</p>
   
   
@@ -937,9 +938,9 @@ const delta = mean(rows, OURS, channels[0]) - means16[bestI];
 const gap = Math.abs(delta).toFixed(1);
 const bestName = data.sixteenNames[bestI];
 const count = ahead + " of " + rows.length;
-document.getElementById("lead").textContent = delta > 0
-  ? LABELS[OURS] + " leads the sixteen by " + gap + " dB on the mean, ahead of every one of them on " + count + ". The best of the others is " + bestName + "."
-  : LABELS[OURS] + " is behind the best of the sixteen by " + gap + " dB on the mean, ahead of every one of them on " + count + ". That best is " + bestName + ".";
+const where = delta > 0 ? "above" : "behind";
+document.getElementById("lead").textContent =
+  LABELS[OURS] + " is " + gap + " dB " + where + " the best of the sixteen on the mean, " + bestName + ", and ahead of every one of them on " + count + ".";
 
 const SPAN = 256;
 let zoom = 2;

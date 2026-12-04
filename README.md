@@ -22,15 +22,15 @@ At first, only monochrome came out of this: you simply toss out the separated co
 
 Only later did I stumble across a report on Prokudin-Gorsky and notice the parallels to historical three-color plates—which gave me the idea to turn it into a color image as well, because everything needed for it was already right there: you take that exact same luminance and simply mix the separated color components back in three times with different weightings for red, green, and blue.
 
-Every pixel is made purely of measured sensor values with no guessed intermediates—so you get full luminance sharpness, while the colors are inherently softer than the luminance, which also matches how human vision works.
+Every pixel of the separation is a measured sum of sensor values, not an interpolated colour. The colours are softer than the luminance, which matches how human vision works.
 
-The big advantage is that because nothing is interpolated, typical demosaicing artifacts like stair-stepped edges or false color patterns stay out of the picture, and behind a real lens you often even get cleaner luminance detail than with classical methods.
+The point of the separation is that measurement, not a higher score. It can stand with the best demosaicers and it is ahead of them in places. On pixel-sharp pictures it is behind. The separation has artifacts of its own.
 
 It’s a bit like analog tripack color film, where fine detail is sharper than the color, and like working with negatives and exposure—just extracted completely digitally from the sensor values rather than real film.
 
 The basic principle already existed in theory from researchers like Alleysson, Süsstrunk, Hérault, and Dubois, though it wasn’t really practical for a long time—so for Mimizan I added extra steps like pre-separation white balance, directional filtering, a structure tensor, a coherence ring, and a saturation ceiling to make the whole thing actually usable in practice.
 
-To crack the puzzle, I spent a long time researching and testing with the AI models Fable 5.1 and 5.2 until the method caught up with classical demosaicers and even surpassed them in certain areas.
+To crack the puzzle, I spent a long time researching and testing with the AI models Fable 5.1 and 5.2 until the method caught up with classical demosaicers and moved ahead of them in places.
 
 On a Fuji file I estimate the color, and the tests so far suggest this may be the best Fuji RAW demosaicer out there. I do the same when you turn demosaicing on for a Bayer image. Either way, the darkroom stays.
 
