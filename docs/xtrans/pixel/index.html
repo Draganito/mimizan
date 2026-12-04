@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>X-Trans on the Kodak set</title>
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #1c1915;
+    --muted: #5c564c;
+    --line: #d9d2c5;
+    --paper: #f6f3ec;
+    --card: #fffdf8;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 17px/1.5 "Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif;
+  }
+  main { max-width: 1180px; margin: 0 auto; padding: 40px 28px 80px; }
+  h1 { font-weight: 500; font-size: 32px; letter-spacing: -0.02em; margin: 0 0 12px; }
+  h2 { font-weight: 500; font-size: 18px; margin: 36px 0 8px; }
+  p { margin: 0 0 12px; max-width: 68ch; }
+  .muted { color: var(--muted); }
+  table {
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+    font-family: ui-monospace, "Cascadia Mono", "Source Code Pro", monospace;
+    font-size: 13px;
+    margin: 8px 0 4px;
+  }
+  th, td { text-align: right; padding: 4px 14px 4px 0; }
+  th:first-child, td:first-child { text-align: left; padding-right: 22px; }
+  th { font-weight: 500; color: var(--muted); }
+  .warn { color: #8a1f11; }
+  .pic { margin: 42px 0 0; padding-top: 28px; border-top: 1px solid var(--line); }
+  .pic h2 { margin-top: 0; }
+  .master {
+    position: relative;
+    display: inline-block;
+    margin: 4px 0 16px;
+    cursor: crosshair;
+    max-width: 100%;
+  }
+  .master img { display: block; image-rendering: pixelated; }
+  .box {
+    position: absolute;
+    border: 1px solid #c4512c;
+    box-shadow: 0 0 0 1px rgba(255, 253, 248, 0.85);
+    pointer-events: none;
+  }
+  .where { margin: -8px 0 14px; }
+  .zoom { display: flex; gap: 8px; align-items: center; margin: 0 0 18px; }
+  .zoom button {
+    font: 13px/1 ui-monospace, "Cascadia Mono", "Source Code Pro", monospace;
+    background: transparent;
+    color: var(--ink);
+    border: 1px solid var(--line);
+    padding: 6px 12px;
+    cursor: pointer;
+  }
+  .zoom button[aria-pressed="true"],
+  .zoom a[aria-current="page"] {
+    background: var(--ink);
+    color: var(--paper);
+    border-color: var(--ink);
+  }
+  .zoom a {
+    font: 13px/1 ui-monospace, "Cascadia Mono", "Source Code Pro", monospace;
+    background: transparent;
+    color: var(--ink);
+    border: 1px solid var(--line);
+    padding: 6px 12px;
+    text-decoration: none;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: repeat(4, max-content);
+    gap: 22px;
+    align-items: start;
+    overflow-x: auto;
+    max-width: 100%;
+  }
+  figure { margin: 0; }
+  button.loupe {
+    display: block;
+    padding: 0;
+    border: 1px solid var(--line);
+    background: var(--card);
+    overflow: hidden;
+    cursor: zoom-in;
+  }
+  button.loupe img { display: block; image-rendering: pixelated; max-width: none; }
+  figcaption { margin-top: 8px; }
+  figcaption strong { display: block; font-weight: 500; font-size: 15px; }
+  .nums {
+    margin-top: 4px;
+    color: var(--muted);
+    font-family: ui-monospace, "Cascadia Mono", "Source Code Pro", monospace;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.45;
+  }
+  #popup {
+    position: fixed;
+    inset: 0;
+    background: rgba(28, 25, 21, 0.72);
+    display: flex;
+    flex-direction: column;
+    z-index: 2;
+  }
+  #popup[hidden] { display: none; }
+  #bar {
+    display: flex;
+    gap: 16px;
+    align-items: baseline;
+    padding: 10px 16px;
+    background: var(--card);
+    color: var(--ink);
+    font-family: ui-monospace, "Cascadia Mono", "Source Code Pro", monospace;
+    font-size: 13px;
+  }
+  #bar button {
+    margin-left: auto;
+    font: inherit;
+    background: transparent;
+    border: 1px solid var(--line);
+    padding: 4px 10px;
+    cursor: pointer;
+  }
+  #stage { flex: 1; overflow: auto; background: #111; }
+  #stage img { image-rendering: pixelated; display: block; }
+</style>
+</head>
+<body>
+<main>
+  <h1>X-Trans on the Kodak set</h1>
+  <p>Twenty-four pictures. Each was left pixel-sharp, sampled on the Fuji X-Trans tile, quantised to 16&nbsp;bit, and developed three ways from that same mosaic. No blur. The colour on screen is the original’s sRGB. No grade, no paper, no extra sharpening.</p>
+  <p class="muted">CPSNR and the PSNR of each channel are on sRGB codes 0…255. A border of 16&nbsp;px is left out. The balance is 1, 1, 1, and nothing is treated as burnt. RawTherapee 5.11 runs Markesteijn’s 3-pass, and the 3-pass with false-colour suppression&nbsp;3. Suppression&nbsp;3 is the setting that lowers the score: it takes out colour the original still has, most of all blue. Adobe, Iridient and Capture One were not measured.</p>
+  <h2>The whole set</h2>
+  <p class="muted" id="mean-note">The means are the average of the twenty-four pictures on this page.</p>
+  <table id="means">
+    <thead><tr><th>Method</th><th>CPSNR</th><th>R</th><th>G</th><th>B</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <p class="muted" id="lead"></p>
+  <p class="muted">Twice the size is not drawn: Mimizan 48.89 against the 3-pass at 43.05, +5.8&nbsp;dB, 24/24.</p>
+  <p class="zoom" id="condition">
+    <a href="../">Behind a lens</a>
+    <a href="./" aria-current="page">Pixel-sharp</a>
+  </p>
+  <p class="muted">The original sits at 100%, one image pixel to one screen pixel. Move over it and that place is drawn below in all four pictures, the same pixels in each. Choose 200%, 400% or 800%. The frame on the original is the area shown. The numbers belong to the whole picture. Click a picture to open it; the scroll wheel zooms that view from 100% to 200%.</p>
+  <p class="zoom" id="zoom">
+    <button type="button" data-zoom="2" aria-pressed="true">200%</button>
+    <button type="button" data-zoom="4" aria-pressed="false">400%</button>
+    <button type="button" data-zoom="8" aria-pressed="false">800%</button>
+  </p>
+  <div id="sheet"></div>
+</main>
+<div id="popup" hidden>
+  <div id="bar">
+    <span id="popmeta"></span>
+    <button type="button" id="close">Close</button>
+  </div>
+  <div id="stage"><img id="full" alt=""></div>
+</div>
+<script id="measurements" type="application/json">
+{
+  "condition": "pixel-sharp",
+  "border": 16,
+  "crop": 192,
+  "pictures": [
+    {"name":"kodim01","width":766,"height":508,"x":432,"y":72,"side":192,"markesteijn":{"cpsnr":31.4755737050,"r":30.7891218020,"g":32.4920101492,"b":31.3159679879},"suppression":{"cpsnr":30.5704594586,"r":32.6372065275,"g":33.4218026714,"b":27.8752689699},"mimizan":{"cpsnr":39.4302599004,"r":38.4522705033,"g":41.4536512099,"b":38.9385809650}},
+    {"name":"kodim02","width":766,"height":508,"x":152,"y":72,"side":192,"markesteijn":{"cpsnr":31.1675589987,"r":27.1166458717,"g":38.6403680807,"b":36.7029922827},"suppression":{"cpsnr":28.1655449458,"r":32.9363968581,"g":28.7791193734,"b":25.6166978160},"mimizan":{"cpsnr":40.0884842047,"r":38.3493331652,"g":42.8914644010,"b":40.1627284778}},
+    {"name":"kodim03","width":766,"height":508,"x":16,"y":40,"side":192,"markesteijn":{"cpsnr":36.8658173572,"r":37.6075538302,"g":41.5581184588,"b":34.2709369582},"suppression":{"cpsnr":32.3329748536,"r":36.6937039597,"g":38.8619708204,"b":28.5105676779},"mimizan":{"cpsnr":42.5708032505,"r":42.0404180888,"g":45.3923583622,"b":41.2742435331}},
+    {"name":"kodim04","width":508,"height":766,"x":200,"y":16,"side":192,"markesteijn":{"cpsnr":35.2975712263,"r":32.4760736110,"g":38.8593566678,"b":37.2039266972},"suppression":{"cpsnr":32.0650894036,"r":32.2869957787,"g":32.0963931448,"b":31.8243624197},"mimizan":{"cpsnr":40.5022015576,"r":38.7572813193,"g":43.0045789383,"b":40.7548753639}},
+    {"name":"kodim05","width":766,"height":508,"x":320,"y":24,"side":192,"markesteijn":{"cpsnr":31.1366012633,"r":29.7713006451,"g":33.8316743607,"b":30.7505608032},"suppression":{"cpsnr":30.0726322903,"r":31.1568604828,"g":33.6687564969,"b":27.5586273685},"mimizan":{"cpsnr":37.6152800096,"r":37.0756562244,"g":40.0433409934,"b":36.4893510220}},
+    {"name":"kodim06","width":766,"height":508,"x":16,"y":168,"side":192,"markesteijn":{"cpsnr":34.0113887674,"r":33.6287657301,"g":35.1985442210,"b":33.4154675145},"suppression":{"cpsnr":31.5763289311,"r":34.3976169524,"g":36.0599745758,"b":28.3096801902},"mimizan":{"cpsnr":39.2775238544,"r":38.7213376069,"g":41.8497923140,"b":38.1037828696}},
+    {"name":"kodim07","width":766,"height":508,"x":320,"y":144,"side":192,"markesteijn":{"cpsnr":37.9646680321,"r":37.7627807975,"g":40.9809699716,"b":36.3416925374},"suppression":{"cpsnr":33.8994735216,"r":37.1008922366,"g":39.5667768772,"b":30.3769945571},"mimizan":{"cpsnr":42.2610786621,"r":41.5472657364,"g":44.6328975636,"b":41.3192556749}},
+    {"name":"kodim08","width":766,"height":508,"x":80,"y":184,"side":192,"markesteijn":{"cpsnr":29.9021671556,"r":28.9549159001,"g":31.8221592327,"b":29.4349376062},"suppression":{"cpsnr":30.2915629716,"r":30.7683893830,"g":32.7212620436,"b":28.4376644835},"mimizan":{"cpsnr":35.9573784019,"r":35.1077088796,"g":38.2298050346,"b":35.1971216940}},
+    {"name":"kodim09","width":508,"height":766,"x":96,"y":504,"side":192,"markesteijn":{"cpsnr":38.1572215982,"r":38.1005468954,"g":39.9242168076,"b":36.9477626239},"suppression":{"cpsnr":36.4400860906,"r":37.8300716384,"g":40.2935563934,"b":33.7400018199},"mimizan":{"cpsnr":42.1396700719,"r":41.8269421159,"g":44.4303248540,"b":40.8841298697}},
+    {"name":"kodim10","width":508,"height":766,"x":288,"y":520,"side":192,"markesteijn":{"cpsnr":38.2811096701,"r":37.8817602748,"g":39.9814777009,"b":37.3903273144},"suppression":{"cpsnr":37.7109477879,"r":37.3319959760,"g":39.7606672465,"b":36.6217545332},"mimizan":{"cpsnr":41.5008124534,"r":40.9447898999,"g":43.9208962345,"b":40.3927977832}},
+    {"name":"kodim11","width":766,"height":508,"x":336,"y":152,"side":192,"markesteijn":{"cpsnr":33.6941407401,"r":32.6811260738,"g":35.4474675826,"b":33.4024785486},"suppression":{"cpsnr":32.3491380465,"r":31.9956864148,"g":35.3452734339,"b":30.8459407171},"mimizan":{"cpsnr":39.4957367276,"r":38.0675662794,"g":41.9368818946,"b":39.3228198756}},
+    {"name":"kodim12","width":766,"height":508,"x":344,"y":64,"side":192,"markesteijn":{"cpsnr":39.5082828463,"r":39.0309773152,"g":41.1119178802,"b":38.7434174094},"suppression":{"cpsnr":37.7333119269,"r":38.7666853361,"g":41.0168159206,"b":35.3222389599},"mimizan":{"cpsnr":42.5392024145,"r":41.5830347524,"g":45.0482496539,"b":41.7744522743}},
+    {"name":"kodim13","width":766,"height":508,"x":488,"y":232,"side":192,"markesteijn":{"cpsnr":27.0284878890,"r":26.8146128165,"g":28.4582868802,"b":26.1293011846},"suppression":{"cpsnr":26.9939833492,"r":28.6447732117,"g":29.6618733046,"b":24.5015211950},"mimizan":{"cpsnr":35.3515396493,"r":35.5432710400,"g":37.5229305397,"b":33.7780437525}},
+    {"name":"kodim14","width":766,"height":508,"x":104,"y":128,"side":192,"markesteijn":{"cpsnr":32.1333421873,"r":31.2571177617,"g":34.8370599677,"b":31.1995606975},"suppression":{"cpsnr":28.9426827825,"r":29.8962526116,"g":32.8102444416,"b":26.4221673432},"mimizan":{"cpsnr":36.9632503900,"r":35.9292196675,"g":39.7620312553,"b":36.1489985791}},
+    {"name":"kodim15","width":766,"height":508,"x":192,"y":152,"side":192,"markesteijn":{"cpsnr":35.0055791022,"r":32.9274550670,"g":38.0938569323,"b":35.4862035062},"suppression":{"cpsnr":32.3105202951,"r":32.4514737349,"g":33.0187893431,"b":31.5828184319},"mimizan":{"cpsnr":39.8960774886,"r":38.1411159635,"g":42.6366191092,"b":40.0283059050}},
+    {"name":"kodim16","width":766,"height":508,"x":472,"y":280,"side":192,"markesteijn":{"cpsnr":37.9282085098,"r":37.8557106317,"g":39.1796664474,"b":37.0167320302},"suppression":{"cpsnr":37.1248968276,"r":38.9385699139,"g":40.4435570909,"b":34.3933704106},"mimizan":{"cpsnr":42.9217182266,"r":42.4306984108,"g":45.4595236357,"b":41.7066718338}},
+    {"name":"kodim17","width":508,"height":766,"x":176,"y":80,"side":192,"markesteijn":{"cpsnr":35.5286718370,"r":35.9347289249,"g":37.3977364347,"b":33.9480925124},"suppression":{"cpsnr":34.8210246095,"r":36.6236183763,"g":38.3623157121,"b":32.0397922514},"mimizan":{"cpsnr":41.0338333654,"r":41.2810879391,"g":43.3469780966,"b":39.3657503468}},
+    {"name":"kodim18","width":508,"height":766,"x":16,"y":224,"side":192,"markesteijn":{"cpsnr":30.7687533192,"r":30.1990720099,"g":32.6442082036,"b":29.9390326801},"suppression":{"cpsnr":29.4222094433,"r":31.4178875827,"g":33.3614022958,"b":26.4892601877},"mimizan":{"cpsnr":37.4202624710,"r":37.0055172988,"g":39.6663366124,"b":36.2688460397}},
+    {"name":"kodim19","width":508,"height":766,"x":200,"y":376,"side":192,"markesteijn":{"cpsnr":34.9179868466,"r":34.9734026660,"g":36.5385828113,"b":33.6987097888},"suppression":{"cpsnr":30.4868643377,"r":34.3751736645,"g":37.5116558509,"b":26.6971993619},"mimizan":{"cpsnr":40.7815212418,"r":40.2098175722,"g":43.0894330703,"b":39.7382519676}},
+    {"name":"kodim20","width":766,"height":508,"x":192,"y":248,"side":192,"markesteijn":{"cpsnr":35.9428114894,"r":35.9467657060,"g":37.9663473129,"b":34.5649585463},"suppression":{"cpsnr":34.2666020548,"r":37.0055793811,"g":38.9970251869,"b":30.9801813899},"mimizan":{"cpsnr":41.1545452801,"r":41.7411275780,"g":44.2816816844,"b":39.0071308500}},
+    {"name":"kodim21","width":766,"height":508,"x":144,"y":272,"side":192,"markesteijn":{"cpsnr":31.7094897454,"r":32.3568163332,"g":33.9806622540,"b":29.8182073048},"suppression":{"cpsnr":31.6394066916,"r":33.2681305376,"g":35.1066705806,"b":28.9380560558},"mimizan":{"cpsnr":39.6909950155,"r":39.8214970872,"g":42.3989048659,"b":37.9488042209}},
+    {"name":"kodim22","width":766,"height":508,"x":120,"y":120,"side":192,"markesteijn":{"cpsnr":34.2061002687,"r":34.3503444814,"g":35.9486028657,"b":32.8606024822},"suppression":{"cpsnr":31.7879279188,"r":34.0800486897,"g":36.1450418331,"b":28.6843815109},"mimizan":{"cpsnr":38.3141143764,"r":37.9150000573,"g":40.3922172365,"b":37.2283502711}},
+    {"name":"kodim23","width":766,"height":508,"x":112,"y":168,"side":192,"markesteijn":{"cpsnr":37.2690935542,"r":36.9372769404,"g":41.8788681955,"b":35.2972682364},"suppression":{"cpsnr":33.5905605900,"r":35.8992893798,"g":38.8999488551,"b":30.3315983240},"mimizan":{"cpsnr":43.2760182821,"r":42.4141612638,"g":45.6268286743,"b":42.4896580133}},
+    {"name":"kodim24","width":766,"height":508,"x":376,"y":16,"side":192,"markesteijn":{"cpsnr":30.1145485940,"r":30.5511982332,"g":31.5628197405,"b":28.7181986910},"suppression":{"cpsnr":30.0393170165,"r":31.6366478000,"g":32.5483768628,"b":27.6174464906},"mimizan":{"cpsnr":35.3231204586,"r":35.6409095694,"g":38.1108385807,"b":33.4358969476}}
+  ]
+}
+</script>
+<script>
+const PUBLISHED = {
+  markesteijn: { cpsnr: 34.17, r: 33.58, g: 36.60, b: 33.52 },
+  suppression: { cpsnr: 32.28, r: 34.09, g: 35.77, b: 29.74 },
+  mimizan: { cpsnr: 39.81, r: 39.19, g: 42.30, b: 38.82 }
+};
+
+const LABELS = {
+  original: "Kodak original",
+  markesteijn: "Markesteijn 3-pass",
+  suppression: "Markesteijn 3-pass, suppression 3",
+  mimizan: "Mimizan"
+};
+
+function db(v) {
+  return Number(v).toFixed(2);
+}
+
+function mean(rows, key, channel) {
+  let s = 0;
+  for (const row of rows) s += row[key][channel];
+  return s / rows.length;
+}
+
+function fit(img, scale) {
+  const dpr = window.devicePixelRatio || 1;
+  img.style.width = (img.naturalWidth / dpr) * scale + "px";
+  img.style.height = (img.naturalHeight / dpr) * scale + "px";
+}
+
+function nums(q) {
+  return "CPSNR " + db(q.cpsnr) + "<br>R " + db(q.r) + " &nbsp; G " + db(q.g) + " &nbsp; B " + db(q.b);
+}
+
+const popup = document.getElementById("popup");
+const full = document.getElementById("full");
+const stage = document.getElementById("stage");
+let scale = 1;
+let pop = null;
+
+function openPicture(src, caption, origin) {
+  pop = { src, caption, origin };
+  scale = 1;
+  full.alt = caption;
+  const place = () => {
+    fit(full, scale);
+    requestAnimationFrame(() => {
+      const dpr = window.devicePixelRatio || 1;
+      stage.scrollLeft = origin.x / dpr;
+      stage.scrollTop = origin.y / dpr;
+    });
+  };
+  full.onload = place;
+  if (full.getAttribute("src") === src && full.complete) place();
+  else full.src = src;
+  document.getElementById("popmeta").textContent = caption + "  ·  100%";
+  popup.hidden = false;
+}
+
+stage.addEventListener("wheel", (event) => {
+  if (popup.hidden) return;
+  event.preventDefault();
+  const prev = scale;
+  const next = Math.min(2, Math.max(1, scale * Math.exp(-event.deltaY * 0.0012)));
+  if (next === prev) return;
+  const dpr = window.devicePixelRatio || 1;
+  const rect = stage.getBoundingClientRect();
+  const px = event.clientX - rect.left + stage.scrollLeft;
+  const py = event.clientY - rect.top + stage.scrollTop;
+  scale = next;
+  fit(full, scale);
+  const ratio = scale / prev;
+  stage.scrollLeft = px * ratio - (event.clientX - rect.left);
+  stage.scrollTop = py * ratio - (event.clientY - rect.top);
+  document.getElementById("popmeta").textContent = pop.caption + "  ·  " + Math.round(scale * 100) + "%";
+}, { passive: false });
+
+document.getElementById("close").addEventListener("click", () => { popup.hidden = true; });
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") popup.hidden = true;
+});
+popup.addEventListener("click", (event) => {
+  if (event.target === popup || event.target === stage) popup.hidden = true;
+});
+
+const embedded = document.getElementById("measurements");
+const measurements = embedded
+  ? Promise.resolve(JSON.parse(embedded.textContent))
+  : fetch("images.json").then((response) => {
+      if (!response.ok) throw new Error("images.json " + response.status);
+      return response.json();
+    });
+
+measurements
+  .then((data) => {
+    const rows = data.pictures;
+    const body = document.querySelector("#means tbody");
+    const keys = ["markesteijn", "suppression", "mimizan"];
+    let drift = false;
+    for (const key of keys) {
+      const got = {
+        cpsnr: mean(rows, key, "cpsnr"),
+        r: mean(rows, key, "r"),
+        g: mean(rows, key, "g"),
+        b: mean(rows, key, "b")
+      };
+      const tr = document.createElement("tr");
+      tr.innerHTML = "<td>" + LABELS[key] + "</td><td>" + db(got.cpsnr) + "</td><td>" + db(got.r) + "</td><td>" + db(got.g) + "</td><td>" + db(got.b) + "</td>";
+      body.appendChild(tr);
+      const pub = PUBLISHED[key];
+      for (const channel of ["cpsnr", "r", "g", "b"]) {
+        if (db(got[channel]) !== db(pub[channel])) drift = true;
+      }
+    }
+    const note = document.getElementById("mean-note");
+    if (drift) {
+      note.className = "warn";
+      note.textContent = "These means do not match the published table. The pictures stay; the table on this page is not the one that was published.";
+    }
+    let leads = 0;
+    for (const row of rows) {
+      if (row.mimizan.cpsnr > row.markesteijn.cpsnr && row.mimizan.cpsnr > row.suppression.cpsnr) leads += 1;
+    }
+    const delta = mean(rows, "mimizan", "cpsnr") - mean(rows, "markesteijn", "cpsnr");
+    document.getElementById("lead").textContent =
+      "Mimizan leads on " + leads + "/" + rows.length + " pictures, " + (delta >= 0 ? "+" : "") + delta.toFixed(1) + " dB against the 3-pass.";
+
+    const SPAN = 256;
+    let zoom = 2;
+    const sideOf = (row) => Math.min(row.width, row.height, Math.max(1, Math.round(SPAN / zoom)));
+    const sheet = document.getElementById("sheet");
+    const views = [];
+    for (const row of rows) {
+      const section = document.createElement("section");
+      section.className = "pic";
+      const title = document.createElement("h2");
+      title.textContent = row.name;
+      section.appendChild(title);
+      const where = document.createElement("p");
+      where.className = "where muted";
+      section.appendChild(where);
+
+      const master = document.createElement("div");
+      master.className = "master";
+      const masterImg = document.createElement("img");
+      masterImg.src = "img/" + row.name + "-original.png";
+      masterImg.alt = row.name + ", " + LABELS.original;
+      masterImg.addEventListener("load", () => { fit(masterImg, 1); place(spot.x, spot.y); });
+      const box = document.createElement("div");
+      box.className = "box";
+      master.appendChild(masterImg);
+      master.appendChild(box);
+      section.appendChild(master);
+
+      const grid = document.createElement("div");
+      grid.className = "row";
+      const loupes = [];
+      const spot = { x: 0, y: 0, side: sideOf(row) };
+      spot.x = Math.max(0, Math.round((row.width - spot.side) / 2));
+      spot.y = Math.max(0, Math.round((row.height - spot.side) / 2));
+      for (const key of ["original", "mimizan", "markesteijn", "suppression"]) {
+        const figure = document.createElement("figure");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "loupe";
+        const img = document.createElement("img");
+        img.src = "img/" + row.name + "-" + key + ".png";
+        img.alt = row.name + ", " + LABELS[key];
+        button.appendChild(img);
+        button.addEventListener("click", () => openPicture(
+          img.src,
+          row.name + "  ·  " + LABELS[key],
+          { x: spot.x, y: spot.y }
+        ));
+        const cap = document.createElement("figcaption");
+        const name = document.createElement("strong");
+        name.textContent = LABELS[key];
+        cap.appendChild(name);
+        const line = document.createElement("div");
+        line.className = "nums";
+        line.innerHTML = key === "original" ? "reference" : nums(row[key]);
+        cap.appendChild(line);
+        figure.appendChild(button);
+        figure.appendChild(cap);
+        grid.appendChild(figure);
+        loupes.push({ button, img });
+      }
+      section.appendChild(grid);
+      sheet.appendChild(section);
+
+      function place(x, y) {
+        const dpr = window.devicePixelRatio || 1;
+        const side = sideOf(row);
+        spot.side = side;
+        spot.x = Math.max(0, Math.min(Math.round(x), row.width - side));
+        spot.y = Math.max(0, Math.min(Math.round(y), row.height - side));
+        if (masterImg.naturalWidth) fit(masterImg, 1);
+        box.style.left = (spot.x / dpr) + "px";
+        box.style.top = (spot.y / dpr) + "px";
+        box.style.width = (side / dpr) + "px";
+        box.style.height = (side / dpr) + "px";
+        for (const loupe of loupes) {
+          loupe.button.style.width = (side * zoom / dpr) + "px";
+          loupe.button.style.height = (side * zoom / dpr) + "px";
+          loupe.img.style.width = (row.width * zoom / dpr) + "px";
+          loupe.img.style.height = (row.height * zoom / dpr) + "px";
+          loupe.img.style.marginLeft = (-spot.x * zoom / dpr) + "px";
+          loupe.img.style.marginTop = (-spot.y * zoom / dpr) + "px";
+        }
+        where.textContent = (zoom * 100) + "%  ·  " + spot.x + ", " + spot.y;
+      }
+      master.addEventListener("pointermove", (event) => {
+        const rect = masterImg.getBoundingClientRect();
+        if (rect.width < 1 || rect.height < 1) return;
+        const px = (event.clientX - rect.left) / rect.width * row.width;
+        const py = (event.clientY - rect.top) / rect.height * row.height;
+        const side = sideOf(row);
+        place(px - side / 2, py - side / 2);
+      });
+      master.addEventListener("click", () => openPicture(
+        masterImg.src,
+        row.name + "  ·  " + LABELS.original,
+        { x: spot.x, y: spot.y }
+      ));
+      place(spot.x, spot.y);
+      views.push(() => {
+        const cx = spot.x + spot.side / 2;
+        const cy = spot.y + spot.side / 2;
+        const side = sideOf(row);
+        place(cx - side / 2, cy - side / 2);
+      });
+    }
+    window.addEventListener("resize", () => { for (const redraw of views) redraw(); });
+    for (const button of document.querySelectorAll("#zoom button")) {
+      button.addEventListener("click", () => {
+        zoom = Number(button.dataset.zoom);
+        for (const choice of document.querySelectorAll("#zoom button")) {
+          choice.setAttribute("aria-pressed", choice === button ? "true" : "false");
+        }
+        for (const redraw of views) redraw();
+      });
+    }
+  })
+  .catch((err) => {
+    document.getElementById("mean-note").className = "warn";
+    document.getElementById("mean-note").textContent = "The measurements are not beside this page (" + err.message + ").";
+  });
+</script>
+</body>
+</html>

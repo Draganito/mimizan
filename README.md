@@ -34,7 +34,7 @@ To crack the puzzle, I spent a long time researching and testing with the AI mod
 
 On a Fuji file I estimate the color, and the tests so far suggest this may be the best Fuji RAW demosaicer out there. I do the same when you turn demosaicing on for a Bayer image. Either way, the darkroom stays.
 
-The Kodak set is the check: the original, RawTherapee’s Markesteijn, and Mimizan, same pixels and the measured numbers. [The comparison](https://draganito.github.io/mimizan/xtrans/).
+The Kodak set is the check: the original, RawTherapee’s Markesteijn, and Mimizan, same pixels and the measured numbers. [Behind a lens](https://draganito.github.io/mimizan/xtrans/) and [pixel-sharp](https://draganito.github.io/mimizan/xtrans/pixel/).
 
 Behind all of this is a philosophy I call **Medium Reality**. Noise and hot pixels belong to the sensor—they are real physical artifacts, so I don’t remove them. Lens fringing and geometric distortions belong to the optics—they are part of the character of that specific lens, so I leave them untouched. I treat the digital sensor just like analog film to keep the output honest and authentic. Mimizan is a developer, not an editor or image manipulator. If a bright hot pixel ever bothers you in a specific shot, simply export the TIFF and retouch it by hand in GIMP or another pixel editor—just like spotting dust on a darkroom print.
 
@@ -77,7 +77,7 @@ A short handbook for the desktop app: [docs/HANDBOOK.md](docs/HANDBOOK.md).
 
 The method, the measurements and the command are in [the longer account](docs/README-archive.md).
 
-The Kodak comparison is [here](https://draganito.github.io/mimizan/xtrans/).
+The Kodak comparison is [behind a lens](https://draganito.github.io/mimizan/xtrans/) and [pixel-sharp](https://draganito.github.io/mimizan/xtrans/pixel/).
 
 Free software, GPL-3.0-or-later.
 

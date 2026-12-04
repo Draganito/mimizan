@@ -62,10 +62,19 @@
     padding: 6px 12px;
     cursor: pointer;
   }
-  .zoom button[aria-pressed="true"] {
+  .zoom button[aria-pressed="true"],
+  .zoom a[aria-current="page"] {
     background: var(--ink);
     color: var(--paper);
     border-color: var(--ink);
+  }
+  .zoom a {
+    font: 13px/1 ui-monospace, "Cascadia Mono", "Source Code Pro", monospace;
+    background: transparent;
+    color: var(--ink);
+    border: 1px solid var(--line);
+    padding: 6px 12px;
+    text-decoration: none;
   }
   .row {
     display: grid;
@@ -138,7 +147,11 @@
     <tbody></tbody>
   </table>
   <p class="muted" id="lead"></p>
-  <p class="muted">The same program measured two further conditions. They are not drawn here. Pixel-sharp: Mimizan 39.81 against the 3-pass at 34.17, +5.6&nbsp;dB, 24/24. Twice the size: Mimizan 48.89 against 43.05, +5.8&nbsp;dB, 24/24.</p>
+  <p class="muted">Twice the size is not drawn: Mimizan 48.89 against the 3-pass at 43.05, +5.8&nbsp;dB, 24/24.</p>
+  <p class="zoom" id="condition">
+    <a href="./" aria-current="page">Behind a lens</a>
+    <a href="pixel/">Pixel-sharp</a>
+  </p>
   <p class="muted">The original sits at 100%, one image pixel to one screen pixel. Move over it and that place is drawn below in all four pictures, the same pixels in each. Choose 200%, 400% or 800%. The frame on the original is the area shown. The numbers belong to the whole picture. Click a picture to open it; the scroll wheel zooms that view from 100% to 200%.</p>
   <p class="zoom" id="zoom">
     <button type="button" data-zoom="2" aria-pressed="true">200%</button>
