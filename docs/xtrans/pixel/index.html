@@ -37,7 +37,12 @@
   th { font-weight: 500; color: var(--muted); }
   .warn { color: #8a1f11; }
   .pic { margin: 42px 0 0; padding-top: 28px; border-top: 1px solid var(--line); }
-  .pic h2 { margin-top: 0; }
+  .head { display: flex; gap: 18px; align-items: baseline; flex-wrap: wrap; }
+  .head h2 { margin: 0; }
+  .head a {
+    font: 13px/1 ui-monospace, "Cascadia Mono", "Source Code Pro", monospace;
+    color: var(--ink);
+  }
   .master {
     position: relative;
     display: inline-block;
@@ -153,6 +158,7 @@
     <a href="./" aria-current="page">Pixel-sharp</a>
   </p>
   <p class="muted">The original sits at 100%, one image pixel to one screen pixel. Move over it and that place is drawn below in all four pictures, the same pixels in each. Choose 200%, 400% or 800%. The frame on the original is the area shown. The numbers belong to the whole picture. Click a picture to open it; the scroll wheel zooms that view from 100% to 200%.</p>
+  <p class="muted">Under each name is the mosaic both programs received: an uncompressed 16-bit DNG, the Fuji 6×6 tile, the whole frame of this condition. The pictures are the inner frame, one pixel in from each edge.</p>
   <p class="zoom" id="zoom">
     <button type="button" data-zoom="2" aria-pressed="true">200%</button>
     <button type="button" data-zoom="4" aria-pressed="false">400%</button>
@@ -335,9 +341,17 @@ measurements
     for (const row of rows) {
       const section = document.createElement("section");
       section.className = "pic";
+      const head = document.createElement("div");
+      head.className = "head";
       const title = document.createElement("h2");
       title.textContent = row.name;
-      section.appendChild(title);
+      const raw = document.createElement("a");
+      raw.href = "raw/" + row.name + ".dng";
+      raw.download = row.name + "-pixel.dng";
+      raw.textContent = "X-Trans DNG";
+      head.appendChild(title);
+      head.appendChild(raw);
+      section.appendChild(head);
       const where = document.createElement("p");
       where.className = "where muted";
       section.appendChild(where);
