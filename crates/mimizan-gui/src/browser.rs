@@ -873,14 +873,11 @@ pub struct Persisted {
     /// The process a file opens in when it has no recipe: the plate
     /// (`true`) or the monochrome negative. `None` means monochrome.
     pub plate: Option<bool>,
-    /// Bayer files open through this program's demosaic, computed as the
-    /// file opens, with no DNG. `None` means off.
-    pub bayer_mimizan: Option<bool>,
     /// Bayer files open through AMaZE, computed as the file opens, with
     /// no DNG. `None` means off.
     pub bayer_amaze: Option<bool>,
     /// Bayer files open through RCD, computed as the file opens, with
-    /// no DNG. `None` means off. The six Bayer demosaics are one choice.
+    /// no DNG. `None` means off. AMaZE, RCD, LMMSE, DCB and DHT are one choice.
     pub bayer_rcd: Option<bool>,
     /// Bayer files open through LMMSE, computed as the file opens, with
     /// no DNG. `None` means off.

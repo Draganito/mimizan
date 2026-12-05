@@ -895,7 +895,6 @@ fn opening_memory(
     lmmse: bool,
     dht: bool,
     xtrans_markesteijn: bool,
-    bayer_mimizan: bool,
 ) -> Option<u64> {
     target
         .map(|(w, h, xtrans)| {
@@ -905,9 +904,7 @@ fn opening_memory(
             } else if bayer_demosaic {
                 let develop =
                     mimizan_core::pipeline::develop_memory(w, h, mimizan_core::decode::SensorKind::Rgb);
-                if bayer_mimizan {
-                    develop.saturating_add(mimizan_cli::bayer::working_bytes(w, h))
-                } else if lmmse {
+                if lmmse {
                     develop.saturating_add(mimizan_cli::lmmse::working_bytes(w, h))
                 } else if dht {
                     develop.saturating_add(mimizan_cli::dht::working_bytes(w, h))
@@ -921,29 +918,26 @@ fn opening_memory(
         .or(current)
 }
 
-/// This program's demosaic, AMaZE, RCD, LMMSE, DCB and DHT are one choice.
-/// A settings file that asks for more than one keeps this program's, and
-/// otherwise AMaZE, then RCD, then LMMSE, then DCB, then DHT.
+/// AMaZE, RCD, LMMSE, DCB and DHT are one choice. A settings file that
+/// asks for more than one keeps AMaZE, and otherwise RCD, then LMMSE,
+/// then DCB, then DHT.
 fn one_bayer_demosaic(
-    mimizan: bool,
     amaze: bool,
     rcd: bool,
     lmmse: bool,
     dcb: bool,
     dht: bool,
-) -> (bool, bool, bool, bool, bool, bool) {
-    if mimizan {
-        (true, false, false, false, false, false)
-    } else if amaze {
-        (false, true, false, false, false, false)
+) -> (bool, bool, bool, bool, bool) {
+    if amaze {
+        (true, false, false, false, false)
     } else if rcd {
-        (false, false, true, false, false, false)
+        (false, true, false, false, false)
     } else if lmmse {
-        (false, false, false, true, false, false)
+        (false, false, true, false, false)
     } else if dcb {
-        (false, false, false, false, true, false)
+        (false, false, false, true, false)
     } else {
-        (false, false, false, false, false, dht)
+        (false, false, false, false, dht)
     }
 }
 
@@ -1022,17 +1016,11 @@ pub struct App {
     /// next file without a recipe opens in, and what the switch shows
     /// with nothing open.
     plate_default: bool,
-    /// Bayer files open through this program's demosaic, the least-squares
-    /// separation the X-Trans path uses. The three channels are computed
-    /// as the file opens and the RAW stays the file. Off, and with the
-    /// other demosaics off, the measured separation.
-    bayer_mimizan: bool,
     /// Bayer files open through AMaZE. The three channels are computed as
-    /// the file opens and the RAW stays the file.
+    /// the file opens and the RAW stays the file. Off, the measured separation.
     bayer_amaze: bool,
-    /// Bayer files open through RCD, the same way. This program's demosaic,
-    /// AMaZE, RCD, LMMSE, DCB and DHT are one choice: turning one on turns
-    /// the others off.
+    /// Bayer files open through RCD, the same way. AMaZE, RCD, LMMSE, DCB
+    /// and DHT are one choice: turning one on turns the others off.
     bayer_rcd: bool,
     /// Bayer files open through LMMSE, the same way.
     bayer_lmmse: bool,
@@ -1400,8 +1388,7 @@ impl App {
         let persisted = loaded.settings;
         let unread_settings = loaded.unread;
         let strip_height = persisted.strip_height.unwrap_or(STRIP_HEIGHT).clamp(STRIP_MIN_H, STRIP_MAX_H);
-        let (bayer_mimizan, bayer_amaze, bayer_rcd, bayer_lmmse, bayer_dcb, bayer_dht) = one_bayer_demosaic(
-            persisted.bayer_mimizan.unwrap_or(false),
+        let (bayer_amaze, bayer_rcd, bayer_lmmse, bayer_dcb, bayer_dht) = one_bayer_demosaic(
             persisted.bayer_amaze.unwrap_or(false),
             persisted.bayer_rcd.unwrap_or(false),
             persisted.bayer_lmmse.unwrap_or(false),
@@ -1428,7 +1415,6 @@ impl App {
             strip_negative: persisted.strip_negative.unwrap_or(true),
             strip_negative_plate: persisted.strip_negative_plate.unwrap_or(false),
             plate_default: persisted.plate.unwrap_or(false),
-            bayer_mimizan,
             bayer_amaze,
             bayer_rcd,
             bayer_lmmse,
@@ -1620,7 +1606,6 @@ impl App {
             panels: Some(self.panels),
             strip_height: Some(self.strip_height),
             plate: Some(self.plate_default),
-            bayer_mimizan: Some(self.bayer_mimizan),
             bayer_amaze: Some(self.bayer_amaze),
             bayer_rcd: Some(self.bayer_rcd),
             bayer_lmmse: Some(self.bayer_lmmse),
@@ -3525,16 +3510,10 @@ impl App {
         if let Some(need) = opening_memory(
             target,
             current,
-            self.bayer_mimizan
-                || self.bayer_amaze
-                || self.bayer_rcd
-                || self.bayer_lmmse
-                || self.bayer_dcb
-                || self.bayer_dht,
+            self.bayer_amaze || self.bayer_rcd || self.bayer_lmmse || self.bayer_dcb || self.bayer_dht,
             self.bayer_lmmse,
             self.bayer_dht,
             self.xtrans_markesteijn,
-            self.bayer_mimizan,
         ) {
             self.make_room(need);
         }
@@ -3546,7 +3525,6 @@ impl App {
             path,
             own,
             cameras_dir: self.cameras_dir.clone(),
-            bayer_mimizan: self.bayer_mimizan,
             bayer_amaze: self.bayer_amaze,
             bayer_rcd: self.bayer_rcd,
             bayer_lmmse: self.bayer_lmmse,
@@ -5062,7 +5040,7 @@ impl App {
         let Some(s) = self.session.clone() else {
             ui.label("Open a RAW file or drop it here.");
             ui.add_space(8.0);
-            ui.label(RichText::new("Bayer sensors: Nikon Z f (NEF) and other rawler-supported cameras, in either process, the monochrome negative or the three-colour plate. Monochrome sensors (DNG without CFA) pass through without separation, and so does a linear DNG, which has its three channels already. A Fuji X-Trans RAF is written out as that kind of DNG the first time it is opened. The demosaic is this program's own, and Markesteijn is the other reading, in Development: 1-pass or 3-pass, and on the 3-pass a false-colour suppression from 0 to 5. Switching writes that same DNG again, once the control is released. *Mimizan demosaic*, *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic* and *DHT demosaic* in Development are there so a Bayer file can be set beside the frequency separation, and if you would rather take a demosaicer's path. Mimizan demosaic is the same separation an X-Trans file gets. One of them can be on, and all six stay off until one is turned on. Nothing is written beside the RAW.").weak());
+            ui.label(RichText::new("Bayer sensors: Nikon Z f (NEF) and other rawler-supported cameras, in either process, the monochrome negative or the three-colour plate. Monochrome sensors (DNG without CFA) pass through without separation, and so does a linear DNG, which has its three channels already. A Fuji X-Trans RAF is written out as that kind of DNG the first time it is opened. The demosaic is this program's own, and Markesteijn is the other reading, in Development: 1-pass or 3-pass, and on the 3-pass a false-colour suppression from 0 to 5. Switching writes that same DNG again, once the control is released. *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic* and *DHT demosaic* in Development are there so a Bayer file can be set beside the frequency separation, and if you would rather take a demosaicer's path. One of them can be on, and all five stay off until one is turned on. Nothing is written beside the RAW.").weak());
             return;
         };
         let n = &s.negative;
@@ -5225,21 +5203,12 @@ impl App {
                 if self.xtrans_ours {
                     self.xtrans_box(ui, &s);
                 }
-                if !s.is_channels()
-                    || s.from_mimizan
-                    || s.from_amaze
-                    || s.from_rcd
-                    || s.from_lmmse
-                    || s.from_dcb
-                    || s.from_dht
-                {
+                if !s.is_channels() || s.from_amaze || s.from_rcd || s.from_lmmse || s.from_dcb || s.from_dht {
                     self.bayer_demosaic_box(ui, &s);
                 }
                 ui.label(RichText::new("Changes here recompute the picture.").weak());
                 ui.label(
-                    RichText::new(if s.from_mimizan {
-                        "Mimizan demosaic: three colour values a pixel, the same separation as an X-Trans file, computed as this file opened. Nothing is written beside it."
-                    } else if s.from_amaze {
+                    RichText::new(if s.from_amaze {
                         "AMaZE demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
                     } else if s.from_rcd {
                         "RCD demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
@@ -5255,8 +5224,6 @@ impl App {
                         "This program's X-Trans demosaic, written out as the DNG beside the RAF. Markesteijn is the other reading."
                     } else if s.is_channels() {
                         "The file's three channels: nothing to separate, the mask does not apply."
-                    } else if self.bayer_mimizan {
-                        "Mimizan demosaic: three colour values a pixel, the same separation as an X-Trans file, computed as this file opens. Nothing is written beside it."
                     } else if self.bayer_amaze {
                         "AMaZE demosaic: three colour values a pixel, computed as this file opens. Nothing is written beside it."
                     } else if self.bayer_rcd {
@@ -5342,36 +5309,23 @@ impl App {
         ui.collapsing("CPU", |ui| self.cpu_section(ui));
     }
 
-    /// *Mimizan demosaic*, then *AMaZE demosaic*, *RCD demosaic*,
-    /// *LMMSE demosaic*, *DCB demosaic* and *DHT demosaic*. On, a Bayer
-    /// file is demosaiced as it opens and the RAW stays the file. One of
-    /// them is on at a time. All off, the measured separation.
+    /// *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic*
+    /// and *DHT demosaic*. On, a Bayer file is demosaiced as it opens and
+    /// the RAW stays the file. One of them is on at a time. All off, the
+    /// measured separation.
     fn bayer_demosaic_box(&mut self, ui: &mut egui::Ui, s: &Session) {
-        let mut mimizan = self.bayer_mimizan;
         let mut amaze = self.bayer_amaze;
         let mut rcd = self.bayer_rcd;
         let mut lmmse = self.bayer_lmmse;
         let mut dcb = self.bayer_dcb;
         let mut dht = self.bayer_dht;
-        let mimizan_changed = ui
-            .add_enabled(self.busy.is_none(), egui::Checkbox::new(&mut mimizan, "Mimizan demosaic"))
-            .on_hover_text(
-                "Demosaic this Bayer file the way an X-Trans file is separated: the prior the mosaic \
-                 makes most probable, and the directions that leave the colour carriers to the colour. \
-                 The picture is three colour values a pixel, and the file stays the RAW: nothing is \
-                 written beside it. The darkroom then treats those channels as it treats a linear DNG. \
-                 Optional, and off until it is turned on. AMaZE, RCD, LMMSE, DCB and DHT turn off. Off, \
-                 with the other five off too, the file stays the measured separation, every pixel a sum \
-                 of photosites.",
-            )
-            .changed();
         let amaze_changed = ui
             .add_enabled(self.busy.is_none(), egui::Checkbox::new(&mut amaze, "AMaZE demosaic"))
             .on_hover_text(
                 "Demosaic this Bayer file with AMaZE when it opens. The picture is three colour values \
                  a pixel, and the file stays the RAW: nothing is written beside it. The darkroom then \
                  treats those channels as it treats a linear DNG. Optional, and off until it is turned \
-                 on. Mimizan, RCD, LMMSE, DCB and DHT turn off. Off, with the other five off too, the file stays \
+                 on. RCD, LMMSE, DCB and DHT turn off. Off, with the other four off too, the file stays \
                  the measured separation, every pixel a sum of photosites.",
             )
             .changed();
@@ -5381,7 +5335,7 @@ impl App {
                 "Demosaic this Bayer file with RCD when it opens. The picture is three colour values \
                  a pixel, and the file stays the RAW: nothing is written beside it. The darkroom then \
                  treats those channels as it treats a linear DNG. Optional, and off until it is turned \
-                 on. Mimizan, AMaZE, LMMSE, DCB and DHT turn off. Off, with the other five off too, the file stays \
+                 on. AMaZE, LMMSE, DCB and DHT turn off. Off, with the other four off too, the file stays \
                  the measured separation, every pixel a sum of photosites.",
             )
             .changed();
@@ -5391,7 +5345,7 @@ impl App {
                 "Demosaic this Bayer file with LMMSE when it opens. The picture is three colour values \
                  a pixel, and the file stays the RAW: nothing is written beside it. The darkroom then \
                  treats those channels as it treats a linear DNG. Optional, and off until it is turned \
-                 on. Mimizan, AMaZE, RCD, DCB and DHT turn off. Off, with the other five off too, the file stays \
+                 on. AMaZE, RCD, DCB and DHT turn off. Off, with the other four off too, the file stays \
                  the measured separation, every pixel a sum of photosites.",
             )
             .changed();
@@ -5401,8 +5355,8 @@ impl App {
                 "Demosaic this Bayer file with DCB when it opens, two iterations and enhance. \
                  The picture is three colour values a pixel, and the file stays the RAW: nothing is \
                  written beside it. The darkroom then treats those channels as it treats a linear DNG. \
-                 Optional, and off until it is turned on. Mimizan, AMaZE, RCD, LMMSE and DHT turn off. Off, \
-                 with the other five off too, the file stays the measured separation, every pixel a sum of \
+                 Optional, and off until it is turned on. AMaZE, RCD, LMMSE and DHT turn off. Off, with \
+                 the other four off too, the file stays the measured separation, every pixel a sum of \
                  photosites.",
             )
             .changed();
@@ -5412,57 +5366,39 @@ impl App {
                 "Demosaic this Bayer file with DHT when it opens. The picture is three colour values \
                  a pixel, and the file stays the RAW: nothing is written beside it. The darkroom then \
                  treats those channels as it treats a linear DNG. Optional, and off until it is turned \
-                 on. Mimizan, AMaZE, RCD, LMMSE and DCB turn off. Off, with the other five off too, the file stays \
+                 on. AMaZE, RCD, LMMSE and DCB turn off. Off, with the other four off too, the file stays \
                  the measured separation, every pixel a sum of photosites.",
             )
             .changed();
-        if !mimizan_changed
-            && !amaze_changed
-            && !rcd_changed
-            && !lmmse_changed
-            && !dcb_changed
-            && !dht_changed
-        {
+        if !amaze_changed && !rcd_changed && !lmmse_changed && !dcb_changed && !dht_changed {
             return;
         }
-        if mimizan_changed && mimizan {
-            amaze = false;
-            rcd = false;
-            lmmse = false;
-            dcb = false;
-            dht = false;
-        } else if amaze_changed && amaze {
-            mimizan = false;
+        if amaze_changed && amaze {
             rcd = false;
             lmmse = false;
             dcb = false;
             dht = false;
         } else if rcd_changed && rcd {
-            mimizan = false;
             amaze = false;
             lmmse = false;
             dcb = false;
             dht = false;
         } else if lmmse_changed && lmmse {
-            mimizan = false;
             amaze = false;
             rcd = false;
             dcb = false;
             dht = false;
         } else if dcb_changed && dcb {
-            mimizan = false;
             amaze = false;
             rcd = false;
             lmmse = false;
             dht = false;
         } else if dht_changed && dht {
-            mimizan = false;
             amaze = false;
             rcd = false;
             lmmse = false;
             dcb = false;
         }
-        self.bayer_mimizan = mimizan;
         self.bayer_amaze = amaze;
         self.bayer_rcd = rcd;
         self.bayer_lmmse = lmmse;
@@ -10174,8 +10110,7 @@ mod crop_drag_tests {
         // 24 MP picture on the stage. Without the strip's size the session's
         // own stands in; without either there is nothing to go by.
         let small = develop_memory_of_size(6048, 4032);
-        let big = opening_memory(Some((9504, 6336, false)), Some(small), false, false, false, false, false)
-            .unwrap();
+        let big = opening_memory(Some((9504, 6336, false)), Some(small), false, false, false, false).unwrap();
         assert!(big > small * 2, "{big} vs {small}");
         // An X-Trans file of the same pixels is the conversion, which
         // holds about four times a Bayer development. Markesteijn is the
@@ -10183,57 +10118,30 @@ mod crop_drag_tests {
         // three-channel development, and no DNG. LMMSE and DHT hold their
         // working planes on top of that.
         let writing =
-            opening_memory(Some((6048, 4032, true)), Some(small), false, false, false, false, false).unwrap();
+            opening_memory(Some((6048, 4032, true)), Some(small), false, false, false, false).unwrap();
         assert!(writing > small * 3, "{writing} vs {small}");
         let markesteijn =
-            opening_memory(Some((6048, 4032, true)), Some(small), false, false, false, true, false).unwrap();
+            opening_memory(Some((6048, 4032, true)), Some(small), false, false, false, true).unwrap();
         assert!(markesteijn < writing, "{markesteijn} vs {writing}");
         let amaze =
-            opening_memory(Some((6048, 4032, false)), Some(small), true, false, false, false, false).unwrap();
+            opening_memory(Some((6048, 4032, false)), Some(small), true, false, false, false).unwrap();
         assert!(amaze > small, "{amaze} vs {small}");
         assert!(amaze < writing, "{amaze} vs {writing}");
-        let lmmse =
-            opening_memory(Some((6048, 4032, false)), Some(small), true, true, false, false, false).unwrap();
+        let lmmse = opening_memory(Some((6048, 4032, false)), Some(small), true, true, false, false).unwrap();
         assert!(lmmse > amaze, "{lmmse} vs {amaze}");
-        let dht =
-            opening_memory(Some((6048, 4032, false)), Some(small), true, false, true, false, false).unwrap();
+        let dht = opening_memory(Some((6048, 4032, false)), Some(small), true, false, true, false).unwrap();
         assert!(dht > amaze, "{dht} vs {amaze}");
-        let mimizan =
-            opening_memory(Some((6048, 4032, false)), Some(small), true, false, false, false, true).unwrap();
-        assert!(mimizan > amaze, "{mimizan} vs {amaze}");
-        assert_eq!(opening_memory(None, Some(small), false, false, false, false, false), Some(small));
-        assert_eq!(opening_memory(None, None, true, true, true, false, false), None);
+        assert_eq!(opening_memory(None, Some(small), false, false, false, false), Some(small));
+        assert_eq!(opening_memory(None, None, true, true, true, false), None);
+        assert_eq!(one_bayer_demosaic(true, true, true, true, true), (true, false, false, false, false));
+        assert_eq!(one_bayer_demosaic(false, true, true, true, true), (false, true, false, false, false));
+        assert_eq!(one_bayer_demosaic(false, false, true, true, true), (false, false, true, false, false));
+        assert_eq!(one_bayer_demosaic(false, false, false, true, true), (false, false, false, true, false));
+        assert_eq!(one_bayer_demosaic(false, false, false, false, true), (false, false, false, false, true));
+        assert_eq!(one_bayer_demosaic(true, false, false, false, false), (true, false, false, false, false));
         assert_eq!(
-            one_bayer_demosaic(true, true, true, true, true, true),
-            (true, false, false, false, false, false)
-        );
-        assert_eq!(
-            one_bayer_demosaic(false, true, true, true, true, true),
-            (false, true, false, false, false, false)
-        );
-        assert_eq!(
-            one_bayer_demosaic(false, false, true, true, true, true),
-            (false, false, true, false, false, false)
-        );
-        assert_eq!(
-            one_bayer_demosaic(false, false, false, true, true, true),
-            (false, false, false, true, false, false)
-        );
-        assert_eq!(
-            one_bayer_demosaic(false, false, false, false, true, true),
-            (false, false, false, false, true, false)
-        );
-        assert_eq!(
-            one_bayer_demosaic(false, false, false, false, false, true),
-            (false, false, false, false, false, true)
-        );
-        assert_eq!(
-            one_bayer_demosaic(false, true, false, false, false, false),
-            (false, true, false, false, false, false)
-        );
-        assert_eq!(
-            one_bayer_demosaic(false, false, false, false, false, false),
-            (false, false, false, false, false, false)
+            one_bayer_demosaic(false, false, false, false, false),
+            (false, false, false, false, false)
         );
     }
 

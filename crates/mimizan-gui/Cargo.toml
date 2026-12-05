@@ -21,7 +21,7 @@ store = ["mimizan-mac/store"]
 
 [dependencies]
 mimizan-core = { path = "../mimizan-core" }
-# Mimizan, AMaZE, RCD, LMMSE, DCB and DHT, computed as a Bayer file opens.
+# AMaZE, RCD, LMMSE, DCB and DHT, computed as a Bayer file opens.
 mimizan-cli = { path = "../mimizan-cli" }
 # The X-Trans conversion. The desktop writes its DNG and then opens that
 # file on the ordinary linear path. Pinned to the measured program.
