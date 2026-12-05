@@ -1082,6 +1082,8 @@ base-band tensor (the default):
 | Z f binned (4) | 37.23 | 40.31 | 40.40 | **41.37** | RCD 42.81, DCB (RT) 42.65 |
 | Z f binned, ×2 (4) | 42.65 | 48.20 | 51.95 | **53.97** | RCD 50.71, DCB (libraw) 50.54 |
 
+The comparison pages draw a second separation beside the original, `DuboisParams::pixel_sharp()`, the bands measured for the pixel-sharp condition. On the same three Kodak conditions its luminance means are 39.39, 50.01 and 49.37 dB. The plate, mixed as the published weighted sum, is 34.81 (R 35.91, G 39.27, B 32.27), 43.72 (R 46.39, G 49.62, B 40.58) and 45.20 (R 46.30, G 49.62, B 42.78) dB. The picture to its right is this table, unchanged. Those bands gain 2.10 dB on the pixel-sharp pictures and give ground behind a lens and at twice the size.
+
 Per picture: lens-like, every picture gains from the tensor (0.3 to
 2.9 dB) and 9 of 24 are at or above the best of the sixteen demosaicers
 (without the tensor: 5), the largest gaps are kodim19, the fence

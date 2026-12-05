@@ -226,6 +226,8 @@ Twice the size (scale 2):
 | AMaZE (RawTherapee) | 44.51 | 44.45 | 47.74 | 43.46 | 0/24 |
 | AHD (libraw) | 42.43 | 44.06 | 47.89 | 39.65 | 0/24 |
 
+The comparison pages also draw the plate mixed from the bands measured for a pixel-sharp picture, beside the original. On the same three conditions that plate is 34.81 (R 35.91, G 39.27, B 32.27), 43.72 (R 46.39, G 49.62, B 40.58) and 45.20 (R 46.30, G 49.62, B 42.78) dB. The picture to its right is the plate in the tables above, unchanged. Those bands gain 1.35 dB on the pixel-sharp pictures and give ground behind a lens and at twice the size.
+
 Reading: on the synthetic pixel-sharp pictures the band limit of the
 chrominance costs the plate 6 dB against the best demosaicer; the removed
 step recovered all but 1.1 dB of it, by computing pixels. Once the

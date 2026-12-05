@@ -30,7 +30,7 @@
   .zoom { display: flex; gap: 8px; align-items: center; margin: 0 0 18px; flex-wrap: wrap; }
   .zoom button, .zoom a { font: 13px/1 ui-monospace, "Cascadia Mono", "Source Code Pro", monospace; background: transparent; color: var(--ink); border: 1px solid var(--line); padding: 6px 12px; cursor: pointer; text-decoration: none; }
   .zoom button[aria-pressed="true"], .zoom a[aria-current="page"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
-  .row { display: grid; grid-template-columns: repeat(7, max-content); gap: 22px; align-items: start; overflow-x: auto; max-width: 100%; }
+  .row { display: grid; grid-template-columns: repeat(8, max-content); gap: 22px; align-items: start; overflow-x: auto; max-width: 100%; }
   figure { margin: 0; }
   button.loupe { display: block; padding: 0; border: 1px solid var(--line); background: var(--card); overflow: hidden; cursor: zoom-in; }
   button.loupe img { display: block; image-rendering: pixelated; max-width: none; }
@@ -49,8 +49,8 @@
 <main>
   <h1>Bayer luminance, twice the size</h1>
   <p>Twenty-four pictures, enlarged with Lanczos-3 to twice the width and height before sampling, and not blurred. This is a 48&nbsp;MP sensor seen from the distance of 12&nbsp;MP. The grey is the luminance (R&nbsp;+&nbsp;2G&nbsp;+&nbsp;B)&nbsp;/&nbsp;4, in sRGB.</p>
-  <p>The separation is a measurement. Every pixel is a sum of sensor values, not an interpolated colour. That is the point of it, not a higher score. On this set it stands with the best demosaicers in places and ahead of them in places. On the pixel-sharp pictures it is behind. It has artifacts of its own, and they are in these pictures.</p>
-  <p class="muted">The score is on sRGB codes 0…255. A border of 16&nbsp;px is left out. AMaZE, RCD, LMMSE and DCB are RawTherapee 5.11. DCB ran with RawTherapee’s own settings, two iterations and enhance on. DHT is LibRaw, <span class="mono">dcraw_emu -q 11</span>. Sharpening, edge sharpen, microcontrast, impulse and pyramid denoise, defringe, chromatic aberration and the tone curve were off, and the input profile was none. LibRaw’s DCB is a different program and is not shown. Eleven further demosaicers were measured and are not drawn. The count is against all sixteen, so a picture where one of those eleven wins is a loss. The ports inside this program were not used. Mimizan is the default separation. The number is the whole frame apart from that border. Moving over the picture does not change it.</p>
+  <p>The separation is a measurement. Every pixel is a sum of sensor values, not an interpolated colour. That is the point of it, not a higher score. Two of them are drawn. Beside the original is the one with the bands measured for a pixel-sharp picture. To its right is the published separation. On this set the published separation stands with the best demosaicers in places and ahead of them in places. On the pixel-sharp pictures it is behind. Both have artifacts of their own, and they are in these pictures.</p>
+  <p class="muted">The score is on sRGB codes 0…255. A border of 16&nbsp;px is left out. AMaZE, RCD, LMMSE and DCB are RawTherapee 5.11. DCB ran with RawTherapee’s own settings, two iterations and enhance on. DHT is LibRaw, <span class="mono">dcraw_emu -q 11</span>. Sharpening, edge sharpen, microcontrast, impulse and pyramid denoise, defringe, chromatic aberration and the tone curve were off, and the input profile was none. LibRaw’s DCB is a different program and is not shown. Eleven further demosaicers were measured and are not drawn. The count is against all sixteen, so a picture where one of those eleven wins is a loss. The ports inside this program were not used. Beside the original is Mimizan with the bands measured for a pixel-sharp picture. Next to it is the published measurement, and those numbers are unchanged. The number is the whole frame apart from that border. Moving over the picture does not change it.</p>
   
   
   <h2>The whole set</h2>
@@ -92,6 +92,7 @@
       "height": 1024,
       "lmmse": 47.23263982885875,
       "mimizan": 51.71560991608739,
+      "pixelsharp": 48.00451662859902,
       "name": "kodim01",
       "rcd": 48.64535723135219,
       "sixteen": [
@@ -121,6 +122,7 @@
       "height": 1024,
       "lmmse": 39.33813803179913,
       "mimizan": 53.25929649688103,
+      "pixelsharp": 52.04780164224209,
       "name": "kodim02",
       "rcd": 44.849204703220124,
       "sixteen": [
@@ -150,6 +152,7 @@
       "height": 1024,
       "lmmse": 50.96540916292574,
       "mimizan": 56.2479490426761,
+      "pixelsharp": 53.87735664984084,
       "name": "kodim03",
       "rcd": 54.36780985852917,
       "sixteen": [
@@ -179,6 +182,7 @@
       "height": 1536,
       "lmmse": 48.77536054773892,
       "mimizan": 55.0877403203178,
+      "pixelsharp": 53.28961209546585,
       "name": "kodim04",
       "rcd": 51.27826287064196,
       "sixteen": [
@@ -208,6 +212,7 @@
       "height": 1024,
       "lmmse": 44.728444558313484,
       "mimizan": 46.63549318914256,
+      "pixelsharp": 44.157259517021714,
       "name": "kodim05",
       "rcd": 43.56131999646246,
       "sixteen": [
@@ -237,6 +242,7 @@
       "height": 1024,
       "lmmse": 46.84558747340603,
       "mimizan": 52.05786861239937,
+      "pixelsharp": 48.75123082096518,
       "name": "kodim06",
       "rcd": 49.39807757478101,
       "sixteen": [
@@ -266,6 +272,7 @@
       "height": 1024,
       "lmmse": 49.856544101537224,
       "mimizan": 54.767803075944066,
+      "pixelsharp": 52.1347169130604,
       "name": "kodim07",
       "rcd": 52.371486266859634,
       "sixteen": [
@@ -295,6 +302,7 @@
       "height": 1024,
       "lmmse": 47.008965116873654,
       "mimizan": 47.73916454401232,
+      "pixelsharp": 46.04516052145422,
       "name": "kodim08",
       "rcd": 44.51671213486768,
       "sixteen": [
@@ -324,6 +332,7 @@
       "height": 1536,
       "lmmse": 53.04416902741796,
       "mimizan": 54.76217552764184,
+      "pixelsharp": 52.806398913077295,
       "name": "kodim09",
       "rcd": 52.72138455638355,
       "sixteen": [
@@ -353,6 +362,7 @@
       "height": 1536,
       "lmmse": 51.900418978426266,
       "mimizan": 56.57323543998181,
+      "pixelsharp": 53.136403823011975,
       "name": "kodim10",
       "rcd": 52.39472371322393,
       "sixteen": [
@@ -382,6 +392,7 @@
       "height": 1024,
       "lmmse": 49.04253811207987,
       "mimizan": 49.5753906831159,
+      "pixelsharp": 47.35467252269501,
       "name": "kodim11",
       "rcd": 46.85630631883832,
       "sixteen": [
@@ -411,6 +422,7 @@
       "height": 1024,
       "lmmse": 52.19444722859501,
       "mimizan": 56.49612987154921,
+      "pixelsharp": 53.456730825665716,
       "name": "kodim12",
       "rcd": 53.37216126432032,
       "sixteen": [
@@ -440,6 +452,7 @@
       "height": 1024,
       "lmmse": 41.299267381961364,
       "mimizan": 44.397383550432,
+      "pixelsharp": 41.17372577925266,
       "name": "kodim13",
       "rcd": 41.69993238179738,
       "sixteen": [
@@ -469,6 +482,7 @@
       "height": 1024,
       "lmmse": 44.76980033157906,
       "mimizan": 48.909309810321695,
+      "pixelsharp": 47.266977134877195,
       "name": "kodim14",
       "rcd": 46.42225983665603,
       "sixteen": [
@@ -498,6 +512,7 @@
       "height": 1024,
       "lmmse": 50.5230172850176,
       "mimizan": 52.932264512445755,
+      "pixelsharp": 50.39596278976099,
       "name": "kodim15",
       "rcd": 50.23663690869238,
       "sixteen": [
@@ -527,6 +542,7 @@
       "height": 1024,
       "lmmse": 54.050071017347044,
       "mimizan": 57.98034413669565,
+      "pixelsharp": 54.52816075826193,
       "name": "kodim16",
       "rcd": 54.84369294701576,
       "sixteen": [
@@ -556,6 +572,7 @@
       "height": 1536,
       "lmmse": 48.96250842114746,
       "mimizan": 51.049034125232644,
+      "pixelsharp": 48.95009682551637,
       "name": "kodim17",
       "rcd": 49.38209454289952,
       "sixteen": [
@@ -585,6 +602,7 @@
       "height": 1536,
       "lmmse": 42.43914446346995,
       "mimizan": 47.298744331791724,
+      "pixelsharp": 44.920513258628034,
       "name": "kodim18",
       "rcd": 45.06625244556302,
       "sixteen": [
@@ -614,6 +632,7 @@
       "height": 1536,
       "lmmse": 48.99493765263665,
       "mimizan": 50.22285487027961,
+      "pixelsharp": 48.49997905327619,
       "name": "kodim19",
       "rcd": 49.518022775602006,
       "sixteen": [
@@ -643,6 +662,7 @@
       "height": 1024,
       "lmmse": 48.61631142712963,
       "mimizan": 52.35894485842198,
+      "pixelsharp": 49.637999197104975,
       "name": "kodim20",
       "rcd": 49.60461549512124,
       "sixteen": [
@@ -672,6 +692,7 @@
       "height": 1024,
       "lmmse": 49.55388019494429,
       "mimizan": 50.7889059772975,
+      "pixelsharp": 47.77576668193311,
       "name": "kodim21",
       "rcd": 47.328224684387195,
       "sixteen": [
@@ -701,6 +722,7 @@
       "height": 1024,
       "lmmse": 46.7856286776912,
       "mimizan": 49.69764868974855,
+      "pixelsharp": 48.23356048082984,
       "name": "kodim22",
       "rcd": 48.32344786835313,
       "sixteen": [
@@ -730,6 +752,7 @@
       "height": 1024,
       "lmmse": 51.39035354532754,
       "mimizan": 57.647134669235356,
+      "pixelsharp": 54.790545074536254,
       "name": "kodim23",
       "rcd": 52.786643938867954,
       "sixteen": [
@@ -759,6 +782,7 @@
       "height": 1024,
       "lmmse": 41.49375933159628,
       "mimizan": 45.81767381401124,
+      "pixelsharp": 43.64573014004975,
       "name": "kodim24",
       "rcd": 43.46949298389319,
       "sixteen": [
@@ -809,9 +833,10 @@ const PUBLISHED = {
   lmmse: 47.91,
   dcb: 49.13,
   dht: 44.81,
-  mimizan: 51.83
+  mimizan: 51.83,
+  pixelsharp: 49.37
 };
-const PAGE_KEYS = ["mimizan", "amaze", "rcd", "lmmse", "dcb", "dht"];
+const PAGE_KEYS = ["pixelsharp", "mimizan", "amaze", "rcd", "lmmse", "dcb", "dht"];
 const PAGE_OURS = "mimizan";
 const RAW_PREFIX = "raw/";
 const RAW_SUFFIX = "-x2.dng";
@@ -826,6 +851,7 @@ const LABELS = {
   dcb: "DCB",
   dht: "DHT",
   mimizan: "Mimizan",
+  pixelsharp: "Mimizan, pixel-sharp",
   plate: "The plate"
 };
 const WHERE = {
@@ -834,8 +860,9 @@ const WHERE = {
   lmmse: "RawTherapee 5.11",
   dcb: "RawTherapee 5.11, two iterations, enhance on",
   dht: "LibRaw",
-  mimizan: "default separation",
-  plate: "weighted sum, as measured"
+  mimizan: "published separation",
+  pixelsharp: "bands measured for a pixel-sharp picture",
+  plate: "published weighted sum"
 };
 
 function db(v) { return Number(v).toFixed(2); }
@@ -920,13 +947,6 @@ if (drift) {
   note.className = "warn";
   note.textContent = "These means do not match the published table. The pictures stay; the table on this page is not the one that was published.";
 }
-let ahead = 0;
-for (const row of rows) {
-  const mine = valueOf(row[OURS]);
-  let best = -Infinity;
-  for (const score of row.sixteen) best = Math.max(best, valueOf(score));
-  if (mine >= best) ahead += 1;
-}
 const means16 = data.sixteenNames.map((_, i) => {
   let s = 0;
   for (const row of rows) s += valueOf(row.sixteen[i]);
@@ -934,13 +954,21 @@ const means16 = data.sixteenNames.map((_, i) => {
 });
 let bestI = 0;
 for (let i = 1; i < means16.length; i++) if (means16[i] > means16[bestI]) bestI = i;
-const delta = mean(rows, OURS, channels[0]) - means16[bestI];
-const gap = Math.abs(delta).toFixed(1);
 const bestName = data.sixteenNames[bestI];
-const count = ahead + " of " + rows.length;
-const where = delta > 0 ? "above" : "behind";
-document.getElementById("lead").textContent =
-  LABELS[OURS] + " is " + gap + " dB " + where + " the best of the sixteen on the mean, " + bestName + ", and ahead of every one of them on " + count + ".";
+function standing(key) {
+  let ahead = 0;
+  for (const row of rows) {
+    const mine = valueOf(row[key]);
+    let best = -Infinity;
+    for (const score of row.sixteen) best = Math.max(best, valueOf(score));
+    if (mine >= best) ahead += 1;
+  }
+  const delta = mean(rows, key, channels[0]) - means16[bestI];
+  const gap = Math.abs(delta).toFixed(1);
+  const where = delta > 0 ? "above" : "behind";
+  return LABELS[key] + " is " + gap + " dB " + where + " the best of the sixteen on the mean, " + bestName + ", and ahead of every one of them on " + ahead + " of " + rows.length + ".";
+}
+document.getElementById("lead").textContent = standing("pixelsharp") + " " + standing(OURS);
 
 const SPAN = 256;
 let zoom = 2;
