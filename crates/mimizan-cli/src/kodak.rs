@@ -695,10 +695,7 @@ mod tests {
             let found = METHODS.iter().find(|m| m.name == name);
             assert_eq!(found.map(|m| m.tool), Some(tool), "{name}");
         }
-        assert_eq!(
-            METHODS.iter().find(|m| m.name == "DCB (libraw)").map(|m| m.tool),
-            Some(Tool::Libraw(4))
-        );
+        assert_eq!(METHODS.iter().find(|m| m.name == "DCB (libraw)").map(|m| m.tool), Some(Tool::Libraw(4)));
         let external: Vec<&Method> = METHODS.iter().filter(|m| m.tool != Tool::Bilinear).collect();
         assert_eq!(external.len(), 16, "the paper's sixteen, bilinear apart");
     }
@@ -764,9 +761,10 @@ mod tests {
         ];
 
         for (cond, scale, blur, mim_pub, fixed_pub, wins_pub) in mono {
-            let doc: serde_json::Value =
-                serde_json::from_str(&std::fs::read_to_string(root.join(format!("out/final/{cond}/kodak.json"))).unwrap())
-                    .unwrap();
+            let doc: serde_json::Value = serde_json::from_str(
+                &std::fs::read_to_string(root.join(format!("out/final/{cond}/kodak.json"))).unwrap(),
+            )
+            .unwrap();
             assert_eq!(doc["scale"].as_u64().unwrap() as usize, scale);
             assert!((doc["blur"].as_f64().unwrap() - blur).abs() < 1e-12);
             assert_eq!(doc["border"].as_u64().unwrap(), 16);
@@ -774,7 +772,8 @@ mod tests {
             let ims = doc["images"].as_array().unwrap();
             assert_eq!(ims.len(), 24);
 
-            let mean = |key: &str| ims.iter().map(|im| im[key]["psnr_db"].as_f64().unwrap()).sum::<f64>() / 24.0;
+            let mean =
+                |key: &str| ims.iter().map(|im| im[key]["psnr_db"].as_f64().unwrap()).sum::<f64>() / 24.0;
             assert_eq!(round2(mean("mimizan")), mim_pub, "{cond} mimizan");
             assert_eq!(round2(mean("mimizan_fixed")), fixed_pub, "{cond} fixed");
             let paper_named = [
@@ -790,7 +789,8 @@ mod tests {
                     continue;
                 }
                 let i = METHODS.iter().position(|m| m.name == name).unwrap();
-                let m = ims.iter().map(|im| im["demosaic"][i]["psnr_db"].as_f64().unwrap()).sum::<f64>() / 24.0;
+                let m =
+                    ims.iter().map(|im| im["demosaic"][i]["psnr_db"].as_f64().unwrap()).sum::<f64>() / 24.0;
                 assert_eq!(round2(m), published, "{cond} {name}");
             }
 
@@ -883,7 +883,8 @@ mod tests {
                     }
                 }
 
-                let sep = separate(&samples_mosaic_of(&rgb, phase, stem), &SeparateParams::default()).unwrap();
+                let sep =
+                    separate(&samples_mosaic_of(&rgb, phase, stem), &SeparateParams::default()).unwrap();
                 let mim = mix(&sep, &Weights::default());
                 let q = quality(&mim, &truth, 16);
                 assert!(
@@ -905,7 +906,10 @@ mod tests {
                     _ => unreachable!(),
                 };
                 let plate_doc: serde_json::Value = serde_json::from_str(
-                    &std::fs::read_to_string(root.join(format!("out/check-2026-11-16/{plate_name}/plate.json"))).unwrap(),
+                    &std::fs::read_to_string(
+                        root.join(format!("out/check-2026-11-16/{plate_name}/plate.json")),
+                    )
+                    .unwrap(),
                 )
                 .unwrap();
                 let pim = plate_doc["images"]
@@ -915,11 +919,8 @@ mod tests {
                     .find(|p| p["stem"].as_str() == Some(stem))
                     .unwrap();
                 let weights = PlateWeights::channels().weights();
-                let measured = Rgb {
-                    r: mix(&sep, &weights[0]),
-                    g: mix(&sep, &weights[1]),
-                    b: mix(&sep, &weights[2]),
-                };
+                let measured =
+                    Rgb { r: mix(&sep, &weights[0]), g: mix(&sep, &weights[1]), b: mix(&sep, &weights[2]) };
                 let cq = colour_quality(&measured, &rgb, 16);
                 let stored_c = pim["plate"]["cpsnr_db"].as_f64().unwrap();
                 assert!(
@@ -928,11 +929,9 @@ mod tests {
                     cq.cpsnr_db,
                     stored_c
                 );
-                for (got, key) in [
-                    (cq.psnr_r_db, "psnr_r_db"),
-                    (cq.psnr_g_db, "psnr_g_db"),
-                    (cq.psnr_b_db, "psnr_b_db"),
-                ] {
+                for (got, key) in
+                    [(cq.psnr_r_db, "psnr_r_db"), (cq.psnr_g_db, "psnr_g_db"), (cq.psnr_b_db, "psnr_b_db")]
+                {
                     let exp = pim["plate"][key].as_f64().unwrap();
                     assert!((got - exp).abs() < 1e-6, "{cond} {stem} plate {key}");
                 }
@@ -946,8 +945,10 @@ mod tests {
                         luma.join("raw").join(format!("{stem}.dng")),
                     )
                     .unwrap();
-                    kodak::write_gray_png(&luma.join("img").join(format!("{stem}-original.png")), &truth).unwrap();
-                    kodak::write_gray_png(&luma.join("img").join(format!("{stem}-mimizan.png")), &mim).unwrap();
+                    kodak::write_gray_png(&luma.join("img").join(format!("{stem}-original.png")), &truth)
+                        .unwrap();
+                    kodak::write_gray_png(&luma.join("img").join(format!("{stem}-mimizan.png")), &mim)
+                        .unwrap();
                     write_rgb_png(&plate.join("img").join(format!("{stem}-original.png")), &rgb);
                     write_rgb_png(&plate.join("img").join(format!("{stem}-plate.png")), &measured);
                 }
@@ -991,9 +992,9 @@ mod tests {
                             ));
                         }
                     }
-                    if pages.is_some() {
+                    if let Some(pages) = &pages {
                         drawn_colour.insert(five_key(name).unwrap().to_string(), colour_json(cq));
-                        let dest = page_dir(pages.as_ref().unwrap(), &plate_rel(cond))
+                        let dest = page_dir(pages, &plate_rel(cond))
                             .join("img")
                             .join(format!("{stem}-{}.png", five_key(name).unwrap()));
                         write_rgb_png(&dest, &est);
@@ -1099,12 +1100,14 @@ mod tests {
 
         for (dir, c, r, g, b, wins_pub) in plate_pub {
             let doc: serde_json::Value = serde_json::from_str(
-                &std::fs::read_to_string(root.join(format!("out/check-2026-11-16/{dir}/plate.json"))).unwrap(),
+                &std::fs::read_to_string(root.join(format!("out/check-2026-11-16/{dir}/plate.json")))
+                    .unwrap(),
             )
             .unwrap();
             let ims = doc["images"].as_array().unwrap();
             assert_eq!(ims.len(), 24);
-            let mean = |key: &str| ims.iter().map(|im| im["plate"][key].as_f64().unwrap()).sum::<f64>() / 24.0;
+            let mean =
+                |key: &str| ims.iter().map(|im| im["plate"][key].as_f64().unwrap()).sum::<f64>() / 24.0;
             assert_eq!(round2(mean("cpsnr_db")), c, "{dir} cpsnr");
             assert_eq!(round2(mean("psnr_r_db")), r, "{dir} R");
             assert_eq!(round2(mean("psnr_g_db")), g, "{dir} G");
@@ -1247,7 +1250,11 @@ mod tests {
     }
 
     fn page_dir(root: &std::path::Path, rel: &str) -> std::path::PathBuf {
-        if rel.is_empty() { root.to_path_buf() } else { root.join(rel) }
+        if rel.is_empty() {
+            root.to_path_buf()
+        } else {
+            root.join(rel)
+        }
     }
 
     fn five_key(name: &str) -> Option<&'static str> {
