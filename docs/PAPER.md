@@ -1082,8 +1082,6 @@ base-band tensor (the default):
 | Z f binned (4) | 37.23 | 40.31 | 40.40 | **41.37** | RCD 42.81, DCB (RT) 42.65 |
 | Z f binned, ×2 (4) | 42.65 | 48.20 | 51.95 | **53.97** | RCD 50.71, DCB (libraw) 50.54 |
 
-The comparison pages draw a second separation beside the original, `DuboisParams::pixel_sharp()`, the bands measured for the pixel-sharp condition. On the same three Kodak conditions its luminance means are 39.39, 50.01 and 49.37 dB. The plate, mixed as the published weighted sum, is 34.81 (R 35.91, G 39.27, B 32.27), 43.72 (R 46.39, G 49.62, B 40.58) and 45.20 (R 46.30, G 49.62, B 42.78) dB. The picture to its right is this table, unchanged. Those bands gain 2.10 dB on the pixel-sharp pictures and give ground behind a lens and at twice the size.
-
 Per picture: lens-like, every picture gains from the tensor (0.3 to
 2.9 dB) and 9 of 24 are at or above the best of the sixteen demosaicers
 (without the tensor: 5), the largest gaps are kodim19, the fence
@@ -1226,6 +1224,69 @@ demosaicer's green (by 0.3 and 3.4 dB): it is
 `L̂ + Ĉ1'`, not interpolated; the blue is the weakest, where the camera's
 balance gain is largest. Method, file format and limits are in
 `docs/PLATE.md`.
+
+### 7.6 The pixel-sharp bands
+
+`DuboisParams::pixel_sharp()` is the same estimator with the bands measured
+for the pixel-sharp luminance of §7.1: the 24 Kodak pictures, no blur.
+The lens-like condition, the twice-the-size condition and the plate were
+not the objective. §4.5 and the default column of §7.2 are unchanged. A
+Bayer file opens on this set; `mimizan negative` without a flag stays on
+the default. The comparison pages draw it beside the original, and the
+published separation to its right.
+
+| Parameter | pixel-sharp | default (§4.5) |
+|---|---|---|
+| `c1_narrow` | 0.095 c/px | 0.15 |
+| `c1_wide` | 0.23 c/px | 0.30 |
+| `c2_narrow` | 0.095 c/px | 0.15 |
+| `c2_wide` | 0.26 c/px | 0.30 |
+| `transition` | 0.25 c/px | 0.15 |
+| `attenuation_db` | 45 dB | 40 |
+| `energy_sigma` | 4.5 px | 3 |
+| `ring_wide` | 0.25 c/px | 0.25 |
+| `ring_power` | 1.5 | 2 |
+| `ring_c1` | true | true |
+| `tensor_band` | 0.35 c/px | 0.30 |
+| `tensor_sigma` | 0.75 px | 2 |
+| `tensor_power` | 1.375 | 0.5 |
+| `ring_tensor` | 0.125 | 0.5 |
+
+Mean luminance PSNR (dB), the figure of §7.2. Ahead is the number of
+pictures at or above every one of the sixteen demosaicers.
+
+| Condition | pixel-sharp bands | published default | ahead | best of 16 |
+|---|---|---|---|---|
+| pixel-sharp (24) | **39.39** | 37.29 | 0/24 | LMMSE (RT) 43.09, AMaZE 40.72, DCB (RT) 39.79 |
+| lens-like σ 0.75 (24) | **50.01** | 51.59 | 3/24 | DCB (RT) 51.47, RCD 50.59 |
+| band-limited 2× (24) | **49.37** | 51.83 | 5/24 | DCB (RT) 49.13, RCD 48.88 |
+
+On the pixel-sharp pictures the bands gain 2.10 dB on the default. They
+stand with DCB, ahead of RCD (38.48) and DHT (38.30), and 3.70 dB behind
+LMMSE. kodim19, the fence, moves from 37.09 to 38.95. Behind a lens the
+published separation still leads, by 1.58 dB, and is the one ahead on 9 of
+24; these bands are ahead on 3. At twice the size the published separation
+is ahead on all 24 and leads by 2.46 dB; these bands stay 0.24 dB above
+DCB on the mean and are ahead on 5 of 24.
+
+The plate is the weighted sum of §7.5, the channels as they are, before a
+negative channel is lifted. CPSNR and the three channels, sRGB 0..255, a
+border of 16 px.
+
+| Condition | CPSNR | R | G | B | published CPSNR | ahead |
+|---|---|---|---|---|---|---|
+| pixel-sharp (24) | **34.81** | 35.91 | 39.27 | 32.27 | 33.46 | 0/24 |
+| lens-like σ 0.75 (24) | **43.72** | 46.39 | 49.62 | 40.58 | 44.98 | 2/24 |
+| band-limited 2× (24) | **45.20** | 46.30 | 49.62 | 42.78 | 47.24 | 3/24 |
+
+On the sharp pictures the plate gains 1.35 dB and remains behind the five
+(LMMSE 39.42). Behind a lens it gives up 1.26 dB and trails RCD (46.19);
+the published plate is ahead on 3 of 24. At twice the size it gives up
+2.04 dB. The published plate leads, ahead on 22 of 24, and these bands
+stand with RCD (45.42) and DCB (45.22), ahead on 3 of 24.
+
+The guarantees of §4.6 are unchanged. The bands choose which measured
+estimate is kept. Every pixel is still a sum of measured photosites.
 
 ## 8. Implementation notes
 
