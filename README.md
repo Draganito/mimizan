@@ -24,13 +24,13 @@ Only later did I stumble across a report on Prokudin-Gorsky and notice the paral
 
 Every pixel of the separation is a measured sum of sensor values, not an interpolated colour. The colours are softer than the luminance, which matches how human vision works.
 
-The point of the separation is that measurement, not a higher score. It can stand with the best demosaicers and it is ahead of them in places. On pixel-sharp pictures it is behind. The separation has artifacts of its own.
+In luminance, the published separation leads behind a lens, and at twice the size it leads on all twenty-four Kodak pictures. On the pixel-sharp pictures the bands measured for that case stand with DCB, ahead of RCD and DHT, and behind LMMSE and AMaZE. The plate from those bands comes closer on the sharp pictures and remains behind the five. The separation has artifacts of its own.
 
 It’s a bit like analog tripack color film, where fine detail is sharper than the color, and like working with negatives and exposure—just extracted completely digitally from the sensor values rather than real film.
 
 The basic principle already existed in theory from researchers like Alleysson, Süsstrunk, Hérault, and Dubois, though it wasn’t really practical for a long time—so for Mimizan I added extra steps like pre-separation white balance, directional filtering, a structure tensor, a coherence ring, and a saturation ceiling to make the whole thing actually usable in practice.
 
-To crack the puzzle, I spent a long time researching and testing with the AI models Fable 5.1 and 5.2 until the method caught up with classical demosaicers and moved ahead of them in places.
+To crack the puzzle, I spent a long time researching and testing with the AI models Fable 5.1 and 5.2.
 
 On a Fuji file I estimate the color, and the tests so far suggest this may be the best Fuji RAW demosaicer out there. I do the same when you turn demosaicing on for a Bayer image. Either way, the darkroom stays.
 
