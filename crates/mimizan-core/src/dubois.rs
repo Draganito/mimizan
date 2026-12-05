@@ -101,6 +101,32 @@ impl DuboisParams {
     pub fn without_tensor() -> Self {
         Self { tensor_power: 0.0, ring_tensor: 0.0, ..Self::default() }
     }
+
+    /// The bands measured for a pixel-sharp picture. Same figure as the
+    /// bench: luminance `(R+2G+B)/4`, sRGB-encoded 0..255, a border of
+    /// 16 px, RGGB, no blur, all 24 Kodak images. Mean 39.39 dB, kodim19
+    /// 38.95 dB, kodim08 36.06 dB, kodim13 32.55 dB. [`Self::default`] is
+    /// the published separation, mean 37.29 dB on that same measurement.
+    /// The lens and the twice-the-size reading stay with the default;
+    /// this set is not those.
+    pub fn pixel_sharp() -> Self {
+        Self {
+            c1_narrow: 0.095,
+            c1_wide: 0.23,
+            c2_narrow: 0.095,
+            c2_wide: 0.26,
+            transition: 0.25,
+            attenuation_db: 45.0,
+            energy_sigma: 4.5,
+            ring_wide: 0.25,
+            ring_power: 1.5,
+            ring_c1: true,
+            tensor_power: 1.375,
+            tensor_band: 0.35,
+            tensor_sigma: 0.75,
+            ring_tensor: 0.125,
+        }
+    }
 }
 
 impl Default for DuboisParams {

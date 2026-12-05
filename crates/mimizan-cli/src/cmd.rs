@@ -212,7 +212,10 @@ pub fn negative(a: &NegativeArgs) -> Result<()> {
         .transpose()?;
     let develop = recipe.as_ref().and_then(|r| r.develop);
     if let Some(d) = develop.filter(|_| a.wb.is_none() || a.mask.is_none()) {
-        info!("recipe development: white balance {:?}, mask {:?}", d.wb, d.mask);
+        info!(
+            "recipe development: white balance {:?}, mask {:?}, pixel-sharp {}",
+            d.wb, d.mask, d.pixel_sharp
+        );
     }
     let develop = develop.unwrap_or_default();
 
@@ -222,9 +225,12 @@ pub fn negative(a: &NegativeArgs) -> Result<()> {
         Some(wb) => parse_wb(wb)?,
         None => develop.wb,
     };
-    params.separate.mask = match &a.mask {
-        Some(mask) => parse_mask(mask)?,
-        None => develop.mask,
+    if let Some(mask) = &a.mask {
+        params.separate.mask = parse_mask(mask)?;
+    } else {
+        let separate = develop.separate_params();
+        params.separate.mask = separate.mask;
+        params.separate.dubois = separate.dubois;
     };
     params.separate.cutoff = a.cutoff;
     params.separate.rounds_max = a.rounds;

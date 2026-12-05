@@ -1029,6 +1029,10 @@ pub struct App {
     bayer_dcb: bool,
     /// Bayer files open through DHT, the same way.
     bayer_dht: bool,
+    /// Bayer files separate with the bands measured for a pixel-sharp
+    /// picture. This is where a file opens. Off, the published separation.
+    /// Turning one of the five demosaics on turns this off.
+    pixel_sharp: bool,
     /// X-Trans opens through Markesteijn. Off, the program's own demosaic.
     xtrans_markesteijn: bool,
     /// 1 or 3. Remembered with the checkbox.
@@ -1395,6 +1399,16 @@ impl App {
             persisted.bayer_dcb.unwrap_or(false),
             persisted.bayer_dht.unwrap_or(false),
         );
+        // On, unless the settings say otherwise. A saved demosaic is that
+        // otherwise, when this choice was not in the file yet.
+        let pixel_sharp = persisted
+            .pixel_sharp
+            .unwrap_or(!(bayer_amaze || bayer_rcd || bayer_lmmse || bayer_dcb || bayer_dht));
+        let (bayer_amaze, bayer_rcd, bayer_lmmse, bayer_dcb, bayer_dht) = if pixel_sharp {
+            (false, false, false, false, false)
+        } else {
+            (bayer_amaze, bayer_rcd, bayer_lmmse, bayer_dcb, bayer_dht)
+        };
         let mut app = Self {
             heavy: Heavy::spawn(cc.egui_ctx.clone()),
             preview: Preview::spawn(cc.egui_ctx.clone()),
@@ -1420,6 +1434,7 @@ impl App {
             bayer_lmmse,
             bayer_dcb,
             bayer_dht,
+            pixel_sharp,
             xtrans_markesteijn: persisted.xtrans_markesteijn.unwrap_or(false),
             xtrans_passes: if persisted.xtrans_passes == Some(1) { 1 } else { 3 },
             xtrans_suppression: persisted.xtrans_suppression.unwrap_or(0).min(5),
@@ -1611,6 +1626,7 @@ impl App {
             bayer_lmmse: Some(self.bayer_lmmse),
             bayer_dcb: Some(self.bayer_dcb),
             bayer_dht: Some(self.bayer_dht),
+            pixel_sharp: Some(self.pixel_sharp),
             xtrans_markesteijn: Some(self.xtrans_markesteijn),
             xtrans_passes: Some(self.xtrans_passes),
             xtrans_suppression: Some(self.xtrans_suppression),
@@ -2175,7 +2191,7 @@ impl App {
     /// when it opens. The manual multipliers are shown with green at one,
     /// as the panel keeps them.
     fn show_development(&mut self, d: Develop) {
-        self.mask_mode = d.mask;
+        self.mask_mode = if self.pixel_sharp { MaskMode::Dubois } else { d.mask };
         self.wb_choice = match d.wb {
             WhiteBalance::AsShot => WbChoice::AsShot,
             WhiteBalance::GrayWorld => WbChoice::GrayWorld,
@@ -2195,7 +2211,7 @@ impl App {
             WbChoice::None => WhiteBalance::None,
             WbChoice::Manual => WhiteBalance::Manual(self.wb_manual),
         };
-        Develop { wb, mask: self.mask_mode }
+        Develop { wb, mask: self.mask_mode, pixel_sharp: false }.with_pixel_sharp(self.pixel_sharp)
     }
 
     /// Read a grey card at `(nx, ny)`, a fraction of the picture on the
@@ -3530,6 +3546,7 @@ impl App {
             bayer_lmmse: self.bayer_lmmse,
             bayer_dcb: self.bayer_dcb,
             bayer_dht: self.bayer_dht,
+            pixel_sharp: self.pixel_sharp,
             xtrans_markesteijn: self.xtrans_markesteijn,
             xtrans_passes: self.xtrans_passes,
             xtrans_suppression: self.xtrans_suppression,
@@ -5040,7 +5057,7 @@ impl App {
         let Some(s) = self.session.clone() else {
             ui.label("Open a RAW file or drop it here.");
             ui.add_space(8.0);
-            ui.label(RichText::new("Bayer sensors: Nikon Z f (NEF) and other rawler-supported cameras, in either process, the monochrome negative or the three-colour plate. Monochrome sensors (DNG without CFA) pass through without separation, and so does a linear DNG, which has its three channels already. A Fuji X-Trans RAF is written out as that kind of DNG the first time it is opened. The demosaic is this program's own, and Markesteijn is the other reading, in Development: 1-pass or 3-pass, and on the 3-pass a false-colour suppression from 0 to 5. Switching writes that same DNG again, once the control is released. *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic* and *DHT demosaic* in Development are there so a Bayer file can be set beside the frequency separation, and if you would rather take a demosaicer's path. One of them can be on, and all five stay off until one is turned on. Nothing is written beside the RAW.").weak());
+            ui.label(RichText::new("Bayer sensors: Nikon Z f (NEF) and other rawler-supported cameras, in either process, the monochrome negative or the three-colour plate. Monochrome sensors (DNG without CFA) pass through without separation, and so does a linear DNG, which has its three channels already. A Fuji X-Trans RAF is written out as that kind of DNG the first time it is opened. The demosaic is this program's own, and Markesteijn is the other reading, in Development: 1-pass or 3-pass, and on the 3-pass a false-colour suppression from 0 to 5. Switching writes that same DNG again, once the control is released. *Pixel-sharp separation* is the measured separation with the bands for a pixel-sharp picture, and it is on until it is turned off. *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic* and *DHT demosaic* are there so a Bayer file can be set beside the frequency separation, and if you would rather take a demosaicer's path. One of them can be on, and they stay off until one is turned on. Nothing is written beside the RAW.").weak());
             return;
         };
         let n = &s.negative;
@@ -5234,6 +5251,8 @@ impl App {
                         "DCB demosaic: three colour values a pixel, computed as this file opens. Nothing is written beside it."
                     } else if self.bayer_dht {
                         "DHT demosaic: three colour values a pixel, computed as this file opens. Nothing is written beside it."
+                    } else if self.pixel_sharp {
+                        "Pixel-sharp separation: the measured separation, with the bands for a pixel-sharp picture."
                     } else {
                         "Separation, no demosaic."
                     })
@@ -5280,14 +5299,21 @@ impl App {
                     self.wb_manual[1] = 1.0;
                 }
                 if !s.is_channels() {
-                    egui::ComboBox::from_label("mask").selected_text(format!("{:?}", self.mask_mode)).show_ui(
-                        ui,
-                        |ui| {
-                            ui.selectable_value(&mut self.mask_mode, MaskMode::Dubois, "Dubois");
-                            ui.selectable_value(&mut self.mask_mode, MaskMode::Adaptive, "Adaptive");
-                            ui.selectable_value(&mut self.mask_mode, MaskMode::Off, "Off");
-                        },
-                    );
+                    ui.add_enabled_ui(!self.pixel_sharp, |ui| {
+                        egui::ComboBox::from_label("mask")
+                            .selected_text(format!("{:?}", self.mask_mode))
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut self.mask_mode, MaskMode::Dubois, "Dubois");
+                                ui.selectable_value(&mut self.mask_mode, MaskMode::Adaptive, "Adaptive");
+                                ui.selectable_value(&mut self.mask_mode, MaskMode::Off, "Off");
+                            });
+                    })
+                    .response
+                    .on_hover_text(if self.pixel_sharp {
+                        "The pixel-sharp separation uses its own bands. Turn it off to choose the mask."
+                    } else {
+                        "How the band around each carrier is divided between luminance and colour."
+                    });
                 }
                 let differs = self.develop_params() != s.develop;
                 if ui.add_enabled(differs && self.busy.is_none(), egui::Button::new("Apply")).clicked() {
@@ -5309,24 +5335,34 @@ impl App {
         ui.collapsing("CPU", |ui| self.cpu_section(ui));
     }
 
-    /// *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic*
-    /// and *DHT demosaic*. On, a Bayer file is demosaiced as it opens and
-    /// the RAW stays the file. One of them is on at a time. All off, the
-    /// measured separation.
+    /// *Pixel-sharp separation*, then *AMaZE demosaic*, *RCD demosaic*,
+    /// *LMMSE demosaic*, *DCB demosaic* and *DHT demosaic*. One of them is
+    /// on at a time. All off, the published separation. The RAW stays the file.
     fn bayer_demosaic_box(&mut self, ui: &mut egui::Ui, s: &Session) {
+        let mut sharp = self.pixel_sharp;
         let mut amaze = self.bayer_amaze;
         let mut rcd = self.bayer_rcd;
         let mut lmmse = self.bayer_lmmse;
         let mut dcb = self.bayer_dcb;
         let mut dht = self.bayer_dht;
+        let was_demosaic = amaze || rcd || lmmse || dcb || dht;
+        let sharp_changed = ui
+            .add_enabled(self.busy.is_none(), egui::Checkbox::new(&mut sharp, "Pixel-sharp separation"))
+            .on_hover_text(
+                "Separate this Bayer file with the bands measured for a pixel-sharp picture. The picture \
+                 stays a separation: every pixel a sum of photosites, and nothing is written beside the \
+                 RAW. It is on until it is turned off. On, the mask is the Dubois separation with \
+                 those bands, and AMaZE, RCD, LMMSE, DCB and DHT turn off. Off, the published separation.",
+            )
+            .changed();
         let amaze_changed = ui
             .add_enabled(self.busy.is_none(), egui::Checkbox::new(&mut amaze, "AMaZE demosaic"))
             .on_hover_text(
                 "Demosaic this Bayer file with AMaZE when it opens. The picture is three colour values \
                  a pixel, and the file stays the RAW: nothing is written beside it. The darkroom then \
                  treats those channels as it treats a linear DNG. Optional, and off until it is turned \
-                 on. RCD, LMMSE, DCB and DHT turn off. Off, with the other four off too, the file stays \
-                 the measured separation, every pixel a sum of photosites.",
+                 on. Pixel-sharp, RCD, LMMSE, DCB and DHT turn off. Off, with the others off too, the file \
+                 stays the measured separation, every pixel a sum of photosites.",
             )
             .changed();
         let rcd_changed = ui
@@ -5335,8 +5371,8 @@ impl App {
                 "Demosaic this Bayer file with RCD when it opens. The picture is three colour values \
                  a pixel, and the file stays the RAW: nothing is written beside it. The darkroom then \
                  treats those channels as it treats a linear DNG. Optional, and off until it is turned \
-                 on. AMaZE, LMMSE, DCB and DHT turn off. Off, with the other four off too, the file stays \
-                 the measured separation, every pixel a sum of photosites.",
+                 on. Pixel-sharp, AMaZE, LMMSE, DCB and DHT turn off. Off, with the others off too, the \
+                 file stays the measured separation, every pixel a sum of photosites.",
             )
             .changed();
         let lmmse_changed = ui
@@ -5345,8 +5381,8 @@ impl App {
                 "Demosaic this Bayer file with LMMSE when it opens. The picture is three colour values \
                  a pixel, and the file stays the RAW: nothing is written beside it. The darkroom then \
                  treats those channels as it treats a linear DNG. Optional, and off until it is turned \
-                 on. AMaZE, RCD, DCB and DHT turn off. Off, with the other four off too, the file stays \
-                 the measured separation, every pixel a sum of photosites.",
+                 on. Pixel-sharp, AMaZE, RCD, DCB and DHT turn off. Off, with the others off too, the file \
+                 stays the measured separation, every pixel a sum of photosites.",
             )
             .changed();
         let dcb_changed = ui
@@ -5355,9 +5391,9 @@ impl App {
                 "Demosaic this Bayer file with DCB when it opens, two iterations and enhance. \
                  The picture is three colour values a pixel, and the file stays the RAW: nothing is \
                  written beside it. The darkroom then treats those channels as it treats a linear DNG. \
-                 Optional, and off until it is turned on. AMaZE, RCD, LMMSE and DHT turn off. Off, with \
-                 the other four off too, the file stays the measured separation, every pixel a sum of \
-                 photosites.",
+                 Optional, and off until it is turned on. Pixel-sharp, AMaZE, RCD, LMMSE and DHT turn \
+                 off. Off, with the others off too, the file stays the measured separation, every pixel \
+                 a sum of photosites.",
             )
             .changed();
         let dht_changed = ui
@@ -5366,46 +5402,67 @@ impl App {
                 "Demosaic this Bayer file with DHT when it opens. The picture is three colour values \
                  a pixel, and the file stays the RAW: nothing is written beside it. The darkroom then \
                  treats those channels as it treats a linear DNG. Optional, and off until it is turned \
-                 on. AMaZE, RCD, LMMSE and DCB turn off. Off, with the other four off too, the file stays \
-                 the measured separation, every pixel a sum of photosites.",
+                 on. Pixel-sharp, AMaZE, RCD, LMMSE and DCB turn off. Off, with the others off too, the \
+                 file stays the measured separation, every pixel a sum of photosites.",
             )
             .changed();
-        if !amaze_changed && !rcd_changed && !lmmse_changed && !dcb_changed && !dht_changed {
+        if !sharp_changed && !amaze_changed && !rcd_changed && !lmmse_changed && !dcb_changed && !dht_changed
+        {
             return;
         }
-        if amaze_changed && amaze {
+        if sharp_changed && sharp {
+            amaze = false;
+            rcd = false;
+            lmmse = false;
+            dcb = false;
+            dht = false;
+        } else if amaze_changed && amaze {
+            sharp = false;
             rcd = false;
             lmmse = false;
             dcb = false;
             dht = false;
         } else if rcd_changed && rcd {
+            sharp = false;
             amaze = false;
             lmmse = false;
             dcb = false;
             dht = false;
         } else if lmmse_changed && lmmse {
+            sharp = false;
             amaze = false;
             rcd = false;
             dcb = false;
             dht = false;
         } else if dcb_changed && dcb {
+            sharp = false;
             amaze = false;
             rcd = false;
             lmmse = false;
             dht = false;
         } else if dht_changed && dht {
+            sharp = false;
             amaze = false;
             rcd = false;
             lmmse = false;
             dcb = false;
         }
+        self.pixel_sharp = sharp;
         self.bayer_amaze = amaze;
         self.bayer_rcd = rcd;
         self.bayer_lmmse = lmmse;
         self.bayer_dcb = dcb;
         self.bayer_dht = dht;
+        if sharp {
+            self.mask_mode = MaskMode::Dubois;
+        }
         self.persist();
-        self.open_anew(s.path.clone());
+        if amaze_changed || rcd_changed || lmmse_changed || dcb_changed || dht_changed || was_demosaic {
+            self.open_anew(s.path.clone());
+        } else {
+            self.busy = Some("re-developing".into());
+            self.redevelop = Some(self.develop_params());
+        }
     }
 
     /// *Markesteijn demosaic*, the other reading of an X-Trans file this

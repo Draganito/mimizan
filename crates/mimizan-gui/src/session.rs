@@ -44,8 +44,10 @@ pub const PREVIEW_MAX: usize = 1800;
 /// exposure.
 pub fn negative_params(develop: &Develop, cam: Option<CameraFile>) -> NegativeParams {
     let mut p = NegativeParams { keep_separation: true, ..NegativeParams::default() };
+    let separate = develop.separate_params();
     p.ingest.wb = develop.wb;
-    p.separate.mask = develop.mask;
+    p.separate.mask = separate.mask;
+    p.separate.dubois = separate.dubois;
     if let Some(c) = cam {
         p = p.with_camera_file(c);
     }

@@ -15,7 +15,7 @@ use crate::mix::Weights;
 use crate::plate::{PlateFilters, PlateParams, PlateSpace};
 use crate::print::{PrintSize, LAMP_LIMIT};
 use crate::resize::ResampleKernel;
-use crate::separate::MaskMode;
+use crate::separate::{MaskMode, SeparateParams};
 use crate::tone::Tone;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -298,13 +298,21 @@ pub struct Develop {
     /// colour.
     #[serde(default = "Develop::default_mask", with = "mask_in_file")]
     pub mask: MaskMode,
+    /// The Dubois bands measured for a pixel-sharp picture. Off, the
+    /// published bands. A file that does not say leaves it off.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pixel_sharp: bool,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 impl Default for Develop {
     /// As shot, and the pixel-adaptive Dubois separation: what a file
     /// opens with and what `mimizan negative` does without flags.
     fn default() -> Self {
-        Self { wb: Self::default_wb(), mask: Self::default_mask() }
+        Self { wb: Self::default_wb(), mask: Self::default_mask(), pixel_sharp: false }
     }
 }
 
@@ -326,6 +334,28 @@ impl Develop {
             }
         }
         Ok(())
+    }
+
+    /// This development with the pixel-sharp bands on or off. On forces
+    /// the Dubois separation, which is the only mask those bands belong to.
+    /// Off leaves the mask and clears the flag.
+    pub fn with_pixel_sharp(self, on: bool) -> Self {
+        if on {
+            Self { pixel_sharp: true, mask: MaskMode::Dubois, ..self }
+        } else {
+            Self { pixel_sharp: false, ..self }
+        }
+    }
+
+    /// The separation this development asks for. The published parameters,
+    /// unless [`Self::pixel_sharp`] is set.
+    pub fn separate_params(&self) -> SeparateParams {
+        let mut p = SeparateParams { mask: self.mask, ..SeparateParams::default() };
+        if self.pixel_sharp {
+            p.mask = MaskMode::Dubois;
+            p.dubois = crate::dubois::DuboisParams::pixel_sharp();
+        }
+        p
     }
 }
 
@@ -850,7 +880,10 @@ mod tests {
         assert!(!json.contains("develop"), "{json}");
         assert_eq!(serde_json::from_str::<Recipe>(&json).unwrap().develop, None);
         // The default is what the command does without flags.
-        assert_eq!(Develop::default(), Develop { wb: WhiteBalance::AsShot, mask: MaskMode::Dubois });
+        assert_eq!(
+            Develop::default(),
+            Develop { wb: WhiteBalance::AsShot, mask: MaskMode::Dubois, pixel_sharp: false }
+        );
         // Every balance and every mode, in the command's words.
         let cases = [
             (WhiteBalance::AsShot, MaskMode::Dubois, r#"{"wb":"as-shot","mask":"dubois"}"#),
@@ -863,7 +896,7 @@ mod tests {
             ),
         ];
         for (wb, mask, text) in cases {
-            let r = Recipe { develop: Some(Develop { wb, mask }), ..Recipe::default() };
+            let r = Recipe { develop: Some(Develop { wb, mask, pixel_sharp: false }), ..Recipe::default() };
             r.validate().unwrap();
             let json = serde_json::to_string(&r).unwrap();
             assert!(json.contains(&format!(r#""develop":{text}"#)), "{json}");
@@ -882,6 +915,18 @@ mod tests {
         // A word that is none of them is refused, not read as a default.
         assert!(read(r#"{"wb":"daylight"}"#).is_err());
         assert!(read(r#"{"mask":"on"}"#).is_err());
+        // The pixel-sharp bands are off unless the file asks, and asking
+        // is the measured set, not a change to the published default.
+        assert!(!serde_json::to_string(&Develop::default()).unwrap().contains("pixel_sharp"));
+        let sharp = Develop::default().with_pixel_sharp(true);
+        let asked = serde_json::to_string(&sharp).unwrap();
+        assert!(asked.contains(r#""pixel_sharp":true"#), "{asked}");
+        assert_eq!(serde_json::from_str::<Develop>(&asked).unwrap(), sharp);
+        let sep = sharp.separate_params();
+        assert_eq!(sep.mask, MaskMode::Dubois);
+        assert_eq!(sep.dubois, crate::dubois::DuboisParams::pixel_sharp());
+        assert_ne!(sep.dubois, crate::dubois::DuboisParams::default());
+        assert_eq!(Develop::default().separate_params().dubois, crate::dubois::DuboisParams::default());
         assert!(read(r#"{"wb":[1.0,1.0]}"#).is_err());
         // Multipliers must be positive numbers.
         for bad in [[0.0, 1.0, 1.0], [1.0, -1.0, 1.0], [1.0, 1.0, f64::NAN]] {
