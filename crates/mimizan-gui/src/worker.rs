@@ -53,6 +53,7 @@ pub enum Job {
         path: PathBuf,
         own: Option<(PathBuf, Develop)>,
         cameras_dir: PathBuf,
+        bayer_mimizan: bool,
         bayer_amaze: bool,
         bayer_rcd: bool,
         bayer_lmmse: bool,
@@ -259,6 +260,7 @@ fn run_heavy(job: Job, events: &Sender<Event>, ctx: &egui::Context) -> Result<Ev
             path,
             own,
             cameras_dir,
+            bayer_mimizan,
             bayer_amaze,
             bayer_rcd,
             bayer_lmmse,
@@ -273,6 +275,7 @@ fn run_heavy(job: Job, events: &Sender<Event>, ctx: &egui::Context) -> Result<Ev
                 own.as_ref(),
                 &cameras_dir,
                 BayerDemosaic {
+                    mimizan: bayer_mimizan,
                     amaze: bayer_amaze,
                     rcd: bayer_rcd,
                     lmmse: bayer_lmmse,
@@ -291,6 +294,7 @@ fn run_heavy(job: Job, events: &Sender<Event>, ctx: &egui::Context) -> Result<Ev
                         path,
                         own,
                         cameras_dir,
+                        bayer_mimizan,
                         bayer_amaze,
                         bayer_rcd,
                         bayer_lmmse,
@@ -332,6 +336,9 @@ pub struct Redevelop {
     pub decode_ms: u128,
     pub camera_file: Option<CameraFile>,
     pub camera_file_path: Option<PathBuf>,
+    /// The open frame was made by this program's Bayer demosaic.
+    /// A re-development keeps that.
+    pub from_mimizan: bool,
     /// The open frame was made by AMaZE. A re-development keeps that.
     pub from_amaze: bool,
     /// The open frame was made by RCD. A re-development keeps that.
@@ -352,6 +359,7 @@ impl Redevelop {
             decode_ms: s.negative.info.timing.decode_ms,
             camera_file: s.camera_file.clone(),
             camera_file_path: s.camera_file_path.clone(),
+            from_mimizan: s.from_mimizan,
             from_amaze: s.from_amaze,
             from_rcd: s.from_rcd,
             from_lmmse: s.from_lmmse,
@@ -524,6 +532,7 @@ fn recipe_beside(path: &Path) -> Option<Recipe> {
 /// Which Bayer demosaic runs as the file opens. At most one is set.
 #[derive(Clone, Copy)]
 struct BayerDemosaic {
+    mimizan: bool,
     amaze: bool,
     rcd: bool,
     lmmse: bool,
@@ -532,7 +541,7 @@ struct BayerDemosaic {
 }
 
 impl BayerDemosaic {
-    const OFF: Self = Self { amaze: false, rcd: false, lmmse: false, dcb: false, dht: false };
+    const OFF: Self = Self { mimizan: false, amaze: false, rcd: false, lmmse: false, dcb: false, dht: false };
 }
 
 /// Write `raf` out as `dng` in `reading`, then open that DNG.
@@ -630,6 +639,7 @@ fn open(
     status: &dyn Fn(String),
 ) -> Result<Session> {
     let BayerDemosaic {
+        mimizan: bayer_mimizan,
         amaze: bayer_amaze,
         rcd: bayer_rcd,
         lmmse: bayer_lmmse,
@@ -679,27 +689,50 @@ fn open(
     let frame = pipeline::decode(path).with_context(|| format!("decoding {}", path.display()))?;
     let decode_ms = t.elapsed().as_millis();
     check_memory(path, &frame, status)?;
-    // AMaZE, RCD, LMMSE, DCB or DHT, when that checkbox is on: the three
-    // channels are computed here and the file that was asked for stays
-    // the file. The development that follows is the one a linear DNG
-    // gets. AMaZE runs when it was asked for, otherwise RCD, otherwise
-    // LMMSE, otherwise DCB, otherwise DHT.
+    // This program's demosaic, or AMaZE, RCD, LMMSE, DCB or DHT, when that
+    // checkbox is on: the three channels are computed here and the file
+    // that was asked for stays the file. The development that follows is
+    // the one a linear DNG gets. This program's demosaic runs when it was
+    // asked for, otherwise AMaZE, otherwise RCD, otherwise LMMSE, otherwise
+    // DCB, otherwise DHT.
+    let mut from_mimizan = false;
     let mut from_amaze = false;
     let mut from_rcd = false;
     let mut from_lmmse = false;
     let mut from_dcb = false;
     let mut from_dht = false;
     let frame = if matches!(frame.kind, SensorKind::Bayer(_))
-        && (bayer_amaze || bayer_rcd || bayer_lmmse || bayer_dcb || bayer_dht)
+        && (bayer_mimizan || bayer_amaze || bayer_rcd || bayer_lmmse || bayer_dcb || bayer_dht)
     {
         let mut need = mimizan_core::pipeline::develop_memory(frame.width, frame.height, SensorKind::Rgb);
-        if bayer_lmmse && !bayer_amaze && !bayer_rcd {
+        if bayer_mimizan {
+            need = need.saturating_add(mimizan_cli::bayer::working_bytes(frame.width, frame.height));
+        } else if bayer_lmmse && !bayer_amaze && !bayer_rcd {
             need = need.saturating_add(mimizan_cli::lmmse::working_bytes(frame.width, frame.height));
         } else if bayer_dht && !bayer_amaze && !bayer_rcd && !bayer_lmmse && !bayer_dcb {
             need = need.saturating_add(mimizan_cli::dht::working_bytes(frame.width, frame.height));
         }
         check_hold(path, frame.width, frame.height, need, status)?;
-        if bayer_amaze {
+        if bayer_mimizan {
+            match mimizan_cli::bayer::rgb_frame(&frame, &|step| status(format!("Mimizan demosaic, {step}"))) {
+                Ok(opened) => {
+                    let pixels = opened.frame.width.saturating_mul(opened.frame.height).max(1);
+                    open_note = Some(format!(
+                        "Mimizan demosaic in {:.0} s, {:.3}% burnt out and kept",
+                        opened.seconds,
+                        100.0 * opened.burnt as f64 / pixels as f64
+                    ));
+                    from_mimizan = true;
+                    opened.frame
+                }
+                Err(reason) => {
+                    open_note = Some(format!(
+                        "Mimizan demosaic was not used ({reason}); this file is on the measured separation"
+                    ));
+                    frame
+                }
+            }
+        } else if bayer_amaze {
             status("demosaicing with AMaZE".into());
             match mimizan_cli::amaze::rgb_frame(&frame) {
                 Ok(opened) => {
@@ -816,6 +849,7 @@ fn open(
     let mut session =
         develop_frame(path.to_path_buf(), frame, decode_ms, camera_file, camera_file_path, develop, status)?;
     session.note = open_note;
+    session.from_mimizan = from_mimizan;
     session.from_amaze = from_amaze;
     session.from_rcd = from_rcd;
     session.from_lmmse = from_lmmse;
@@ -827,6 +861,7 @@ fn open(
 /// The memory was checked by the caller, which still has the job to send
 /// back when it does not fit.
 fn redevelop(r: Redevelop, develop: Develop, status: &dyn Fn(String)) -> Result<Session> {
+    let from_mimizan = r.from_mimizan;
     let from_amaze = r.from_amaze;
     let from_rcd = r.from_rcd;
     let from_lmmse = r.from_lmmse;
@@ -834,6 +869,7 @@ fn redevelop(r: Redevelop, develop: Develop, status: &dyn Fn(String)) -> Result<
     let from_dht = r.from_dht;
     let mut session =
         develop_frame(r.path, r.frame, r.decode_ms, r.camera_file, r.camera_file_path, develop, status)?;
+    session.from_mimizan = from_mimizan;
     session.from_amaze = from_amaze;
     session.from_rcd = from_rcd;
     session.from_lmmse = from_lmmse;
@@ -882,6 +918,7 @@ fn develop_frame(
         from_lmmse: false,
         from_dcb: false,
         from_dht: false,
+        from_mimizan: false,
     })
 }
 
@@ -2061,6 +2098,7 @@ mod tests {
             from_lmmse: false,
             from_dcb: false,
             from_dht: false,
+            from_mimizan: false,
         }
     }
 
@@ -2171,6 +2209,7 @@ mod tests {
             path: "none.nef".into(),
             own: None,
             cameras_dir: PathBuf::new(),
+            bayer_mimizan: false,
             bayer_amaze: false,
             bayer_rcd: false,
             bayer_lmmse: false,
