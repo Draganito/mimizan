@@ -8,7 +8,7 @@ The name comes from the beach where I had the idea. I’m an analog photographer
 
 You open a color file, and I ask you one thing: Monochrome, or Plate. Plate is the color print.
 
-After that, I give you an enlarger. You set the grade and the exposure time. I took the soft curve and the hard curve—grade 00 and grade 5—straight from the Ilford Multigrade data sheets because I want the picture to look like the print that enlarger would have made. In color, you get the same grade and the same time, and two lamps set the tint.
+After that, I give you an enlarger. You set the grade and the exposure time. I took the soft curve, grade 00, from the Ilford Multigrade data sheet. Grade 5 is the hard pass, set to the ISO range of that grade, because I want the picture to look like the print that enlarger would have made. In color, you get the same grade and the same time, and two lamps set the tint.
 
 Don’t worry — that’s really just brightness and contrast. Click and drag in the bar to make the image brighter or darker, and scroll with your mouse wheel in the bar to adjust the contrast. It’s all fast and intuitive.
 
@@ -24,7 +24,7 @@ Only later did I stumble across a report on Prokudin-Gorsky and notice the paral
 
 Every pixel of the separation is a measured sum of sensor values, not an interpolated colour. The colours are softer than the luminance, which matches how human vision works.
 
-In luminance, the published separation leads behind a lens, and at twice the size it leads on all twenty-four Kodak pictures. On the pixel-sharp pictures the bands measured for that case stand with DCB, ahead of RCD and DHT, and behind LMMSE and AMaZE. The plate from those bands comes closer on the sharp pictures and remains behind the five. The separation has artifacts of its own.
+The bands measured for a pixel-sharp picture are the separation I am moving to. The published one is what they replace, and it stays until I have tested these thoroughly. The Kodak pages are that test so far. In luminance the published separation leads behind a lens in the mean, 51.6 dB against 51.5 dB for DCB, and it is ahead of every one of the sixteen on 9 of the 24 pictures. At twice the size it is ahead on all twenty-four. The new bands are behind it on both. On the pixel-sharp pictures they are 0.4 dB behind DCB, ahead of RCD and DHT, and behind LMMSE and AMaZE, ahead of every one of the sixteen on none of the 24. The plate from those bands comes closer on the sharp pictures and remains behind the five. The separation has artifacts of its own.
 
 It’s a bit like analog tripack color film, where fine detail is sharper than the color, and like working with negatives and exposure—just extracted completely digitally from the sensor values rather than real film.
 
@@ -32,9 +32,9 @@ The basic principle already existed in theory from researchers like Alleysson, S
 
 To crack the puzzle, I spent a long time researching and testing with the AI models Fable 5.1 and 5.2.
 
-On a Fuji file I estimate the color, and the tests so far suggest this may be the best Fuji RAW demosaicer out there. I do the same when you turn demosaicing on for a Bayer image. Either way, the darkroom stays.
+On a Fuji file I estimate the color. On the Kodak set it leads Markesteijn’s 3-pass in RawTherapee 5.11 on all twenty-four pictures, in each of the three conditions. Adobe, Iridient and Capture One were not in that measurement. When you turn demosaicing on for a Bayer image, I estimate the color there too. Either way, the darkroom stays.
 
-The Kodak set is the check. For Fuji: the original, RawTherapee’s Markesteijn, and Mimizan, same pixels and the measured numbers. [Behind a lens](https://draganito.github.io/mimizan/xtrans/), [pixel-sharp](https://draganito.github.io/mimizan/xtrans/pixel/), and [twice the size](https://draganito.github.io/mimizan/xtrans/x2/). For Bayer the same three conditions, luminance and the three-colour plate, against AMaZE, RCD, LMMSE and DCB in RawTherapee 5.11 and DHT in LibRaw. Beside the original is Mimizan with the bands measured for a pixel-sharp picture, and next to that the published separation. Luminance: [behind a lens](https://draganito.github.io/mimizan/bayer/), [pixel-sharp](https://draganito.github.io/mimizan/bayer/pixel/), [twice the size](https://draganito.github.io/mimizan/bayer/x2/). The plate: [behind a lens](https://draganito.github.io/mimizan/bayer/plate/), [pixel-sharp](https://draganito.github.io/mimizan/bayer/plate/pixel/), [twice the size](https://draganito.github.io/mimizan/bayer/plate/x2/).
+The Kodak set is the check. For Fuji: the original, RawTherapee’s Markesteijn, and Mimizan, same pixels and the measured numbers. [Behind a lens](https://draganito.github.io/mimizan/xtrans/), [pixel-sharp](https://draganito.github.io/mimizan/xtrans/pixel/), and [twice the size](https://draganito.github.io/mimizan/xtrans/x2/). For Bayer the same three conditions, luminance and the three-colour plate, against AMaZE, RCD, LMMSE and DCB in RawTherapee 5.11 and DHT in LibRaw. Beside the original is the separation I am testing as the new standard, the bands measured for a pixel-sharp picture, and next to that the published one it is there to replace. Luminance: [behind a lens](https://draganito.github.io/mimizan/bayer/), [pixel-sharp](https://draganito.github.io/mimizan/bayer/pixel/), [twice the size](https://draganito.github.io/mimizan/bayer/x2/). The plate: [behind a lens](https://draganito.github.io/mimizan/bayer/plate/), [pixel-sharp](https://draganito.github.io/mimizan/bayer/plate/pixel/), [twice the size](https://draganito.github.io/mimizan/bayer/plate/x2/).
 
 Behind all of this is a philosophy I call **Medium Reality**. Noise and hot pixels belong to the sensor—they are real physical artifacts, so I don’t remove them. Lens fringing and geometric distortions belong to the optics—they are part of the character of that specific lens, so I leave them untouched. I treat the digital sensor just like analog film to keep the output honest and authentic. Mimizan is a developer, not an editor or image manipulator. If a bright hot pixel ever bothers you in a specific shot, simply export the TIFF and retouch it by hand in GIMP or another pixel editor—just like spotting dust on a darkroom print.
 
@@ -60,7 +60,7 @@ sudo apt install ./mimizan_0.99.10-1_amd64.deb
 **Windows, 64-bit Intel and AMD**  
 [mimizan-0.99.10-x86_64-windows.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.10/mimizan-0.99.10-x86_64-windows.zip)  
 
-Unzip it and start `mimizan-gui.exe`. Leave `cameras` and `look` next to the program. An unsigned download asks SmartScreen for confirmation. The same program is on the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5), signed.
+Unzip it and start `mimizan-gui.exe`. Leave `cameras` and `look` next to the program. An unsigned download asks SmartScreen for confirmation. A signed build is on the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5). It is this program without the loupe.
 
 **Apple silicon**  
 [mimizan-0.99.10-aarch64-macos.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.10/mimizan-0.99.10-aarch64-macos.zip)  
@@ -71,7 +71,7 @@ Unzip it and open `Mimizan Lab.app`. The first launch is a right-click and Open.
 xattr -cr "Mimizan Lab.app" && codesign --force --deep -s - "Mimizan Lab.app"
 ```
 
-A signed build of the desktop app is uploaded to App Store Connect. The same paper is on the phone: [Mimizan Lab Mobile](https://github.com/Draganito/mimizan-lab-mobile).
+A signed build of the window, without the command and without the loupe, is on TestFlight. It is not on the Mac App Store yet. That build alone has a purchase. The same paper is on the phone: [Mimizan Lab Mobile](https://github.com/Draganito/mimizan-lab-mobile).
 
 A short handbook for the desktop app: [docs/HANDBOOK.md](docs/HANDBOOK.md).
 

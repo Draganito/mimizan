@@ -2,9 +2,12 @@
 
 **The Mimizan algorithm — a complete description**
 
-Dragan Bojovic, November 2026. Version of record for Mimizan 0.20.15
-(`github.com/Draganito/mimizan`, GPL-3.0-or-later). Where this text and the
-code disagree, the code and its tests are right and this text has a bug.
+Dragan Bojovic, November 2026. Version of record for the published
+separation, as of Mimizan 0.20.15 (`github.com/Draganito/mimizan`,
+GPL-3.0-or-later). §7.6 is the set a Bayer file opens on in 0.99.10;
+`mimizan negative` without a flag stays on the published separation.
+Where this text and the code disagree, the code and its tests are right
+and this text has a bug.
 
 ---
 
@@ -1229,11 +1232,14 @@ balance gain is largest. Method, file format and limits are in
 
 `DuboisParams::pixel_sharp()` is the same estimator with the bands measured
 for the pixel-sharp luminance of §7.1: the 24 Kodak pictures, no blur.
-The lens-like condition, the twice-the-size condition and the plate were
-not the objective. §4.5 and the default column of §7.2 are unchanged. A
-Bayer file opens on this set; `mimizan negative` without a flag stays on
-the default. The comparison pages draw it beside the original, and the
-published separation to its right.
+These bands are the set intended to replace the default of §4.5. The
+lens-like condition, the twice-the-size condition and the plate were not
+the objective of that measurement, and the test of them is not finished.
+§4.5 and the default column of §7.2 stay the published separation until
+that test is done. A Bayer file in the window opens on this set so the
+test can be made; `mimizan negative` without a flag stays on the default.
+The comparison pages draw it beside the original, and the published
+separation to its right.
 
 | Parameter | pixel-sharp | default (§4.5) |
 |---|---|---|
@@ -1262,12 +1268,14 @@ pictures at or above every one of the sixteen demosaicers.
 | band-limited 2× (24) | **49.37** | 51.83 | 5/24 | DCB (RT) 49.13, RCD 48.88 |
 
 On the pixel-sharp pictures the bands gain 2.10 dB on the default. They
-stand with DCB, ahead of RCD (38.48) and DHT (38.30), and 3.70 dB behind
-LMMSE. kodim19, the fence, moves from 37.09 to 38.95. Behind a lens the
-published separation still leads, by 1.58 dB, and is the one ahead on 9 of
-24; these bands are ahead on 3. At twice the size the published separation
-is ahead on all 24 and leads by 2.46 dB; these bands stay 0.24 dB above
-DCB on the mean and are ahead on 5 of 24.
+are 0.40 dB behind DCB, ahead of RCD (38.48) and DHT (38.30), and behind
+AMaZE (40.72) and LMMSE. kodim19, the fence, moves from 37.09 to 38.95.
+Behind a lens the published separation leads these bands by 1.58 dB, and
+leads DCB by 0.1 dB on the mean; it is ahead of every one of the sixteen
+on 9 of 24, these bands on 3. At twice the size the published separation
+is ahead on all 24 and leads these bands by 2.46 dB; these bands stay
+0.24 dB above DCB on the mean and are ahead on 5 of 24. The numbers are
+the test so far. They are not yet the decision to drop the default.
 
 The plate is the weighted sum of §7.5, the channels as they are, before a
 negative channel is lifted. CPSNR and the three channels, sRGB 0..255, a

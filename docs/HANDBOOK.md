@@ -43,8 +43,12 @@ most of the time. *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*,
 beside the frequency separation, and if you would rather take a demosaicer's
 path. One of them on, the picture is three colour values a pixel and the RAW
 stays the file. Leave all five off and the file stays the measured
-separation, every pixel a sum of photosites. *Apply* develops again when you
-have changed something. What you chose stays with this file, in its recipe;
+separation, every pixel a sum of photosites. The window opens it on the
+bands measured for a pixel-sharp picture. Those are the ones being tested
+as the standard, in place of the published separation. Turn *Pixel-sharp
+separation* off and the file is the published one. It stays until the test
+is done. The command without a flag stays on the published separation.
+*Apply* develops again when you have changed something. What you chose stays with this file, in its recipe;
 the next file opens with its own. The five demosaic checkboxes are the
 program's, and they are remembered. One of them is on at a time. A Fuji
 X-Trans RAF writes a linear DNG beside it the first time it opens, and after

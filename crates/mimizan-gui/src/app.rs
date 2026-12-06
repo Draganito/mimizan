@@ -1030,8 +1030,10 @@ pub struct App {
     /// Bayer files open through DHT, the same way.
     bayer_dht: bool,
     /// Bayer files separate with the bands measured for a pixel-sharp
-    /// picture. This is where a file opens. Off, the published separation.
-    /// Turning one of the five demosaics on turns this off.
+    /// picture. The window opens here so those bands can be tested as the
+    /// replacement for the published separation. Off, the published
+    /// separation, which stays until that test is done. Turning one of the
+    /// five demosaics on turns this off.
     pixel_sharp: bool,
     /// X-Trans opens through Markesteijn. Off, the program's own demosaic.
     xtrans_markesteijn: bool,
@@ -5057,7 +5059,7 @@ impl App {
         let Some(s) = self.session.clone() else {
             ui.label("Open a RAW file or drop it here.");
             ui.add_space(8.0);
-            ui.label(RichText::new("Bayer sensors: Nikon Z f (NEF) and other rawler-supported cameras, in either process, the monochrome negative or the three-colour plate. Monochrome sensors (DNG without CFA) pass through without separation, and so does a linear DNG, which has its three channels already. A Fuji X-Trans RAF is written out as that kind of DNG the first time it is opened. The demosaic is this program's own, and Markesteijn is the other reading, in Development: 1-pass or 3-pass, and on the 3-pass a false-colour suppression from 0 to 5. Switching writes that same DNG again, once the control is released. *Pixel-sharp separation* is the measured separation with the bands for a pixel-sharp picture, and it is on until it is turned off. *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic* and *DHT demosaic* are there so a Bayer file can be set beside the frequency separation, and if you would rather take a demosaicer's path. One of them can be on, and they stay off until one is turned on. Nothing is written beside the RAW.").weak());
+            ui.label(RichText::new("Bayer sensors: Nikon Z f (NEF) and other rawler-supported cameras, in either process, the monochrome negative or the three-colour plate. Monochrome sensors (DNG without CFA) pass through without separation, and so does a linear DNG, which has its three channels already. A Fuji X-Trans RAF is written out as that kind of DNG the first time it is opened. The demosaic is this program's own, and Markesteijn is the other reading, in Development: 1-pass or 3-pass, and on the 3-pass a false-colour suppression from 0 to 5. Switching writes that same DNG again, once the control is released. *Pixel-sharp separation* is the measured separation with the bands for a pixel-sharp picture. These are the bands being tested as the one that replaces the published separation. The window opens on them so the test can be made, and the published separation stays until that test is done. *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic* and *DHT demosaic* are there so a Bayer file can be set beside the frequency separation, and if you would rather take a demosaicer's path. One of them can be on, and they stay off until one is turned on. Nothing is written beside the RAW.").weak());
             return;
         };
         let n = &s.negative;
@@ -5252,7 +5254,7 @@ impl App {
                     } else if self.bayer_dht {
                         "DHT demosaic: three colour values a pixel, computed as this file opens. Nothing is written beside it."
                     } else if self.pixel_sharp {
-                        "Pixel-sharp separation: the measured separation, with the bands for a pixel-sharp picture."
+                        "Pixel-sharp separation: the bands being tested as the one that replaces the published separation. Every pixel a sum of photosites."
                     } else {
                         "Separation, no demosaic."
                     })
@@ -5349,10 +5351,12 @@ impl App {
         let sharp_changed = ui
             .add_enabled(self.busy.is_none(), egui::Checkbox::new(&mut sharp, "Pixel-sharp separation"))
             .on_hover_text(
-                "Separate this Bayer file with the bands measured for a pixel-sharp picture. The picture \
+                "Separate this Bayer file with the bands measured for a pixel-sharp picture. These are the \
+                 bands being tested as the separation that replaces the published one. The picture \
                  stays a separation: every pixel a sum of photosites, and nothing is written beside the \
-                 RAW. It is on until it is turned off. On, the mask is the Dubois separation with \
-                 those bands, and AMaZE, RCD, LMMSE, DCB and DHT turn off. Off, the published separation.",
+                 RAW. On, so the test can be made. The published separation stays until that test is done. \
+                 On, the mask is the Dubois separation with those bands, and AMaZE, RCD, LMMSE, DCB and DHT \
+                 turn off. Off, the published separation.",
             )
             .changed();
         let amaze_changed = ui
