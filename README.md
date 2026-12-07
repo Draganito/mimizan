@@ -24,17 +24,13 @@ Only later did I stumble across a report on Prokudin-Gorsky and notice the paral
 
 Every pixel of the separation is a measured sum of sensor values, not an interpolated colour. The colours are softer than the luminance, which matches how human vision works.
 
-The bands measured for a pixel-sharp picture are the separation I am moving to. The published one is what they replace, and it stays until I have tested these thoroughly. The Kodak pages are that test so far. In luminance the published separation leads behind a lens in the mean, 51.6 dB against 51.5 dB for DCB, and it is ahead of every one of the sixteen on 9 of the 24 pictures. At twice the size it is ahead on all twenty-four. The new bands are behind it on both. On the pixel-sharp pictures they are 0.4 dB behind DCB, ahead of RCD and DHT, and behind LMMSE and AMaZE, ahead of every one of the sixteen on none of the 24. The plate from those bands comes closer on the sharp pictures and remains behind the five. The same check was made on the McMaster pictures. The numbers are in the longer account, and the pictures are not shown. The separation has artifacts of its own.
-
 It’s a bit like analog tripack color film, where fine detail is sharper than the color, and like working with negatives and exposure—just extracted completely digitally from the sensor values rather than real film.
 
 The basic principle already existed in theory from researchers like Alleysson, Süsstrunk, Hérault, and Dubois, though it wasn’t really practical for a long time—so for Mimizan I added extra steps like pre-separation white balance, directional filtering, a structure tensor, a coherence ring, and a saturation ceiling to make the whole thing actually usable in practice.
 
-To crack the puzzle, I spent a long time researching and testing with the AI models Fable 5.1 and 5.2.
+On a Fuji file I estimate the color. When you turn demosaicing on for a Bayer image, I estimate the color there too. Either way, the darkroom stays.
 
-On a Fuji file I estimate the color. On the Kodak set it leads Markesteijn’s 3-pass in RawTherapee 5.11 on all twenty-four pictures, in each of the three conditions. Adobe, Iridient and Capture One were not in that measurement. When you turn demosaicing on for a Bayer image, I estimate the color there too. Either way, the darkroom stays.
-
-The Kodak set is the check. For Fuji: the original, RawTherapee’s Markesteijn, and Mimizan, same pixels and the measured numbers. [Behind a lens](https://draganito.github.io/mimizan/xtrans/), [pixel-sharp](https://draganito.github.io/mimizan/xtrans/pixel/), and [twice the size](https://draganito.github.io/mimizan/xtrans/x2/). For Bayer the same three conditions, luminance and the three-colour plate, against AMaZE, RCD, LMMSE and DCB in RawTherapee 5.11 and DHT in LibRaw. Beside the original is the separation I am testing as the new standard, the bands measured for a pixel-sharp picture, and next to that the published one it is there to replace. Luminance: [behind a lens](https://draganito.github.io/mimizan/bayer/), [pixel-sharp](https://draganito.github.io/mimizan/bayer/pixel/), [twice the size](https://draganito.github.io/mimizan/bayer/x2/). The plate: [behind a lens](https://draganito.github.io/mimizan/bayer/plate/), [pixel-sharp](https://draganito.github.io/mimizan/bayer/plate/pixel/), [twice the size](https://draganito.github.io/mimizan/bayer/plate/x2/).
+The measurements are in [the longer account](docs/README-archive.md).
 
 Behind all of this is a philosophy I call **Medium Reality**. Noise and hot pixels belong to the sensor—they are real physical artifacts, so I don’t remove them. Lens fringing and geometric distortions belong to the optics—they are part of the character of that specific lens, so I leave them untouched. I treat the digital sensor just like analog film to keep the output honest and authentic. Mimizan is a developer, not an editor or image manipulator. If a bright hot pixel ever bothers you in a specific shot, simply export the TIFF and retouch it by hand in GIMP or another pixel editor—just like spotting dust on a darkroom print.
 
@@ -76,8 +72,6 @@ A signed build of the window, without the command and without the loupe, is on T
 A short handbook for the desktop app: [docs/HANDBOOK.md](docs/HANDBOOK.md).
 
 The method, the measurements and the command are in [the longer account](docs/README-archive.md).
-
-The Kodak comparison for Fuji is [behind a lens](https://draganito.github.io/mimizan/xtrans/), [pixel-sharp](https://draganito.github.io/mimizan/xtrans/pixel/), and [twice the size](https://draganito.github.io/mimizan/xtrans/x2/). For Bayer, luminance is [behind a lens](https://draganito.github.io/mimizan/bayer/), [pixel-sharp](https://draganito.github.io/mimizan/bayer/pixel/), and [twice the size](https://draganito.github.io/mimizan/bayer/x2/); the plate is [behind a lens](https://draganito.github.io/mimizan/bayer/plate/), [pixel-sharp](https://draganito.github.io/mimizan/bayer/plate/pixel/), and [twice the size](https://draganito.github.io/mimizan/bayer/plate/x2/).
 
 Free software, GPL-3.0-or-later. Both separations rest on published theory. On a Bayer sensor I added the steps beyond that theory, among them the white balance before the separation, the coherence of the two copies, and the structure tensor. On Fuji X-Trans most of the method is my own work. For a product that cannot follow the GPL, write to me for a separate license for that work: bojovicd at proton dot me.
 

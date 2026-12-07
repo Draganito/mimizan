@@ -246,6 +246,8 @@ The DNG is a demosaic, and it is not what the frequency separation does with a B
 
 It leads Markesteijn, the 3-pass in RawTherapee 5.11 and the family around it, on all 24 pictures of the Kodak set, in each of the three conditions below. Adobe, Iridient and Capture One demosaic X-Trans in their own way, and none of them was in this measurement.
 
+The pages draw the comparison beside the original. Fuji: [behind a lens](https://draganito.github.io/mimizan/xtrans/), [pixel-sharp](https://draganito.github.io/mimizan/xtrans/pixel/), [twice the size](https://draganito.github.io/mimizan/xtrans/x2/). Bayer luminance: [behind a lens](https://draganito.github.io/mimizan/bayer/), [pixel-sharp](https://draganito.github.io/mimizan/bayer/pixel/), [twice the size](https://draganito.github.io/mimizan/bayer/x2/). The plate: [behind a lens](https://draganito.github.io/mimizan/bayer/plate/), [pixel-sharp](https://draganito.github.io/mimizan/bayer/plate/pixel/), [twice the size](https://draganito.github.io/mimizan/bayer/plate/x2/). Beside the original on the Bayer pages is the separation being tested as the new standard, the bands measured for a pixel-sharp picture, and next to that the published one it is there to replace. On those pictures the new bands are 0.4 dB behind DCB, ahead of RCD and DHT, and behind LMMSE and AMaZE, ahead of every one of the sixteen on none of the 24. The plate from those bands comes closer on the sharp pictures and remains behind the five. The separation has artifacts of its own.
+
 On one test chart from an X-Pro3, at ISO 160 and at ISO 3200, both pictures were printed by Mimizan Lab 0.19.0 and measured on the 8-bit prints, in steps of 255. The figures are ISO 160 / ISO 3200. It is as sharp as the 3-pass, with about a third of its false colour and half its colour noise, and it keeps the colour of fine detail, which the suppression takes out. Lines 2 to 2.8 pixels apart are not as calm as RawTherapee's yet; the blank paper beside them measures 0.56.
 
 | | 3-pass | 3-pass, false colour suppression 3 | Mimizan Lab |
@@ -397,4 +399,4 @@ The window can photograph itself, for a handbook or a store page. `MIMIZAN_SCREE
 
 ## The method
 
-The formulas and the constants are in [the paper](PAPER.md). The note it started from is [the whitepaper](whitepaper_v1.pdf).
+The formulas and the constants are in [the paper](PAPER.md). The note it started from is [the whitepaper](whitepaper_v1.pdf). The search for the separation was done with the models Fable 5.1 and 5.2.
