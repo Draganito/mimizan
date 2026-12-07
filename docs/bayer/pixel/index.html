@@ -66,12 +66,12 @@
   <table>
     <thead><tr><th>Method</th><th>PSNR</th></tr></thead>
     <tbody>
-      <tr><td>Mimizan monochrome</td><td>37.72</td></tr>
-      <tr><td>AMaZE</td><td>38.50</td></tr>
       <tr><td>RCD</td><td>38.94</td></tr>
-      <tr><td>LMMSE</td><td>36.75</td></tr>
       <tr><td>DCB</td><td>38.57</td></tr>
+      <tr><td>AMaZE</td><td>38.50</td></tr>
+      <tr><td>Mimizan monochrome</td><td>37.72</td></tr>
       <tr><td>DHT</td><td>36.80</td></tr>
+      <tr><td>LMMSE</td><td>36.75</td></tr>
     </tbody>
   </table>
   <p class="muted">Mimizan monochrome is 1.2&nbsp;dB behind RCD on the mean. The means of eleven further demosaicers are in the paper.</p>
@@ -909,8 +909,9 @@ const data = JSON.parse(document.getElementById("measurements").textContent);
 const rows = data.pictures;
 const body = document.querySelector("#means tbody");
 const channels = typeof rows[0][OURS] === "number" ? [null] : ["cpsnr", "r", "g", "b"];
+const ranked = KEYS.slice().sort((a, b) => mean(rows, b, channels[0]) - mean(rows, a, channels[0]));
 let drift = false;
-for (const key of KEYS) {
+for (const key of ranked) {
   const tr = document.createElement("tr");
   let cells = "<td>" + LABELS[key] + "</td>";
   for (const channel of channels) {

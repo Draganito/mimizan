@@ -298,7 +298,9 @@ measurements
   .then((data) => {
     const rows = data.pictures;
     const body = document.querySelector("#means tbody");
-    const keys = ["markesteijn", "suppression", "mimizan"];
+    const keys = ["markesteijn", "suppression", "mimizan"].slice().sort(
+      (a, b) => mean(rows, b, "cpsnr") - mean(rows, a, "cpsnr")
+    );
     let drift = false;
     for (const key of keys) {
       const got = {

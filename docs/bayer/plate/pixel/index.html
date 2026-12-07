@@ -65,12 +65,12 @@
   <table>
     <thead><tr><th>Method</th><th>CPSNR</th><th>R</th><th>G</th><th>B</th></tr></thead>
     <tbody>
-      <tr><td>Mimizan plate</td><td>32.39</td><td>33.72</td><td>36.93</td><td>29.71</td></tr>
-      <tr><td>AMaZE</td><td>33.17</td><td>31.94</td><td>38.80</td><td>32.24</td></tr>
+      <tr><td>DHT</td><td>34.00</td><td>32.81</td><td>37.27</td><td>33.80</td></tr>
       <tr><td>RCD</td><td>33.93</td><td>33.11</td><td>38.89</td><td>32.74</td></tr>
       <tr><td>LMMSE</td><td>33.58</td><td>32.31</td><td>36.44</td><td>33.53</td></tr>
+      <tr><td>AMaZE</td><td>33.17</td><td>31.94</td><td>38.80</td><td>32.24</td></tr>
       <tr><td>DCB</td><td>32.98</td><td>31.87</td><td>39.14</td><td>31.89</td></tr>
-      <tr><td>DHT</td><td>34.00</td><td>32.81</td><td>37.27</td><td>33.80</td></tr>
+      <tr><td>Mimizan plate</td><td>32.39</td><td>33.72</td><td>36.93</td><td>29.71</td></tr>
     </tbody>
   </table>
   <p class="muted">Mimizan plate is 1.6&nbsp;dB behind DHT on the mean. These rows are in the paper. The means of the other eleven are not in that record.</p>
@@ -3548,8 +3548,9 @@ const data = JSON.parse(document.getElementById("measurements").textContent);
 const rows = data.pictures;
 const body = document.querySelector("#means tbody");
 const channels = typeof rows[0][OURS] === "number" ? [null] : ["cpsnr", "r", "g", "b"];
+const ranked = KEYS.slice().sort((a, b) => mean(rows, b, channels[0]) - mean(rows, a, channels[0]));
 let drift = false;
-for (const key of KEYS) {
+for (const key of ranked) {
   const tr = document.createElement("tr");
   let cells = "<td>" + LABELS[key] + "</td>";
   for (const channel of channels) {
