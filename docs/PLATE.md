@@ -179,54 +179,13 @@ Three conditions, as in the monochrome bench: the pictures pixel-sharp
 (`bench plate`), behind a lens (`--blur 0.75`, a Gaussian of σ 0.75 px
 before sampling, the sharpest real lens on a real sensor), and at twice
 the size (`--scale 2`, the picture upsampled 2× before sampling, a 48 MP
-sensor seen from the distance of 12 MP). Mean CPSNR and R/G/B PSNR in dB;
-the leads column counts pictures won, the removed rows among the
-contenders. The tables show a selection of the sixteen demosaicers; every
-one of them is in the report. The rows marked *removed* are the
-plate with the nonlinear last-octave step of 0.11–0.14; 0.15 took that
-step out (every pixel is a measured sum again), and the rows stay so the
-decision can be read against the numbers it was made on.
+sensor seen from the distance of 12 MP).
 
-Pixel-sharp (the synthetic case no camera produces):
-
-| Method | CPSNR | R | G | B | leads |
-|---|---|---|---|---|---|
-| LMMSE (RawTherapee) | 39.42 | 39.14 | 42.29 | 38.27 | 23/24 |
-| plate + reconstruct (removed) | 38.31 | 38.51 | 40.86 | 36.71 | 1/24 |
-| AMaZE (RawTherapee) | 36.49 | 36.04 | 39.93 | 35.42 | 0/24 |
-| DCB (RawTherapee) | 35.87 | 35.69 | 38.70 | 34.90 | 0/24 |
-| DHT (libraw) | 35.35 | 34.78 | 37.13 | 34.75 | 0/24 |
-| VNG (libraw) | 33.26 | 32.94 | 36.60 | 31.77 | 0/24 |
-
-Behind a lens (σ 0.75 px):
-
-| Method | CPSNR | R | G | B | leads |
-|---|---|---|---|---|---|
-| plate + reconstruct (removed) | 46.51 | 47.96 | 52.63 | 43.75 | 7/24 |
-| RCD (RawTherapee) | 46.19 | 45.91 | 50.05 | 45.18 | 6/24 |
-| LMMSE (RawTherapee) | 46.16 | 44.99 | 49.27 | 45.95 | 8/24 |
-| DCB (RawTherapee) | 46.03 | 46.18 | 51.55 | 44.61 | 3/24 |
-| AMaZE (RawTherapee) | 45.61 | 45.55 | 49.64 | 44.51 | 0/24 |
-| DHT (libraw) | 45.01 | 43.65 | 47.34 | 45.46 | 0/24 |
-| AHD (libraw) | 41.90 | 44.58 | 48.43 | 38.74 | 0/24 |
-
-Twice the size (scale 2):
-
-| Method | CPSNR | R | G | B | leads |
-|---|---|---|---|---|---|
-| plate + reconstruct (removed) | 47.53 | 48.15 | 52.96 | 45.20 | 19/24 |
-| RCD (RawTherapee) | 45.42 | 45.32 | 49.21 | 44.16 | 0/24 |
-| DCB (RawTherapee) | 45.22 | 45.42 | 49.73 | 43.78 | 0/24 |
-| LMMSE (RawTherapee) | 44.75 | 44.09 | 47.65 | 44.04 | 1/24 |
-| AMaZE (RawTherapee) | 44.51 | 44.45 | 47.74 | 43.46 | 0/24 |
-| AHD (libraw) | 42.43 | 44.06 | 47.89 | 39.65 | 0/24 |
-
-The plate on this separation is on the comparison pages and in the paper.
-Pixel-sharp it is 34.81 dB (R 35.91, G 39.27, B 32.27), behind LMMSE at
-39.42, ahead of every one of the sixteen on none of the 24. Behind a lens
-it is 43.72 (R 46.39, G 49.62, B 40.58), behind RCD at 46.19, ahead on 2
-of 24. At twice the size it is 45.20 (R 46.30, G 49.62, B 42.78), with
-RCD at 45.42 and DCB at 45.22, ahead on 3 of 24.
+The means are in the paper (§7.4) and on the comparison pages. Pixel-sharp
+the plate is 34.81 dB (R 35.91, G 39.27, B 32.27), behind LMMSE at 39.42.
+Behind a lens it is 43.72 (R 46.39, G 49.62, B 40.58), behind RCD at
+46.19. At twice the size it is 45.20 (R 46.30, G 49.62, B 42.78), with
+RCD at 45.42 and DCB at 45.22.
 
 The green channel is the luminance plus Ĉ1' only, not interpolated. The
 blue trails: one photosite in four, and the sRGB encoding weights its
@@ -240,8 +199,8 @@ errors most.
   edge-directed demosaicers, which reconstruct colour at the pixel.
 - The Ĉ1 leak on diagonal colour alternation at 3–4 px period (the colour
   zone plates of the studio scene) is false colour here, where the
-  negative showed grey beads. Same cause; the removed nonlinear step
-  reduced it, the plate shows it.
+  negative showed grey beads. Same cause, and the plate does not
+  reconstruct it.
 - The chrominance carries low-frequency colour noise, colour mottle like
   dye clouds (paper §5.1). No noise reduction, as a matter of principle;
   not yet measured for the plate.

@@ -28,7 +28,7 @@ It’s a bit like analog tripack color film, where fine detail is sharper than t
 
 The basic principle already existed in theory from researchers like Alleysson, Süsstrunk, Hérault, and Dubois, though it wasn’t really practical for a long time—so for Mimizan I added extra steps like pre-separation white balance, directional filtering, a structure tensor, a coherence ring, and a saturation ceiling to make the whole thing actually usable in practice.
 
-Mimizan's Fuji implementation is its own demosaicer, not a frequency separation. Other demosaicers fill in the missing colors from their neighbours; this one solves the tile's tied frequencies together under a prior the mosaic itself chooses. The darkroom stays.
+On Fuji the same picture is the reason. On each tile a luminance and two colours are tied together, and the program pulls them apart. The filter from that theory is the Bayer path. Here the tile is solved under a prior the mosaic itself chooses, so a colour the sensor did not measure is estimated. Other demosaicers fill those colours in from their neighbours. The darkroom stays.
 
 Five demosaicers are in the program for a Bayer file, AMaZE, RCD, LMMSE, DCB and DHT, so the separation can be compared with them. For an X-Trans file the comparison is Markesteijn.
 
@@ -71,7 +71,7 @@ xattr -cr "Mimizan Lab.app" && codesign --force --deep -s - "Mimizan Lab.app"
 
 A signed build of the window, without the command and without the loupe, is on TestFlight. It is not on the Mac App Store yet. That build alone has a purchase. The same paper is on the phone: [Mimizan Lab Mobile](https://github.com/Draganito/mimizan-lab-mobile).
 
-Free software, GPL-3.0-or-later. Both separations rest on published theory. On a Bayer sensor I added the steps beyond that theory, among them the white balance before the separation, the coherence of the two copies, and the structure tensor. On Fuji X-Trans most of the method is my own work. For a product that cannot follow the GPL, write to me for a separate license for that work: bojovicd at proton dot me.
+Free software, GPL-3.0-or-later. The Bayer separation rests on published theory, and I added the steps beyond it, among them the white balance before the separation, the coherence of the two copies, and the structure tensor. On Fuji that theory is the reason the tile can be split. The solve, and most of the method, is my own work. For a product that cannot follow the GPL, write to me for a separate license for that work: bojovicd at proton dot me.
 
 ## Privacy
 

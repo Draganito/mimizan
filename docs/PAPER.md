@@ -3,7 +3,7 @@
 **The Mimizan Bayer algorithm — a complete description**
 
 Dragan Bojovic, December 2026. Version of record for the separation,
-the bands measured for a pixel-sharp picture, as of Mimizan Lab 0.99.10
+the bands measured for a pixel-sharp picture, as of Mimizan Lab 0.99.11
 (`github.com/Draganito/mimizan`, GPL-3.0-or-later). A Bayer file opens
 on this set. Where this text and the code disagree, the code and its
 tests are right and this text has a bug.
@@ -1039,7 +1039,7 @@ PPG, AHD, DCB, DHT, AAHD) and RawTherapee 5.11 (fast, VNG4, AHD, EAHD, HPHD,
 DCB, LMMSE, IGV, AMaZE, RCD); bilinear is computed in-house. The tables
 below name the best of these sixteen per condition: DCB (RawTherapee) in
 the lens-like and 2× conditions, LMMSE (RawTherapee) on pixel-sharp
-material, RCD on the real files. Their RGB is reduced
+material. Their RGB is reduced
 with $(R + 2G + B)/4$. Ground truth is the same luminance of the linear
 source. PSNR on sRGB-encoded 0..255 values, 16-px border excluded. Converter
 chains were verified on a smooth synthetic picture (every method ≥ 59 dB:
@@ -1047,12 +1047,7 @@ no tone curve, scaling or offset is left in the external path).
 
 Conditions: **pixel-sharp** (the Kodak pixels as they are, content sharper
 than any lens delivers), **lens-like** (Gaussian σ = 0.75 px before
-mosaicking), **band-limited 2×** (picture upscaled 2× before mosaicking), and
-two **real** conditions from Nikon Z f NEFs: every 2×2 cell binned to one
-RGB pixel (the photosites as ingested, defects counted and not repaired,
-§3.4), the 3024×2016 result is the truth and is re-mosaicked with the
-camera's noise model, at 1× (twice as sharp as the camera saw it) and
-upscaled 2× ("soft", the camera's own band limit).
+mosaicking), **band-limited 2×** (picture upscaled 2× before mosaicking).
 
 ### 7.2 Determinism
 
@@ -1163,7 +1158,9 @@ The separation is 1.2 dB behind RCD on the mean.
 
 The plate is the weighted sum of §7.3, the channels as they are.
 CPSNR, sRGB 0..255, the same border. The number is the mean over the
-18 pictures. The plate is 1.6 dB behind DHT on the mean.
+18 pictures. The plate is 1.6 dB behind DHT on the mean. The rows are
+the five drawn on the comparison page, and the plate. The means of the
+other eleven are not in this record.
 
 | Method | CPSNR | R | G | B |
 |---|---|---|---|---|

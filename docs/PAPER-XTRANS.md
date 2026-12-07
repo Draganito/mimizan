@@ -3,7 +3,7 @@
 **The Mimizan X-Trans algorithm — a complete description**
 
 Dragan Bojovic, December 2026. Version of record for the demosaic a Fuji
-X-Trans file is opened with in Mimizan Lab 0.99.10
+X-Trans file is opened with in Mimizan Lab 0.99.11
 (`github.com/Draganito/mimizan`, GPL-3.0-or-later). It is not the Bayer
 separation of [PAPER.md](PAPER.md). Where this text and the code disagree,
 the code and its tests are right and this text has a bug.
