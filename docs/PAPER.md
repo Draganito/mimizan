@@ -44,10 +44,8 @@ in two passes through the negative, with the two exposures as its only
 tone controls and dodging and burning as times under a hand or a card
 (§6.5–6.6). On a
 24-picture Kodak benchmark the separation reaches 39.39 dB luminance PSNR
-on the pictures as they stand, 50.01 dB behind a lens of $\sigma = 0.75$ px,
-and 49.37 dB at twice the sampling (§7.4). It is behind the best of the
-sixteen demosaicers on the first two, and 0.24 dB above DCB on the mean
-at twice the sampling. The whole method, including every
+on the pictures as they stand (§7.4). It is behind the best of the
+sixteen demosaicers. The whole method, including every
 constant, is given here so that it can be re-implemented without access to
 the source.
 
@@ -1037,17 +1035,13 @@ same samples go to Mimizan (`separate`, native mix) and, as a minimal CFA
 DNG (ColorMatrix1 = XYZ→sRGB, AsShotNeutral 1,1,1), to libraw 0.21 (VNG,
 PPG, AHD, DCB, DHT, AAHD) and RawTherapee 5.11 (fast, VNG4, AHD, EAHD, HPHD,
 DCB, LMMSE, IGV, AMaZE, RCD); bilinear is computed in-house. The tables
-below name the best of these sixteen per condition: DCB (RawTherapee) in
-the lens-like and 2× conditions, LMMSE (RawTherapee) on pixel-sharp
-material. Their RGB is reduced
+below name the best of these sixteen: LMMSE (RawTherapee). Their RGB is reduced
 with $(R + 2G + B)/4$. Ground truth is the same luminance of the linear
 source. PSNR on sRGB-encoded 0..255 values, 16-px border excluded. Converter
 chains were verified on a smooth synthetic picture (every method ≥ 59 dB:
 no tone curve, scaling or offset is left in the external path).
 
-Conditions: **pixel-sharp** (the Kodak pixels as they are, content sharper
-than any lens delivers), **lens-like** (Gaussian σ = 0.75 px before
-mosaicking), **band-limited 2×** (picture upscaled 2× before mosaicking).
+The pictures are the Kodak pixels as they are.
 
 ### 7.2 Determinism
 
@@ -1077,10 +1071,8 @@ negative, and the colour resolves to the carriers' band limit, about
 
 CPSNR on sRGB-encoded values, Kodak set, channels filters, the plate of
 §7.4: 34.81 dB on the pictures as they stand, against LMMSE 39.42, ahead
-on none of 24; behind a lens ($\sigma$ 0.75 px) 43.72 against RCD 46.19,
-ahead on 2 of 24; at twice the sampling 45.20, with RCD 45.42 and DCB
-45.22, ahead on 3 of 24. Green is the strongest channel in each of those
-rows. It is `L̂ + Ĉ1'`, not interpolated; the blue is the weakest, where
+on none of 24. Green is the strongest channel. It is `L̂ + Ĉ1'`, not
+interpolated; the blue is the weakest, where
 the camera's balance gain is largest. Method, file format and limits are
 in `docs/PLATE.md`.
 
@@ -1089,35 +1081,25 @@ in `docs/PLATE.md`.
 The parameters are §4.5. A Bayer file opens on this set. The comparison
 pages draw it beside the original.
 
-Mean luminance PSNR (dB). Ahead is the number of pictures at or above
-every one of the sixteen demosaicers.
+Mean luminance PSNR (dB) on the 24 pictures as they stand. Ahead is the
+number of pictures at or above every one of the sixteen demosaicers.
 
-| Condition | separation | ahead | best of 16 |
-|---|---|---|---|
-| pixel-sharp (24) | **39.39** | 0/24 | LMMSE (RT) 43.09, AMaZE 40.72, DCB (RT) 39.79 |
-| lens-like σ 0.75 (24) | **50.01** | 3/24 | DCB (RT) 51.47, RCD 50.59 |
-| band-limited 2× (24) | **49.37** | 5/24 | DCB (RT) 49.13, RCD 48.88 |
+| separation | ahead | best of 16 |
+|---|---|---|
+| **39.39** | 0/24 | LMMSE (RT) 43.09, AMaZE 40.72, DCB (RT) 39.79 |
 
-On the pixel-sharp pictures the separation is 0.40 dB behind DCB, ahead of
-RCD (38.48) and DHT (38.30), and behind AMaZE (40.72) and LMMSE. kodim19,
-the fence, is 38.95. Behind a lens it is 1.46 dB under DCB, ahead on 3 of
-24. At twice the size it is 0.24 dB above DCB on the mean and ahead on 5
-of 24.
+The separation is 0.40 dB behind DCB, ahead of RCD (38.48) and DHT
+(38.30), and behind AMaZE (40.72) and LMMSE. kodim19, the fence, is 38.95.
 
 The plate is the weighted sum of §7.3, the channels as they are, before a
 negative channel is lifted. CPSNR and the three channels, sRGB 0..255, a
 border of 16 px.
 
-| Condition | CPSNR | R | G | B | ahead |
-|---|---|---|---|---|---|
-| pixel-sharp (24) | **34.81** | 35.91 | 39.27 | 32.27 | 0/24 |
-| lens-like σ 0.75 (24) | **43.72** | 46.39 | 49.62 | 40.58 | 2/24 |
-| band-limited 2× (24) | **45.20** | 46.30 | 49.62 | 42.78 | 3/24 |
+| CPSNR | R | G | B | ahead |
+|---|---|---|---|---|
+| **34.81** | 35.91 | 39.27 | 32.27 | 0/24 |
 
-On the sharp pictures the plate remains behind LMMSE (39.42), ahead on
-none of the 24. Behind a lens it trails RCD (46.19), ahead on 2 of 24.
-At twice the size it stands with RCD (45.42) and DCB (45.22), ahead on 3
-of 24.
+The plate remains behind LMMSE (39.42), ahead on none of the 24.
 
 The guarantees of §4.6 are unchanged. The bands choose which measured
 estimate is kept. Every pixel is still a sum of measured photosites.
@@ -1365,9 +1347,8 @@ then weight the combination:)
 $$ \hat C_2' = \frac{\rho_a \hat C_{2a}' + \rho_b \hat C_{2b}'}{\rho_a + \rho_b} \ (\rho_a + \rho_b > 10^{-9}), \quad
    \text{else } \tfrac12 (\hat C_{2a}' + \hat C_{2b}'), $$
 
-and $\hat L$ as in 4.2 with the primed estimates. Measured: neutral at 1×,
-−1.5 to −3 dB in the band-limited condition against the fixed estimator,
-because it keeps carrier energy it classifies as texture. An optional
+and $\hat L$ as in 4.2 with the primed estimates. It keeps carrier energy
+it classifies as texture. An optional
 Gauss–Seidel cross-term loop (subtract the other carriers' current estimates
 before demodulating each one; stop at relative change $< 10^{-4}$ or at
 the round cap) changed no figure beyond the fourth
@@ -1418,8 +1399,6 @@ Every constant in this recipe is `DuboisParams::pixel_sharp()` and can be
 checked against `crates/mimizan-core/src/{filter,dubois,mix}.rs`,
 for the plate `{plate,print,icc}.rs`, and their tests.
 
-The colour benchmark of §7.3 is `mimizan bench plate` (pixel-sharp),
-`mimizan bench plate --blur 0.75` (behind a lens) and
-`mimizan bench plate --scale 2` (twice the sampling); each run scores the
+The colour benchmark of §7.3 is `mimizan bench plate`. It scores the
 plate against the demosaiced RGB of libraw and RawTherapee 5.11;
 CPSNR on sRGB-encoded values, border 16 px, report and JSON in `out/plate/`.

@@ -1,10 +1,10 @@
-//! Sweep of separation variants on the Kodak conditions.
-//! Mosaics are built once per condition, every variant is one separation,
-//! the figure is the mean luminance PSNR of `mimizan bench kodak` without
-//! the external converters. Needs `testdata/kodak` and, for `raw`/`soft`,
-//! the four Z f NEFs of `testdata/README.md`.
+//! Sweep of separation variants on Kodak mosaics.
+//! Mosaics are built once, every variant is one separation, and the figure
+//! is the mean luminance PSNR of `mimizan bench kodak` without the external
+//! converters. Needs `testdata/kodak` and, for `raw`/`soft`, the four Z f
+//! NEFs of `testdata/README.md`.
 //!
-//!     cargo run --release -p mimizan-core --example sweep -- lens x2 sharp raw soft
+//!     cargo run --release -p mimizan-core --example sweep -- sharp
 //!       --per-image     one figure per picture (--lin: linear RMSE in dB)
 //!       --lum-only      neutral copies of the pictures (every error is leak)
 //!       --chroma-only   flat luminance with the pictures' chrominance

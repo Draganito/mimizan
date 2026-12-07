@@ -26,10 +26,9 @@ it leaves the luminance smoother. The three channels that come out are a
 demosaic: one photosite goes in and three colour values come out. They are
 written as a linear DNG, and the darkroom of the Bayer paper prints that
 DNG as it prints any other linear DNG, without a second separation. On the
-24 Kodak pictures, sampled through the X-Trans tile, the demosaic leads
-RawTherapee's Markesteijn on every picture in each of the three conditions
-of the Bayer plate: by 5.6 dB pixel-sharp, by 8.0 dB behind a lens, and by
-5.8 dB at twice the sampling (§6). The whole method, including every
+24 Kodak pictures, sampled through the X-Trans tile as they stand, the
+demosaic leads RawTherapee's Markesteijn on every picture, by 5.6 dB (§6).
+The whole method, including every
 constant of the path that ships, is given here so that it can be
 re-implemented without access to the source.
 
@@ -44,9 +43,8 @@ blue exchange places on the rest. Read as one signal, the colour rides on
 twelve carriers, and the nearest of them lie about 0.24 c/px apart where a
 Bayer mosaic's lie 0.5 apart. A band narrow enough to keep one carrier's
 neighbours out of it is too narrow for the colour. The source records that
-attempt, one low-pass per copy in the way of the Bayer separation, at about
-9 dB behind the Bayer plate on the Kodak set behind a lens, and it was left
-out.
+attempt, one low-pass per copy in the way of the Bayer separation, and it
+was left out.
 
 What ships solves a different problem, and it is a demosaic. The 6×6 tile
 ties thirty-six frequencies into one set and ties that set to nothing else.
@@ -104,8 +102,7 @@ gives:
 1. One low-pass per copy. A carrier that is not at Nyquist demodulates to a
    complex copy; the chrominance is real, so the imaginary part is only the
    leak, and the weight is the inverse of that leak (`Weighting::Quadrature`).
-   The carriers are too close. About 9 dB behind the Bayer plate on the
-   Kodak set behind a lens. Left as the path `XParams::lmmse` does not take.
+   The carriers are too close. Left as the path `XParams::lmmse` does not take.
 2. Rings and sectors around every copy, averaged by the inverse of the
    variances of their differences. Worse than (1).
 3. Choosing the prior by how smooth a luminance it leaves, rather than by
@@ -581,12 +578,10 @@ capacity figures, not scores.
 
 ## 6. Evaluation
 
-The means in §6.2 are the ones published on the X-Trans comparison:
-[pixel-sharp](https://draganito.github.io/mimizan/xtrans/pixel/),
-[behind a lens](https://draganito.github.io/mimizan/xtrans/) and
-[twice the size](https://draganito.github.io/mimizan/xtrans/x2/). This text
-does not recompute them. Per-picture scores of the three methods those
-pages draw are on the pages.
+The means in §6.2 are the ones on the
+[comparison page](https://draganito.github.io/mimizan/xtrans/pixel/).
+This text does not recompute them. Per-picture scores of the three methods
+the page draws are on the page.
 
 ### 6.1 Benchmark
 
@@ -600,14 +595,7 @@ dB on sRGB-encoded values $0 \ldots 255$, and 16 px of the picture's edge
 are left out. The frame of §3.1 already drops a few pixels, and the inset
 is what remains of those 16 inside the frame.
 
-Three conditions, the same ones the Bayer plate uses.
-
-- **Pixel-sharp.** The Kodak pixels as they stand, sharper than a lens
-  delivers.
-- **Behind a lens.** A Gaussian of $\sigma = 0.75$ px, support
-  $\lceil 3\sigma \rceil$, before the sampling.
-- **Twice the size.** The picture enlarged $2\times$ by Lanczos-3, support
-  3, rows then columns, before the sampling.
+The pictures are the Kodak pixels as they stand.
 
 The opponents are Markesteijn's 3-pass, the same 3-pass with false-colour
 suppression 3, and the 1-pass (RawTherapee's medium). The same-colour
@@ -626,7 +614,7 @@ definition.
 
 ### 6.2 The Kodak set
 
-[Pixel-sharp](https://draganito.github.io/mimizan/xtrans/pixel/):
+[The comparison](https://draganito.github.io/mimizan/xtrans/pixel/):
 
 | Method | CPSNR | R | G | B | leads |
 |---|---|---|---|---|---|
@@ -636,37 +624,15 @@ definition.
 | 3-pass, false colour suppression 3 | 32.28 | 34.09 | 35.77 | 29.74 | 0/24 |
 | same-colour average | 27.81 | 27.14 | 29.55 | 27.18 | 0/24 |
 
-[Behind a lens](https://draganito.github.io/mimizan/xtrans/) ($\sigma$ 0.75 px):
-
-| Method | CPSNR | R | G | B | leads |
-|---|---|---|---|---|---|
-| Mimizan | 50.97 | 49.92 | 54.48 | 50.05 | 24/24 |
-| 3-pass | 42.93 | 42.44 | 47.45 | 42.17 | 0/24 |
-| 1-pass (medium) | 42.76 | 42.30 | 47.09 | 42.05 | 0/24 |
-| 3-pass, false colour suppression 3 | 36.81 | 40.39 | 43.62 | 33.46 | 0/24 |
-| same-colour average | 32.88 | 32.09 | 34.44 | 32.49 | 0/24 |
-
-[Twice the size](https://draganito.github.io/mimizan/xtrans/x2/):
-
-| Method | CPSNR | R | G | B | leads |
-|---|---|---|---|---|---|
-| Mimizan | 48.89 | 48.46 | 52.52 | 47.35 | 24/24 |
-| 3-pass | 43.05 | 42.73 | 47.98 | 41.87 | 0/24 |
-| 1-pass (medium) | 43.04 | 42.78 | 47.78 | 41.87 | 0/24 |
-| 3-pass, false colour suppression 3 | 37.40 | 40.40 | 44.02 | 34.16 | 0/24 |
-| same-colour average | 31.84 | 31.38 | 33.50 | 31.03 | 0/24 |
-
-Ahead of the 3-pass on all 24 pictures in each condition: by 5.6 dB
-pixel-sharp, by 8.0 dB behind a lens, by 5.8 dB at twice the size. The
-1-pass means sit 0.39, 0.17 and 0.01 dB under the 3-pass in those three
-conditions. False-colour suppression 3 lowers the figure, and the blue
+Ahead of the 3-pass on all 24 pictures, by 5.6 dB. The 1-pass mean sits
+0.39 dB under the 3-pass. False-colour suppression 3 lowers the figure, and the blue
 most of all, because it takes out colour the original picture has. Green
 is this demosaic's best channel. These pictures have no lens of their own:
 every difference from the original is the demosaic's.
 
-The three X-Trans pages draw Mimizan, the 3-pass and the 3-pass with
-suppression 3, in the same three conditions, and those three rows are the
-means above. The 1-pass and the same-colour average are part of the same
+The comparison page draws Mimizan, the 3-pass and the 3-pass with
+suppression 3, and those three rows are the means above. The 1-pass and
+the same-colour average are part of the same
 measurement and are not drawn. Adobe, Iridient and Capture One were not
 in it.
 
@@ -787,7 +753,5 @@ when `lmmse` is set, which the bank sets for every prior.
 
 The Kodak benchmark is steps 5–10 with the balance omitted, the ceiling
 omitted, and the mosaic already equal to the linear picture quantised to
-16 bit. The pages that draw it are
-[pixel-sharp](https://draganito.github.io/mimizan/xtrans/pixel/),
-[behind a lens](https://draganito.github.io/mimizan/xtrans/) and
-[twice the size](https://draganito.github.io/mimizan/xtrans/x2/).
+16 bit. The page that draws the pixel-sharp condition is
+[here](https://draganito.github.io/mimizan/xtrans/pixel/).

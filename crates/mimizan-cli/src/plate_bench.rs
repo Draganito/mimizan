@@ -40,8 +40,7 @@ pub struct PlateBenchArgs {
     /// Do not call libraw / RawTherapee
     #[arg(long)]
     pub no_external: bool,
-    /// Magnify the pictures (Lanczos-3) before mosaicking: 1 = pixel-sharp,
-    /// 2 = band-limited to half Nyquist
+    /// Magnify the pictures (Lanczos-3) before mosaicking. 1 leaves them as they are.
     #[arg(long, default_value_t = 1)]
     pub scale: usize,
     /// Gaussian blur (sigma, px) of the truth before mosaicking; 0 = off

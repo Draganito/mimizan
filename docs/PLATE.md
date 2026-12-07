@@ -175,17 +175,10 @@ lamps and the paper are not in it; they are the print's.
 5.11. CPSNR on sRGB-encoded values, border 16 px, 24 pictures. Report and
 JSON in `out/plate/`.
 
-Three conditions, as in the monochrome bench: the pictures pixel-sharp
-(`bench plate`), behind a lens (`--blur 0.75`, a Gaussian of σ 0.75 px
-before sampling, the sharpest real lens on a real sensor), and at twice
-the size (`--scale 2`, the picture upsampled 2× before sampling, a 48 MP
-sensor seen from the distance of 12 MP).
+The pictures are the Kodak pixels as they are (`bench plate`).
 
-The means are in the paper (§7.4) and on the comparison pages. Pixel-sharp
-the plate is 34.81 dB (R 35.91, G 39.27, B 32.27), behind LMMSE at 39.42.
-Behind a lens it is 43.72 (R 46.39, G 49.62, B 40.58), behind RCD at
-46.19. At twice the size it is 45.20 (R 46.30, G 49.62, B 42.78), with
-RCD at 45.42 and DCB at 45.22.
+The means are in the paper (§7.4) and on the comparison page. The plate
+is 34.81 dB (R 35.91, G 39.27, B 32.27), behind LMMSE at 39.42.
 
 The green channel is the luminance plus Ĉ1' only, not interpolated. The
 blue trails: one photosite in four, and the sRGB encoding weights its

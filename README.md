@@ -32,7 +32,7 @@ On Fuji the same picture is the reason. On each tile a luminance and two colours
 
 Five demosaicers are in the program for a Bayer file, AMaZE, RCD, LMMSE, DCB and DHT, so the separation can be compared with them. For an X-Trans file the comparison is Markesteijn.
 
-The measurements are on the [Fuji pages](https://draganito.github.io/mimizan/xtrans/), the [Bayer pages](https://draganito.github.io/mimizan/bayer/), and in the papers: [Bayer](docs/PAPER.md), [X-Trans](docs/PAPER-XTRANS.md).
+The measurements are on the [Fuji page](https://draganito.github.io/mimizan/xtrans/pixel/), the [Bayer page](https://draganito.github.io/mimizan/bayer/pixel/), and in the papers: [Bayer](docs/PAPER.md), [X-Trans](docs/PAPER-XTRANS.md).
 
 Behind all of this is a philosophy I call **Medium Reality**. Noise and hot pixels belong to the sensor—they are real physical artifacts, so I don’t remove them. Lens fringing and geometric distortions belong to the optics—they are part of the character of that specific lens, so I leave them untouched. I treat the digital sensor just like analog film to keep the output honest and authentic. Mimizan is a developer, not an editor or image manipulator. If a bright hot pixel ever bothers you in a specific shot, simply export the TIFF and retouch it by hand in GIMP or another pixel editor—just like spotting dust on a darkroom print.
 

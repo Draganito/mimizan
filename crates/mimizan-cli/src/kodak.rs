@@ -48,9 +48,7 @@ pub struct KodakArgs {
     /// Do not call libraw / RawTherapee
     #[arg(long)]
     pub no_external: bool,
-    /// Magnify the pictures (Lanczos-3) before mosaicking: 1 = pixel-sharp
-    /// literature condition, 2 = content band-limited to half Nyquist, as a
-    /// lens and sensor deliver it
+    /// Magnify the pictures (Lanczos-3) before mosaicking. 1 leaves them as they are.
     #[arg(long, default_value_t = 1)]
     pub scale: usize,
     /// Real RAW files instead of pictures: each 2x2 CFA cell is binned to one
@@ -59,9 +57,7 @@ pub struct KodakArgs {
     /// real noise, real colours; the camera's noise model is used.
     #[arg(long, num_args = 1.., conflicts_with = "only")]
     pub raw: Vec<PathBuf>,
-    /// Gaussian blur (sigma, px) of the ground truth before mosaicking, a
-    /// lens-like MTF that keeps content up to Nyquist: 0.75 puts MTF50 at
-    /// 0.25 c/px. 0 = off.
+    /// Gaussian blur (sigma, px) of the ground truth before mosaicking. 0 = off.
     #[arg(long, default_value_t = 0.0)]
     pub blur: f64,
     /// Accepted so an older command still runs. The separation is one
@@ -489,8 +485,8 @@ fn markdown(r: &Report, strips_rel: &Path) -> String {
         );
         s.push_str(&format!("{} Bayer pattern again, quantised to 16 bit. ", r.phase));
         s.push_str(
-            "Relative to the new pixel grid the content is about twice as sharp as the camera saw it, so this \
-             sits between the pixel-sharp and the band-limited Kodak conditions, with real noise added. ",
+            "Relative to the new pixel grid the content is about twice as sharp as the camera saw it, \
+             with real noise added. ",
         );
     } else {
         s.push_str("# Kodak fake-Bayer benchmark\n\n");
@@ -502,27 +498,19 @@ fn markdown(r: &Report, strips_rel: &Path) -> String {
     }
     if r.from_raw && r.scale > 1 {
         s.push_str(&format!(
-            "**Condition: binned, then {0}× magnified (Lanczos-3) before mosaicking**, so the ground truth has the \
-             camera's own pixel count and its content is band-limited to 1/{0} of Nyquist: real lens, real noise, \
-             and the sharpness the camera actually delivers, not twice it. ",
+            "**Binned, then {0}× magnified (Lanczos-3) before mosaicking**, so the ground truth has the \
+             camera's own pixel count. Real noise is in the file. ",
             r.scale
         ));
     } else if !r.from_raw && r.scale > 1 {
         s.push_str(&format!(
-            "**Condition: {0}× magnified (Lanczos-3) before mosaicking**, so the content is band-limited to \
-             1/{0} of Nyquist, the situation a lens and sensor produce (a real sensor never sees pixel-sharp \
-             colour edges). ",
+            "**Magnified {0}× (Lanczos-3) before mosaicking.** ",
             r.scale
         ));
     } else if !r.from_raw && r.blur > 0.0 {
-        let mtf50 = (2.0f64.ln() / (2.0 * std::f64::consts::PI.powi(2) * r.blur * r.blur)).sqrt();
         s.push_str(&format!(
-            "**Condition: lens-like**, the pictures blurred with a Gaussian of σ = {:.2} px before mosaicking \
-             (MTF50 at {:.2} c/px, MTF at Nyquist {:.0} %), the shape of a lens and pixel-aperture MTF: content \
-             reaches Nyquist, attenuated, instead of stopping at half of it. ",
-            r.blur,
-            mtf50,
-            100.0 * (-2.0 * std::f64::consts::PI.powi(2) * r.blur * r.blur * 0.25).exp()
+            "**Blurred with a Gaussian of σ = {:.2} px before mosaicking.** ",
+            r.blur
         ));
     } else if !r.from_raw {
         s.push_str(
@@ -819,7 +807,7 @@ mod tests {
             ("lens", 1, 0.75, 51.59, 43.95, 9),
             ("x2", 2, 0.0, 51.83, 44.02, 24),
         ];
-        // docs/PLATE.md. The x2 DHT row is in the local report and not in that short table.
+        // Archived local plate JSON under out/check-2026-11-16. Not a published condition.
         let plate_pub = [
             ("plate_sharp", 33.46f64, 33.57, 36.57, 31.70, 0usize),
             ("plate_lens", 44.98, 47.16, 51.83, 41.92, 3),
