@@ -351,59 +351,106 @@ $$ (u_0 + a\, W/6,\ v_0 + b\, H/6), \qquad a, b \in \{0,\ldots,5\}, $$
 on a transform of size $W \times H$, both multiples of 6.
 
 Under the prior the mosaic spectrum $M$ on that set is zero-mean and
-complex-Gaussian with covariance $G$, $36 \times 36$. On the diagonal,
+complex-Gaussian with covariance $G$, $36 \times 36$. Number the bins
+$i = 6b + a$ with $a, b \in \{0,\ldots,5\}$, so bin $i$ sits at
+$(u_0 + a\, W/6,\ v_0 + b\, H/6)$. On the diagonal,
 
 $$ G_{ii} = S_L(f_i) + \nu, $$
 
 where $\nu$ is `noise` and $S_L$ is the luminance power of §4.1 at that
-bin. Each chrominance adds the rank of its own copies. If a carrier
-$(k, l)$ of coefficient $a$ takes the chrominance at bin $i$ into mosaic
-bin $i'$, and the chrominance power at $i$ is $S$, the update is
-$G_{i' j'} \mathrel{+}= a\, \overline{a_2}\, S$ over every pair of
-carriers of that chrominance. $C_1$ and $C_2$ both go into the same $G$,
-which is how the chrominance of one kind is taken out of the copies of
-the other. $G$ is Hermitian and positive definite for $\nu > 0$, and it
-depends on the prior and on the transform size, not on the picture. It is
-factored once per prior (`Ready`).
+bin. Each chrominance adds the rank of its own copies. The latent bin
+$(a, b)$ has chrominance power $S$, the share of §4.1 times the
+chrominance power at the same frequency as bin $6b + a$. A carrier whose
+coefficient is $a[l][k]$, the DFT of §2.3, shifts that latent bin to the
+mosaic bin
+
+$$ i' = 6\,((b + l) \bmod 6) + ((a + k) \bmod 6). $$
+
+For every pair of carriers of that one chrominance,
+
+$$ G_{i' j'} \mathrel{+}= a[l][k]\, \overline{a[l_2][k_2]}\, S, $$
+
+with $j'$ the mosaic bin of the second carrier. $C_1$ and $C_2$ both go
+into the same $G$, which is how the chrominance of one kind is taken out
+of the copies of the other. $G$ is Hermitian and positive definite for
+$\nu > 0$, and it depends on the prior and on the transform size, not on
+the picture. It is factored once per prior (`Ready`), by the
+lower-triangular Cholesky factor with a positive real diagonal.
 
 ### 4.3 The estimate
 
 The most probable chrominance given $M$ and $G$ is the Wiener estimate.
 With $y = G^{-1} M$ from the Cholesky factor, the chrominance of one kind
-at a bin is its power times the sum of $\overline{a}\, y$ over the mosaic
-bins its carriers bring it from. Both chrominances of a set come back in
-one transform, packed as $\hat C_1 + i \hat C_2$, and the conjugate set
-at $-f$ is filled with the conjugates so the pictures are real. The
-luminance is not taken from this solve. It is the reconstruction of §4.8,
-after the bank and the second step have chosen the chrominance.
+at the latent bin $(a, b)$ is
 
-The transform is an FFT of a window. The window is the tile plus a margin,
-mirrored outside the frame (reflect-101). What is kept is the inner tile.
-The constants that ship, `XParams::default`, are a tile of 960 px and a
-margin of 48 px, both raised to the next multiple of 6 when the frame is
-smaller than the tile. Tiles abut; they do not overlap in the picture that
-is kept. The note calls the FFT tiling the form the method was found in.
-It is the form that ships.
+$$ \hat c = S \sum \overline{a[l][k]}\, y_{i'}, $$
+
+the sum over that kind's carriers, $i'$ and $S$ as in §4.2. Both
+chrominances of a set come back in one transform, packed as
+$\hat C_1 + i \hat C_2$, and the conjugate set at $-f$ is filled with
+$\overline{\hat C_1} + i \overline{\hat C_2}$, so each picture is real.
+The luminance is not taken from this solve. It is the reconstruction of
+§4.8, after the bank and the second step have chosen the chrominance.
+
+The transform is an FFT of a window. The forward transform is unnormalised,
+
+$$ M[v, u] = \sum_{x, y} m[y, x]\, \exp\!\big(-2\pi i\, (ux/W + vy/H)\big), $$
+
+and the inverse divides the conjugate sum by $W H$. $G$ is the covariance
+of that $M$ as §4.2 builds it, with no further factor of $W H$. The window
+is the tile plus a margin, and a sample that falls outside the frame is
+the frame's reflect-101 continuation. What is kept is the inner tile. A
+tile that meets the edge of the frame is shorter; its window is still the
+full transform. The constants that ship, `XParams::default`, are a tile of
+960 px and a margin of 48 px, both raised to the next multiple of 6 when
+the frame is smaller than the tile. Tiles abut; they do not overlap in the
+picture that is kept. The note calls the FFT tiling the form the method
+was found in. It is the form that ships.
 
 ### 4.4 The search for the prior
 
 The prior is the one under which the mosaic's spectrum is most probable,
-the overall level left free (Whittle's likelihood). On every `stride`-th
-set, the quadratic form $q = \|L^{-1} M\|^2$ and $\log\det G$ are
-accumulated, the set at the origin is skipped, and a row of sets that is
-the conjugate of another is not counted twice. With $n$ complex bins,
+the overall level left free (Whittle's likelihood). On the sets named
+below, the quadratic form $q = \|L^{-1} M\|^2$ and $\log\det G$ are
+accumulated. With $n$ the number of complex bins in that sum, every
+window counted,
 
 $$ E = -\big( \ln(q/n) + (\log\det G)/n \big), $$
 
 and larger is better. Because of $q/n$, multiplying every power by the
 same constant does not change $E$. The search is over the shape.
 
-Nelder–Mead runs on the free parameters. All six are free: $\alpha$,
-$\alpha_C$, the log of each chrominance share, the log of the noise, and
-the lens. They are clamped to $\alpha, \alpha_C \in [1, 8]$, each log-share
-to $[-14, 5]$, the log-noise to $[-25, 0]$, and the lens to $[0, 4]$. The
-initial simplex steps are $0.6$, $0.6$, $1$, $1$, $2$ and $0.35$. A run
-stops at 220 iterations or when the worst vertex of the simplex sits within
+Sets are visited with the row index outer and the column index inner,
+both $0,\ \mathrm{stride},\ 2\cdot\mathrm{stride},\ \ldots$ while they
+stay inside the set counts $W/6$ and $H/6$. The set at the origin is
+skipped. A row of sets and the row that holds its conjugates are the
+same evidence. When both set-counts are multiples of the stride, only
+the row with the smaller index is visited and it is counted twice.
+Otherwise every strided row is counted once, a row and its conjugate
+each. The two rows that are their own conjugates, the index $0$ and half
+the row count when that is an integer, are counted once either way.
+
+Nelder–Mead minimises $-E$. All six coordinates are free, in this order:
+$\alpha$, $\alpha_C$, the log of the $C_1$ share, the log of the $C_2$
+share, the log of the noise, and the lens. $f_0$ stays $0.01$ and is not
+searched. A direction is not searched; the bank puts directions on
+afterwards. The coordinates are clamped to $\alpha, \alpha_C \in [1, 8]$,
+each log-share to $[-14, 5]$, the log-noise to $[-25, 0]$, and the lens
+to $[0, 4]$. The lens coordinate is folded by its absolute value before
+that clamp, so a negative step is a wider lens. The initial simplex is
+the start and one point stepped along each coordinate, by $0.6$, $0.6$,
+$1$, $1$, $2$ and $0.35$ in the order above.
+
+The centroid $c$ is the mean of every vertex but the worst $w$. The
+reflection is $2c - w$ and the expansion is $3c - 2w$. The expansion
+replaces the worst when it is better than the reflection and the
+reflection is better than every vertex; otherwise that reflection does.
+When the reflection is only better than the second worst, it still
+replaces the worst. Otherwise a contraction is tried, $c + \tfrac12(c - w)$
+when the reflection beats the worst and $c + \tfrac12(w - c)$ when it
+does not, and it is kept when it beats both. If it does not, every vertex
+but the best is moved halfway to the best. A run stops at 220 iterations
+or when, after the vertices are ordered, the worst sits within
 $2 \times 10^{-6}$ of the best.
 
 One start is not enough. The note records that little noise behind no lens
@@ -415,10 +462,13 @@ worse end is rejected: on a mosaic with heavy noise it measures 0.5 dB
 below the other, because a prior that denies the noise lets the colour
 take part of it out of the luminance.
 
-The windows are up to nine: three along each axis, the first, the middle
-and the last of the tiles, each of the size in §4.3. The stride that ships
-is 8. The search sees the mosaic under the sRGB curve, and, when the
-highlights are kept, the cut mosaic (§3.3).
+The windows are the tiles of §4.3. Along each axis the positions are
+$0,\ \mathrm{step},\ 2\cdot\mathrm{step},\ \ldots$; when there are more
+than three, only the first, the middle and the last are kept, and
+otherwise all of them. The window's origin is that position minus the
+margin, so there are at most nine. The stride that ships is 8. The search
+sees the mosaic under the sRGB curve, and, when the highlights are kept,
+the cut mosaic (§3.3).
 
 ### 4.5 The bank
 
@@ -464,19 +514,30 @@ means of §6.
 ### 4.6 The local evidence
 
 At each pixel the twenty-one chrominance estimates are mixed by how
-probable the mosaic around the pixel is under each prior. The solve of
-§4.3 also returns $m \cdot (G^{-1} m)$ at the pixel. A Gaussian of
-$\sigma = 6$ px, support $\lceil 3\sigma \rceil$, averages that energy.
-The score of a prior is the log of the averaged energy, plus $(\log\det G)$
-per pixel of the tile, minus a head start. The head start ships at $0$, so
-the prior that was found has none. The weight is
+probable the mosaic around the pixel is under each prior. Every Gaussian
+in this section and in §4.7 is the normalised kernel of radius
+$\lceil 3\sigma \rceil$, at least one pixel, applied separably, with
+reflect-101 borders. A Gaussian of $\sigma = 6$ px averages the energy.
+$\ln\det G$ of one set is the sum of $2\ln L_{ii}$ over its thirty-six
+diagonal entries. Per pixel, that sum over every set of the window is
+divided by the number of pixels in the FFT window. A conjugate row has the
+same determinant, so the rows $v_0 = 0, \ldots, \lfloor H/12 \rfloor$ with
+a row that has a distinct conjugate counted twice are the same sum.
+The spectrum $Y = G^{-1} M$ is transformed back by the inverse of §4.3,
+and the energy at a pixel of the window is the mosaic there times the real
+part of that picture. The Gaussian runs on the whole window. The score
+that is kept is its inner tile, and an energy below $10^{-30}$ is raised
+to that before the logarithm. The score of a prior is that logarithm, plus
+$(\ln\det G)$ per pixel, minus a head start. The head start ships at $0$,
+so the prior that was found has none. The weight is
 
 $$ w = \exp\!\big(-\tfrac12 \cdot 20 \cdot (s - s_{\min})\big), $$
 
-the $20$ being `Selection::sharp`, and a prior more than $42$ of those
-units behind the best is dropped (below one part in $10^{18}$). The mixed
-chrominance is $\sum w \hat C / \sum w$. One prior alone would skip the
-mix; the bank never has one.
+the $20$ being `Selection::sharp`. A prior whose exponent
+$\tfrac12 \cdot 20 \cdot (s - s_{\min})$ exceeds $42$ is left out, which is
+below one part in $10^{18}$ of the best weight. The mixed chrominance is
+$\sum w \hat C / \sum w$. One prior alone would skip the mix; the bank
+never has one.
 
 ### 4.7 The second step
 
@@ -501,28 +562,70 @@ line every photosite measures the same $t$ through its own $d_k$.
 | `check` | $4$ | Exponent of the roughness test |
 | `check_window` | $1$ px | Gaussian that window is taken in |
 
-The covariance of the three blurred channels in the window is $3 \times 3$.
-Its largest eigenvector $d$ is twelve steps of power iteration, started on
-the largest diagonal entry. With $\lambda$ that eigenvalue and $T$ the
-trace,
+The three channels of the first step are blurred by the Gaussian of
+$\sigma =$ `pre`, and the mean $\mu$ and the covariance $s$ are the Gaussian
+of $\sigma =$ `window` on those blurred channels and on their products.
+$s$ is $3 \times 3$, channels in the order red, green, blue, each entry
+the second moment minus the product of the means. If its trace $T$ is at
+most $10^{-18}$, the chrominance is left as the first step left it.
+Otherwise the largest eigenvector is twelve steps of power iteration,
+started on the row of the largest diagonal entry, the later row when
+two diagonals are equal. Each step normalises,
+multiplies by $s$, and records the Rayleigh quotient of the unit vector
+it multiplied. The direction $d$ that is used is the twelfth product,
+normalised once more, and $\lambda$ is the Rayleigh quotient recorded at
+that step. The sign is the one that start produces. With that $\lambda$,
 
 $$ \text{on the line} = \mathrm{clamp}\!\left( \frac{3\lambda/T - 1}{2},\ 0,\ 1 \right). $$
 
-The colour of $d$ in the $(C_1, C_2)$ axes, the share of the window's
-colour that lies on it, and `floor` become a trust in $[0, 1]$, and the
-new chrominance is the old one plus the trust times the difference. The
-photosite's $t$ has weight $d_c^2$ for its own colour $c$; the first step's
-$t$ has weight `hold`, which is what decides the pixel when $d_c$ is zero.
-Taking $t$ from the neighbouring photosites instead was tried and was
-worse: it blurs where those photosites are few, red against black.
+Write $d_{C_1} = d_G - (d_R + d_B)/2$ and $d_{C_2} = (d_R - d_B)/2$, and
+let the colour on the line be $\lambda\,(d_{C_1}^2 + d_{C_2}^2)$. The
+window's own colour is $\mathrm{Var}\,C_1 + \mathrm{Var}\,C_2$ of $s$,
+
+$$
+\begin{aligned}
+\mathrm{Var}\,C_1 &= s_{GG} + (s_{RR} + s_{BB} + 2 s_{RB})/4 - (s_{RG} + s_{GB}), \\
+\mathrm{Var}\,C_2 &= (s_{RR} + s_{BB} - 2 s_{RB})/4.
+\end{aligned}
+$$
+
+The share of that colour which lies on the line is the colour on the line
+divided by the window's colour, the divisor at least $10^{-30}$, clamped
+to $[0, 1]$. The trust is
+
+$$
+\mathrm{trust} = (\text{on the line} \cdot \text{share})^{\mathrm{power}}
+\cdot \frac{\text{colour on the line}}{\text{colour on the line} + \mathrm{floor}^2}.
+$$
+
+The first step's own $t$ is $d \cdot (X - \mu)$, where $X$ is its three
+channels before either blur and $\mu$ is the mean above. The photosite of
+colour $c$ is one observation, $d_c\, t \approx m - \mu_c$, of weight $1$,
+and the first step's $t$ has weight `hold`:
+
+$$
+t = \frac{\mathrm{hold}\, t_{\mathrm{first}} + d_c\,(m - \mu_c)}{\mathrm{hold} + d_c^2 + 10^{-9}}.
+$$
+
+The point on the line is $\mu + d\, t$. Its chrominance, by the definitions
+of §2.2, replaces the old one in the proportion of the trust. Taking $t$
+from the neighbouring photosites instead was tried and was worse: it blurs
+where those photosites are few, red against black. The luminance is then
+rebuilt by the mosaic equation of §4.8, so the photosite stays exact.
 
 The step is kept where it leaves the luminance smoother. The roughness is
-the square of the pixel minus the mean of its four neighbours, averaged by
-the Gaussian of $\sigma = 1$. The weight that multiplies the change is
-$1 / (1 + (\text{after}/\text{before})^4)$. Where the step roughens the
-luminance, the weight goes to zero and the first step stands. The note
-records that this test holds for one candidate against the first step, and
-that it did not hold as a way to choose among many priors (§1.2).
+the square of the pixel minus the mean of its four neighbours, the
+neighbours read with reflect-101, averaged by the Gaussian of $\sigma = 1$.
+With the roughness before the step and after it,
+
+$$ \mathrm{keep} = 1 \big/ \big(1 + (\mathrm{after}/\max(\mathrm{before},\, 10^{-30}))^{4}\big), $$
+
+the chrominance is moved from the first step's toward the step's by
+`keep`, and the luminance is rebuilt from the mosaic equation once more.
+Where the step roughens the luminance, the weight goes to zero and the
+first step stands. The note records that this test holds for one candidate
+against the first step, and that it did not hold as a way to choose among
+many priors (§1.2).
 
 ### 4.8 Back to the channels
 
@@ -543,9 +646,12 @@ $$
 
 On a green photosite $G = m$. On a red photosite $R = m$, and on a blue
 photosite $B = m$. The other two colours at that pixel are the estimate.
-After the inverse of the sRGB curve this is done again, from the linear
-channels (`mapped`), and those linear channels, divided by the balance and
-scaled to $0 \ldots 65535$, are what the DNG holds.
+Each of those three channels is then passed through $s^{-1}$. $L$, $C_1$
+and $C_2$ are rebuilt from those linear channels by the definitions of
+§2.2 (`mapped`), and the linear channels, divided by the balance and
+scaled to $0 \ldots 65535$, are what the DNG holds. A measured photosite
+comes back: in the curved picture its channel is the curved mosaic, and
+the inverse curve undoes that.
 
 ---
 
@@ -608,7 +714,7 @@ on one picture, shifting RawTherapee by a pixel drops it from 31.5 dB to
 22.9 dB, and the unshifted place is the one that was measured.
 
 `leads` is how many of the 24 pictures a method is the highest on. Ahead,
-in the sentence under the tables, means at or above the 3-pass on every
+in the sentence under the table, means at or above the 3-pass on every
 picture. The two are the same number here and they are not the same
 definition.
 
@@ -641,17 +747,20 @@ in it.
 ## 7. Implementation notes
 
 - The covariance of a set is factored once per prior (`Ready::set`) and
-  applied to every tile. Half the sets are solved. The other half is the
-  conjugate, filled in `tiles_lmmse` without a second factorisation.
+  applied to every tile. The rows of sets $v_0 = 0, \ldots, \lfloor H/12 \rfloor$
+  are solved. The other rows are the conjugates, filled without a second
+  factorisation. A pivot that is not positive is replaced by $10^{-300}$
+  before the square root, so the factor stays defined.
 - Eight tiles are transformed together, and four of them go through one
   set's triangular solve side by side. The count does not change the
   values. A sum of products is not reordered.
 - The spectra of the search windows are computed once and reused for every
   vertex of the simplex. The bank recomputes them once and reuses them for
   all twenty-one priors.
-- `logdet` in the score is $(\log\det G)$ per pixel of the FFT tile, the
-  mirror row counted twice when it is not its own, which is the same
-  convention as the likelihood.
+- `logdet` in the score is $(\ln\det G)$ per pixel of the FFT window, as
+  §4.6 states it. The likelihood of §4.4 is a different sum: every
+  `stride`-th set, the origin left out, a conjugate row counted twice only
+  when both set-counts are multiples of the stride.
 - The second step's trust and the roughness weight are ordinary multiplies
   of the chrominance. They do not re-enter the 36×36 solve.
 - The darkroom writes the DNG once, beside the RAF, and opens the DNG
@@ -713,7 +822,7 @@ in it.
   used as the comparison and as the other reading of §5. GPL-3.0, the same
   terms as this program.
 - D. Bojovic, [PAPER.md](PAPER.md), the Bayer separation. The darkroom that
-  prints the DNG, and the plate conditions repeated in §6.1.
+  prints the DNG.
 
 ---
 
@@ -739,7 +848,8 @@ input:  X-Trans RAF, 6×6 tile, black levels, white level, as-shot WB
             eight line priors                                       §4.5
 8.  (C1, C2) := separate_bank(seen, tile, bank, Selection::default) §4.6
 9.  refine once, Refine::default                                    §4.7
-10. channels := rgb(); each channel := sRGB⁻¹(channel)              §4.8
+10. channels := rgb(); each channel := sRGB⁻¹(channel)
+    L, C1, C2 := the definitions of §2.2 on those channels          §4.8
 11. written := clamp(channel / balance × 65535, 0, 65535)
     DNG, 16 bit × 3, lossless, as-shot neutral and matrices in the tags
 ```
