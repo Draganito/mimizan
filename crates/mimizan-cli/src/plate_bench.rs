@@ -64,9 +64,6 @@ struct ImageResult {
     demosaic: Vec<Option<ColourQuality>>,
     /// The plate.
     plate: ColourQuality,
-    /// The plate from the pixel-sharp bands, when the bench was asked for it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    plate_pixel_sharp: Option<ColourQuality>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -174,76 +171,6 @@ fn markdown(r: &Report) -> String {
         }
         s.push_str(&format!(" {:.2} |\n", img.plate.cpsnr_db));
     }
-    if r.images.iter().any(|im| im.plate_pixel_sharp.is_some()) {
-        s.push_str(&pixel_sharp_plate(r));
-    }
-    s
-}
-
-fn ahead_of_sixteen(cpsnr: f64, demosaic: &[Option<ColourQuality>]) -> bool {
-    let mut any = false;
-    for q in demosaic.iter().skip(1).flatten() {
-        any = true;
-        if cpsnr < q.cpsnr_db {
-            return false;
-        }
-    }
-    any
-}
-
-fn pixel_sharp_plate(r: &Report) -> String {
-    let n = r.images.len();
-    let mut s = String::new();
-    s.push_str("\n## The plate\n\n");
-    s.push_str(
-        "CPSNR on sRGB 0..255, the same border. Ahead is the number of pictures at or above \
-         every one of the sixteen demosaicers (bilinear is not in this bench).\n\n",
-    );
-    s.push_str("| Picture | published | pixel-sharp | best of 16 |\n|---|---|---|---|\n");
-    let mut pub_ahead = 0;
-    let mut sharp_ahead = 0;
-    for im in &r.images {
-        let sharp = im.plate_pixel_sharp.expect("section is only built when the bands were scored");
-        if ahead_of_sixteen(im.plate.cpsnr_db, &im.demosaic) {
-            pub_ahead += 1;
-        }
-        if ahead_of_sixteen(sharp.cpsnr_db, &im.demosaic) {
-            sharp_ahead += 1;
-        }
-        let best = im
-            .demosaic
-            .iter()
-            .enumerate()
-            .skip(1)
-            .filter_map(|(i, q)| q.map(|q| (q.cpsnr_db, r.methods[i])))
-            .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-        let best = best.map(|(v, name)| format!("{name} {v:.2}")).unwrap_or_else(|| "–".into());
-        s.push_str(&format!("| {} | {:.2} | {:.2} | {best} |\n", im.stem, im.plate.cpsnr_db, sharp.cpsnr_db));
-    }
-    let published = mean(r.images.iter().map(|im| im.plate.cpsnr_db)).unwrap_or(f64::NAN);
-    let sharp =
-        mean(r.images.iter().filter_map(|im| im.plate_pixel_sharp.map(|q| q.cpsnr_db))).unwrap_or(f64::NAN);
-    let ch = |q: &ColourQuality, which: &str| match which {
-        "r" => q.psnr_r_db,
-        "g" => q.psnr_g_db,
-        _ => q.psnr_b_db,
-    };
-    let pub_r = mean(r.images.iter().map(|im| ch(&im.plate, "r"))).unwrap_or(f64::NAN);
-    let pub_g = mean(r.images.iter().map(|im| ch(&im.plate, "g"))).unwrap_or(f64::NAN);
-    let pub_b = mean(r.images.iter().map(|im| ch(&im.plate, "b"))).unwrap_or(f64::NAN);
-    let sh_r =
-        mean(r.images.iter().filter_map(|im| im.plate_pixel_sharp.map(|q| q.psnr_r_db))).unwrap_or(f64::NAN);
-    let sh_g =
-        mean(r.images.iter().filter_map(|im| im.plate_pixel_sharp.map(|q| q.psnr_g_db))).unwrap_or(f64::NAN);
-    let sh_b =
-        mean(r.images.iter().filter_map(|im| im.plate_pixel_sharp.map(|q| q.psnr_b_db))).unwrap_or(f64::NAN);
-    s.push_str(&format!("| **mean ({n})** | **{published:.2}** | **{sharp:.2}** | |\n\n"));
-    s.push_str(&format!(
-        "Published plate: CPSNR {published:.2}, R {pub_r:.2}, G {pub_g:.2}, B {pub_b:.2}, ahead on {pub_ahead} of {n}.\n\n"
-    ));
-    s.push_str(&format!(
-        "Pixel-sharp bands: CPSNR {sharp:.2}, R {sh_r:.2}, G {sh_g:.2}, B {sh_b:.2}, ahead on {sharp_ahead} of {n}.\n"
-    ));
     s
 }
 
@@ -334,30 +261,12 @@ pub fn plate_bench(a: &PlateBenchArgs) -> Result<()> {
         let plate = colour_quality(&plate_rgb(&fb.mosaic, &default)?, &rgb, a.border);
         // One parameter set. The flag does not score a second plate.
         let _ = a.pixel_sharp;
-        let plate_sharp: Option<ColourQuality> = None;
         let best_ext = demosaic.iter().flatten().map(|q| q.cpsnr_db).fold(f64::NEG_INFINITY, f64::max);
         eprintln!(
-            "{stem}: plate {:.2} dB (R {:.2} G {:.2} B {:.2}){} , best demosaicer {:.2} dB",
-            plate.cpsnr_db,
-            plate.psnr_r_db,
-            plate.psnr_g_db,
-            plate.psnr_b_db,
-            plate_sharp
-                .map(|q| format!(
-                    ", pixel-sharp {:.2} (R {:.2} G {:.2} B {:.2})",
-                    q.cpsnr_db, q.psnr_r_db, q.psnr_g_db, q.psnr_b_db
-                ))
-                .unwrap_or_default(),
-            best_ext
+            "{stem}: plate {:.2} dB (R {:.2} G {:.2} B {:.2}), best demosaicer {:.2} dB",
+            plate.cpsnr_db, plate.psnr_r_db, plate.psnr_g_db, plate.psnr_b_db, best_ext
         );
-        images.push(ImageResult {
-            stem,
-            width: w,
-            height: h,
-            demosaic,
-            plate,
-            plate_pixel_sharp: plate_sharp,
-        });
+        images.push(ImageResult { stem, width: w, height: h, demosaic, plate });
     }
 
     let report = Report {

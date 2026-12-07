@@ -116,9 +116,6 @@ struct ImageResult {
     mimizan_block: Quality,
     /// The separation (`--mask dubois`).
     mimizan: Quality,
-    /// Bands measured for a pixel-sharp picture, when the bench was asked for them.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    mimizan_pixel_sharp: Option<Quality>,
     /// Index into `METHODS` of the best external result on this picture.
     best: Option<usize>,
     crop: (usize, usize),
@@ -323,7 +320,6 @@ pub fn kodak(a: &KodakArgs) -> Result<()> {
         let q_mim = kodak::quality(&mim, &truth, a.border);
         // One parameter set. The flag does not score a second separation.
         let _ = a.pixel_sharp;
-        let q_sharp: Option<Quality> = None;
 
         let mut demosaic: Vec<Option<Quality>> = Vec::new();
         let mut best: Option<(usize, f64, Plane)> = None;
@@ -395,12 +391,11 @@ pub fn kodak(a: &KodakArgs) -> Result<()> {
             })
             .collect();
         eprintln!(
-            "{stem}: {} | separation {:.2} (fixed {:.2}, block mask {:.2}){}",
+            "{stem}: {} | separation {:.2} (fixed {:.2}, block mask {:.2})",
             line.join(" | "),
             q_mim.psnr_db,
             q_fixed.psnr_db,
             q_block.psnr_db,
-            q_sharp.map(|q| format!(" | pixel-sharp {:.2}", q.psnr_db)).unwrap_or_default()
         );
 
         images.push(ImageResult {
@@ -411,7 +406,6 @@ pub fn kodak(a: &KodakArgs) -> Result<()> {
             mimizan_fixed: q_fixed,
             mimizan_block: q_block,
             mimizan: q_mim,
-            mimizan_pixel_sharp: q_sharp,
             best: best_idx,
             crop: (cx, cy),
             strip: strip_name,
@@ -503,19 +497,12 @@ fn markdown(r: &Report, strips_rel: &Path) -> String {
             r.scale
         ));
     } else if !r.from_raw && r.scale > 1 {
-        s.push_str(&format!(
-            "**Magnified {0}× (Lanczos-3) before mosaicking.** ",
-            r.scale
-        ));
+        s.push_str(&format!("**Magnified {0}× (Lanczos-3) before mosaicking.** ", r.scale));
     } else if !r.from_raw && r.blur > 0.0 {
-        s.push_str(&format!(
-            "**Blurred with a Gaussian of σ = {:.2} px before mosaicking.** ",
-            r.blur
-        ));
+        s.push_str(&format!("**Blurred with a Gaussian of σ = {:.2} px before mosaicking.** ", r.blur));
     } else if !r.from_raw {
         s.push_str(
-            "**Condition: pixel-sharp**, the pictures as they are, the convention of the demosaicing literature \
-             (colour edges one pixel wide, which no lens delivers). ",
+            "**Condition: pixel-sharp**, the pictures as they are, the convention of the demosaicing literature. ",
         );
     }
     s.push_str(
@@ -672,62 +659,6 @@ fn markdown(r: &Report, strips_rel: &Path) -> String {
     }
     s.push_str("Kodak pictures: released by Eastman Kodak for unrestricted use; copies at <https://r0k.us/graphics/kodak/> \
                 and <https://github.com/lemire/kodakimagecollection>.\n");
-    if r.images.iter().any(|im| im.mimizan_pixel_sharp.is_some()) {
-        s.push_str(&pixel_sharp_luminance(r));
-    }
-    s
-}
-
-/// The sixteen demosaicers, bilinear excluded. A method is ahead on a picture
-/// when its PSNR is at or above every one of them that ran.
-fn ahead_of_sixteen(psnr: f64, demosaic: &[Option<Quality>]) -> bool {
-    let mut any = false;
-    for q in demosaic.iter().skip(1).flatten() {
-        any = true;
-        if psnr < q.psnr_db {
-            return false;
-        }
-    }
-    any
-}
-
-fn pixel_sharp_luminance(r: &Report) -> String {
-    let n = r.images.len();
-    let mut s = String::new();
-    s.push_str("\n## The separation\n\n");
-    s.push_str(
-        "Luminance `(R+2G+B)/4`, sRGB 0..255, the same border. \
-         Ahead is the number of pictures at or above every one of the sixteen demosaicers \
-         (bilinear excluded).\n\n",
-    );
-    s.push_str("| Picture | published | pixel-sharp | best of 16 |\n|---|---|---|---|\n");
-    let mut pub_ahead = 0;
-    let mut sharp_ahead = 0;
-    for im in &r.images {
-        let sharp = im.mimizan_pixel_sharp.expect("section is only built when the bands were scored");
-        if ahead_of_sixteen(im.mimizan.psnr_db, &im.demosaic) {
-            pub_ahead += 1;
-        }
-        if ahead_of_sixteen(sharp.psnr_db, &im.demosaic) {
-            sharp_ahead += 1;
-        }
-        let best = im
-            .demosaic
-            .iter()
-            .enumerate()
-            .skip(1)
-            .filter_map(|(i, q)| q.map(|q| (q.psnr_db, METHODS[i].name)))
-            .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-        let best = best.map(|(v, name)| format!("{name} {v:.2}")).unwrap_or_else(|| "–".into());
-        s.push_str(&format!("| {} | {:.2} | {:.2} | {best} |\n", im.stem, im.mimizan.psnr_db, sharp.psnr_db));
-    }
-    let published = mean(r.images.iter().map(|im| im.mimizan.psnr_db)).unwrap_or(f64::NAN);
-    let sharp =
-        mean(r.images.iter().filter_map(|im| im.mimizan_pixel_sharp.map(|q| q.psnr_db))).unwrap_or(f64::NAN);
-    s.push_str(&format!("| **mean ({n})** | **{published:.2}** | **{sharp:.2}** | |\n\n"));
-    s.push_str(&format!(
-        "Published separation ahead on {pub_ahead} of {n}. Pixel-sharp bands ahead on {sharp_ahead} of {n}.\n"
-    ));
     s
 }
 

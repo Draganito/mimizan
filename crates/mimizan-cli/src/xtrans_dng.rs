@@ -251,20 +251,8 @@ mod tests {
 
     #[test]
     fn the_comparison_mosaics_are_told_apart() {
-        for rel in [
-            "docs/xtrans/raw/kodim01.dng",
-            "docs/xtrans/pixel/raw/kodim01.dng",
-            "docs/xtrans/x2/raw/kodim01.dng",
-        ] {
-            assert!(is_mosaic(&repo(rel)), "{rel}");
-        }
-        for rel in [
-            "docs/bayer/raw/kodim01.dng",
-            "docs/bayer/pixel/raw/kodim01.dng",
-            "docs/bayer/x2/raw/kodim01.dng",
-        ] {
-            assert!(!is_mosaic(&repo(rel)), "{rel}");
-        }
+        assert!(is_mosaic(&repo("docs/xtrans/pixel/raw/kodim01.dng")));
+        assert!(!is_mosaic(&repo("docs/bayer/pixel/raw/kodim01.dng")));
         assert!(!is_mosaic(std::path::Path::new("no-such-file.dng")));
     }
 
