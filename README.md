@@ -28,7 +28,9 @@ It’s a bit like analog tripack color film, where fine detail is sharper than t
 
 The basic principle already existed in theory from researchers like Alleysson, Süsstrunk, Hérault, and Dubois, though it wasn’t really practical for a long time—so for Mimizan I added extra steps like pre-separation white balance, directional filtering, a structure tensor, a coherence ring, and a saturation ceiling to make the whole thing actually usable in practice.
 
-On a Fuji file I estimate the color. When you turn demosaicing on for a Bayer image, I estimate the color there too. Either way, the darkroom stays.
+On a Fuji file I estimate the color. The darkroom stays.
+
+Five demosaicers are in the program for a Bayer file, AMaZE, RCD, LMMSE, DCB and DHT, so the separation can be compared with them. For an X-Trans file the comparison is Markesteijn.
 
 The measurements are on the [Fuji pages](https://draganito.github.io/mimizan/xtrans/), the [Bayer pages](https://draganito.github.io/mimizan/bayer/), and in the papers: [Bayer](docs/PAPER.md), [X-Trans](docs/PAPER-XTRANS.md).
 
