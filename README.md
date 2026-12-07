@@ -16,7 +16,7 @@ You can crop, straighten, and dodge and burn. I do all of that in the darkroom t
 
 I included three taking filters with the enlarger. *Camera* is the manufacturer’s matrix. *Channels* is neutral. *Wratten* stands in for the old filters.
 
-With Mimizan, I start by separating the sensor image into sharp luminance and soft color components instead of guessing missing colors at every pixel like conventional software does.
+With Mimizan Bayer, I start by separating the sensor image into sharp luminance and soft color components. It is the first app that does this, instead of guessing missing colors at every pixel like conventional software does.
 
 At first, only monochrome came out of this: you simply toss out the separated color components and keep the pure, sharp luminance.
 
