@@ -3,7 +3,7 @@
 **The Mimizan Bayer algorithm — a complete description**
 
 Dragan Bojovic, December 2026. Version of record for the separation,
-the bands measured for a pixel-sharp picture, as of Mimizan Lab 0.99.11
+the bands measured for a pixel-sharp picture, as of Mimizan Lab 0.99.12
 (`github.com/Draganito/mimizan`, GPL-3.0-or-later). A Bayer file opens
 on this set. Where this text and the code disagree, the code and its
 tests are right and this text has a bug.
