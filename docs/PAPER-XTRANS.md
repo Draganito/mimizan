@@ -27,7 +27,7 @@ demosaic: one photosite goes in and three colour values come out. They are
 written as a linear DNG, and the darkroom of the Bayer paper prints that
 DNG as it prints any other linear DNG, without a second separation. On the
 24 Kodak pictures, sampled through the X-Trans tile as they stand, the
-demosaic leads RawTherapee's Markesteijn on every picture, by 5.6 dB (§6).
+demosaic leads RawTherapee's Markesteijn on every picture, by 5.6 dB (§6.2).
 The whole method, including every
 constant of the path that ships, is given here so that it can be
 re-implemented without access to the source.
@@ -684,10 +684,12 @@ capacity figures, not scores.
 
 ## 6. Evaluation
 
-The means in §6.2 are the ones on the
+The Kodak means in §6.2, and the three McMaster rows the page draws,
+are the ones on the
 [comparison page](https://draganito.github.io/mimizan/xtrans/pixel/).
 This text does not recompute them. Per-picture scores of the three methods
-the page draws are on the page.
+the page draws are on the page, for the Kodak set. The McMaster pictures
+are not shown, and that part of the page gives their means only.
 
 ### 6.1 Benchmark
 
@@ -742,6 +744,36 @@ the same-colour average are part of the same
 measurement and are not drawn. Adobe, Iridient and Capture One were not
 in it.
 
+### 6.3 McMaster
+
+The same measurement on the 18 McMaster pictures, 500×500, as published
+by Zhang, Wu, Buades and Li, Journal of Electronic Imaging 20(2),
+023016, 2011. Each picture is linearised, sampled through the `FUJI`
+tile and quantised to 16 bit, as it stands: no blur, no extra scale.
+The balance is $1, 1, 1$. Nothing is treated as burnt out. CPSNR and
+the PSNR of red, green and blue are in dB on sRGB-encoded values
+$0 \ldots 255$, and 16 px of the picture's edge are left out, the same
+inset as §6.1. The pictures themselves are not in this tree.
+
+The number is the mean over the 18 pictures.
+
+| Method | CPSNR | R | G | B |
+|---|---|---|---|---|
+| Mimizan | 36.82 | 36.79 | 40.44 | 35.08 |
+| 3-pass | 32.14 | 30.86 | 37.71 | 31.32 |
+| 1-pass (medium) | 31.91 | 30.63 | 37.36 | 31.12 |
+| 3-pass, false colour suppression 3 | 28.84 | 30.95 | 33.75 | 25.91 |
+| same-colour average | 28.18 | 27.52 | 30.06 | 27.76 |
+
+Mimizan is 4.7 dB ahead of the 3-pass on the mean. The 1-pass mean sits
+0.23 dB under the 3-pass. False-colour suppression 3 lowers the figure,
+and the blue most of all, because it takes out colour the original
+picture has. Green is this demosaic's best channel.
+
+The comparison page draws Mimizan, the 3-pass and the 3-pass with
+suppression 3. The 1-pass and the same-colour average are part of the
+same measurement and are not drawn.
+
 ---
 
 ## 7. Implementation notes
@@ -785,8 +817,8 @@ in it.
   solve.
 - Adobe Camera Raw, Iridient and Capture One each demosaic X-Trans in
   their own way, and none of them was measured.
-- The Kodak figures are a re-mosaicked chart. They have no lens of their
-  own. No camera chart is in this paper.
+- The Kodak and McMaster figures are re-mosaicked charts. They have no
+  lens of their own. No camera chart is in this paper.
 - Two cameras have been tried as files, an X-Pro3 and
   an X-E3. A RAF that rawler reads and whose tile is an X-Trans tile should
   convert; that has not been a census of Fuji bodies.
