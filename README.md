@@ -28,7 +28,7 @@ It’s a bit like analog tripack color film, where fine detail is sharper than t
 
 The basic principle already existed in theory from researchers like Alleysson, Süsstrunk, Hérault, and Dubois, though it wasn’t really practical for a long time—so for Mimizan I added extra steps like pre-separation white balance, directional filtering, a structure tensor, a coherence ring, and a saturation ceiling to make the whole thing actually usable in practice.
 
-On a Fuji file I estimate the color. The darkroom stays.
+Mimizan's Fuji implementation is its own demosaicer, not a frequency separation. Other demosaicers fill in the missing colors from their neighbours; this one solves the tile's tied frequencies together under a prior the mosaic itself chooses. The darkroom stays.
 
 Five demosaicers are in the program for a Bayer file, AMaZE, RCD, LMMSE, DCB and DHT, so the separation can be compared with them. For an X-Trans file the comparison is Markesteijn.
 
