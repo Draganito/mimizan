@@ -30,7 +30,7 @@ The basic principle already existed in theory from researchers like Alleysson, S
 
 On a Fuji file I estimate the color. When you turn demosaicing on for a Bayer image, I estimate the color there too. Either way, the darkroom stays.
 
-The measurements are on the [Fuji pages](https://draganito.github.io/mimizan/xtrans/), the [Bayer pages](https://draganito.github.io/mimizan/bayer/) and in [the paper](docs/PAPER.md).
+The measurements are on the [Fuji pages](https://draganito.github.io/mimizan/xtrans/), the [Bayer pages](https://draganito.github.io/mimizan/bayer/), and in the papers: [Bayer](docs/PAPER.md), [X-Trans](docs/PAPER-XTRANS.md).
 
 Behind all of this is a philosophy I call **Medium Reality**. Noise and hot pixels belong to the sensor—they are real physical artifacts, so I don’t remove them. Lens fringing and geometric distortions belong to the optics—they are part of the character of that specific lens, so I leave them untouched. I treat the digital sensor just like analog film to keep the output honest and authentic. Mimizan is a developer, not an editor or image manipulator. If a bright hot pixel ever bothers you in a specific shot, simply export the TIFF and retouch it by hand in GIMP or another pixel editor—just like spotting dust on a darkroom print.
 
@@ -68,10 +68,6 @@ xattr -cr "Mimizan Lab.app" && codesign --force --deep -s - "Mimizan Lab.app"
 ```
 
 A signed build of the window, without the command and without the loupe, is on TestFlight. It is not on the Mac App Store yet. That build alone has a purchase. The same paper is on the phone: [Mimizan Lab Mobile](https://github.com/Draganito/mimizan-lab-mobile).
-
-A short handbook for the desktop app: [docs/HANDBOOK.md](docs/HANDBOOK.md).
-
-The method and the command are in [the longer account](docs/README-archive.md).
 
 Free software, GPL-3.0-or-later. Both separations rest on published theory. On a Bayer sensor I added the steps beyond that theory, among them the white balance before the separation, the coherence of the two copies, and the structure tensor. On Fuji X-Trans most of the method is my own work. For a product that cannot follow the GPL, write to me for a separate license for that work: bojovicd at proton dot me.
 

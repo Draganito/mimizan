@@ -241,7 +241,9 @@ one component, for which $L = m$ and nothing below applies). A linear DNG
 with three components (`LinearRaw`) is read as its three channels: $L$, $C_1$
 and $C_2$ are those of the model above, computed from the channels, and
 nothing is separated; what the channels are worth was decided by whatever
-wrote the file. Excluded with an error, no fallback: X-Trans, full-resolution Quad-Bayer, Foveon, Nikon
+wrote the file. An X-Trans RAF is not separated here: the demosaic of
+[PAPER-XTRANS.md](PAPER-XTRANS.md) writes it out as a linear DNG first, and
+this path then reads the three channels. Excluded with an error, no fallback: full-resolution Quad-Bayer, Foveon, Nikon
 High-Efficiency NEF, files without a usable CFA description.
 
 ---
@@ -1437,8 +1439,9 @@ the 18. The bands are 0.10 dB above the published plate.
   fitted like the monochrome weights.
 - The noise model defaults describe a 24-MP camera at base ISO; the defect
   rule's model-free fallback keeps it safe.
-- Only 2×2 CFAs. X-Trans has carriers too, but at other positions with other
-  copies; it is not implemented.
+- Only 2×2 CFAs. An X-Trans mosaic has its carriers at other positions, with
+  more copies, and that demosaic is a different algorithm,
+  [PAPER-XTRANS.md](PAPER-XTRANS.md). This path still refuses the RAF.
 - The plate's colour is the chrominance of the carriers and resolves to
   their band limit, about 0.25 c/px: half as fine as the drawing. On a
   print that is the red layer of a tripack film; on a pixel-sharp chart it
