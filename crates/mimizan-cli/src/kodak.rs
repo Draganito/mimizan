@@ -327,7 +327,7 @@ pub fn kodak(a: &KodakArgs) -> Result<()> {
         let q_mim = kodak::quality(&mim, &truth, a.border);
         // One parameter set. The flag does not score a second separation.
         let _ = a.pixel_sharp;
-        let q_sharp = None;
+        let q_sharp: Option<Quality> = None;
 
         let mut demosaic: Vec<Option<Quality>> = Vec::new();
         let mut best: Option<(usize, f64, Plane)> = None;
@@ -731,16 +731,12 @@ fn pixel_sharp_luminance(r: &Report) -> String {
             .filter_map(|(i, q)| q.map(|q| (q.psnr_db, METHODS[i].name)))
             .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
         let best = best.map(|(v, name)| format!("{name} {v:.2}")).unwrap_or_else(|| "–".into());
-        s.push_str(&format!(
-            "| {} | {:.2} | {:.2} | {best} |\n",
-            im.stem, im.mimizan.psnr_db, sharp.psnr_db
-        ));
+        s.push_str(&format!("| {} | {:.2} | {:.2} | {best} |\n", im.stem, im.mimizan.psnr_db, sharp.psnr_db));
     }
     let published = mean(r.images.iter().map(|im| im.mimizan.psnr_db)).unwrap_or(f64::NAN);
-    let sharp = mean(r.images.iter().filter_map(|im| im.mimizan_pixel_sharp.map(|q| q.psnr_db))).unwrap_or(f64::NAN);
-    s.push_str(&format!(
-        "| **mean ({n})** | **{published:.2}** | **{sharp:.2}** | |\n\n"
-    ));
+    let sharp =
+        mean(r.images.iter().filter_map(|im| im.mimizan_pixel_sharp.map(|q| q.psnr_db))).unwrap_or(f64::NAN);
+    s.push_str(&format!("| **mean ({n})** | **{published:.2}** | **{sharp:.2}** | |\n\n"));
     s.push_str(&format!(
         "Published separation ahead on {pub_ahead} of {n}. Pixel-sharp bands ahead on {sharp_ahead} of {n}.\n"
     ));
@@ -802,7 +798,7 @@ mod tests {
     #[ignore = "local Kodak measurement under out/final and out/check-2026-11-16"]
     fn saved_measurement_matches_the_files_and_the_paper() {
         use mimizan_core::cfa::BayerPhase;
-        use mimizan_core::kodak::{self, colour_quality};
+        use mimizan_core::kodak::{self, colour_quality, quality};
         use mimizan_core::mix::{mix, Weights};
         use mimizan_core::plate::PlateWeights;
         use mimizan_core::separate::{separate, SeparateParams};

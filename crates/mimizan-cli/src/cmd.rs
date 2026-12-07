@@ -188,13 +188,22 @@ pub fn negative(a: &NegativeArgs) -> Result<()> {
     never_over_an_input(&inputs, &outputs)?;
     let t_all = Instant::now();
     let t = Instant::now();
-    // The size is known before the pixels. The kind is not, so the figure
-    // is the Bayer one; the check after the decode is the file's own.
+    // The size is known before the pixels. A Bayer file is checked as a
+    // separation; an X-Trans mosaic as the demosaic, which is the larger
+    // of the two and finishes before the picture is developed.
     if let Ok((w, h)) = mimizan_core::decode::stated_size(&a.raw) {
-        let need = pipeline::develop_memory(w, h, SensorKind::Bayer(BayerPhase::RGGB));
+        let need = if mimizan_cli::xtrans_dng::is_mosaic(&a.raw) {
+            mimizan_cli::xtrans_dng::own_bytes(w, h)
+        } else {
+            pipeline::develop_memory(w, h, SensorKind::Bayer(BayerPhase::RGGB))
+        };
         separation_fits(w, h, need)?;
     }
-    let frame = pipeline::decode(&a.raw).with_context(|| format!("decoding {}", a.raw.display()))?;
+    let frame = mimizan_cli::xtrans_dng::open_frame(&a.raw, mimizan_cli::xtrans_dng::Reading::Own, &|line| {
+        info!("{line}");
+    })
+    .map_err(anyhow::Error::msg)
+    .with_context(|| format!("decoding {}", a.raw.display()))?;
     let decode_ms = t.elapsed().as_millis();
     info!("decode {} ms", decode_ms);
 
@@ -653,6 +662,28 @@ pub fn print(a: &PrintArgs) -> Result<()> {
 
 /// `mimizan info`: what the decoder reads from a RAW file.
 pub fn info(raw: &Path, as_json: bool) -> Result<()> {
+    // An X-Trans mosaic is named from its header. Demosaicing it is what
+    // opening does; asking about the file does not.
+    if mimizan_cli::xtrans_dng::is_mosaic(raw) {
+        let (w, h) =
+            mimizan_core::decode::stated_size(raw).with_context(|| format!("reading {}", raw.display()))?;
+        let kind = "X-Trans mosaic (6x6); opening it demosaics, and the file is left as it is";
+        if as_json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({
+                    "file": raw.display().to_string(),
+                    "width": w,
+                    "height": h,
+                    "sensor": kind,
+                }))?
+            );
+        } else {
+            println!("{:<14} {} x {}", "sensor", w, h);
+            println!("{:<14} {kind}", "pattern");
+        }
+        return Ok(());
+    }
     let t = Instant::now();
     let frame = RawlerDecoder.decode(raw).with_context(|| format!("decoding {}", raw.display()))?;
     let decode_ms = t.elapsed().as_millis();

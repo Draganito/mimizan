@@ -739,7 +739,14 @@ fn make_thumb(job: &ThumbJob, cache: Option<&Path>, cameras_dir: &Path) -> Resul
             ));
         }
     }
-    let frame = pipeline::decode(&job.path).map_err(|e| e.to_string())?;
+    // A 6×6 mosaic is demosaiced for the tile, the same reading an open
+    // uses, and the file is left as it is. The tile is cached afterwards.
+    let mosaic = mimizan_cli::xtrans_dng::is_mosaic(&job.path);
+    let frame = if mosaic {
+        mimizan_cli::xtrans_dng::open_frame(&job.path, mimizan_cli::xtrans_dng::Reading::Own, &|_| {})?
+    } else {
+        pipeline::decode(&job.path).map_err(|e| e.to_string())?
+    };
     let wb = frame.wb_as_shot.unwrap_or([1.0; 3]);
     let weights = CameraFile::find(cameras_dir, &frame.clean_make, &frame.clean_model)
         .and_then(|p| CameraFile::load(&p).ok())
@@ -752,7 +759,7 @@ fn make_thumb(job: &ThumbJob, cache: Option<&Path>, cameras_dir: &Path) -> Resul
         exposure: frame.exposure.clone(),
         width: frame.crop.w,
         height: frame.crop.h,
-        xtrans: false,
+        xtrans: mosaic,
     };
     if let Some(d) = cache {
         cache_store(d, &key, &thumb, &meta);

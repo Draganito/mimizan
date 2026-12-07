@@ -1046,6 +1046,9 @@ pub struct App {
     /// The file on the stage is a DNG this program wrote from an X-Trans RAF.
     /// Set when a file opens, not read again each frame.
     xtrans_ours: bool,
+    /// The file on the stage is an X-Trans mosaic. Opening it demosaics
+    /// in memory and leaves the file as it is. Set when a file opens.
+    xtrans_mosaic: bool,
     /// Moves of the paper strip that changed the grade or the exposure.
     /// The sentence in the strip stays while this is under three.
     grade_moves: u8,
@@ -1432,6 +1435,7 @@ impl App {
             xtrans_suppression: persisted.xtrans_suppression.unwrap_or(0).min(5),
             xtrans_pending: false,
             xtrans_ours: false,
+            xtrans_mosaic: false,
             grade_moves: persisted.grade_moves,
             plate_last: PlateParams {
                 filters: persisted.plate_filters.unwrap_or_default(),
@@ -4045,6 +4049,7 @@ impl App {
                 Event::Opened(s) => {
                     let opened = s.path.clone();
                     let xtrans_ours = crate::fuji::dng_is_ours(&opened);
+                    let xtrans_mosaic = mimizan_cli::xtrans_dng::is_mosaic(&opened);
                     // Another file than the one asked for, the DNG written
                     // for it, and no listing to put it in: the folder is
                     // still being read, or could not be. Ask again, so the
@@ -4113,6 +4118,7 @@ impl App {
                     });
                     let developed_with = s.develop;
                     self.xtrans_ours = xtrans_ours;
+                    self.xtrans_mosaic = xtrans_mosaic;
                     self.session = Some(s);
                     if fresh {
                         // The panel shows this file's development, not
@@ -5208,7 +5214,7 @@ impl App {
                     );
                     return;
                 }
-                if self.xtrans_ours {
+                if self.xtrans_ours || self.xtrans_mosaic {
                     self.xtrans_box(ui, &s);
                 }
                 if !s.is_channels() || s.from_amaze || s.from_rcd || s.from_lmmse || s.from_dcb || s.from_dht {
@@ -5226,6 +5232,10 @@ impl App {
                         "DCB demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
                     } else if s.from_dht {
                         "DHT demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
+                    } else if self.xtrans_mosaic && self.xtrans_markesteijn {
+                        "Markesteijn demosaic: the other reading of this X-Trans mosaic. Nothing is written beside the file."
+                    } else if self.xtrans_mosaic {
+                        "This program's X-Trans demosaic, computed as this file opened. Nothing is written beside it. Markesteijn is the other reading."
                     } else if self.xtrans_ours && self.xtrans_markesteijn {
                         "Markesteijn demosaic: the other reading of this X-Trans file. The DNG beside the RAF is written again, and the view stays."
                     } else if self.xtrans_ours {
@@ -5421,15 +5431,18 @@ impl App {
         let mut on = self.xtrans_markesteijn;
         let mut passes = if self.xtrans_passes == 1 { 1u8 } else { 3 };
         let mut suppression = self.xtrans_suppression.min(5);
-        let on_changed = ui
-            .checkbox(&mut on, "Markesteijn demosaic")
-            .on_hover_text(
-                "Demosaic this X-Trans file with Markesteijn. The DNG beside the RAF is written again \
-                 when the control is released, and the view stays where it is. Off, the file is this \
-                 program's own demosaic, which is where it opens. 1-pass or 3-pass. False-colour \
-                 suppression is the 3-pass, from 0 to 5, and 0 is none. A drag writes once.",
-            )
-            .changed();
+        let hover = if self.xtrans_mosaic {
+            "Demosaic this X-Trans mosaic with Markesteijn. Nothing is written beside the file, and the \
+             view stays where it is. Off, the file is this program's own demosaic, which is where it \
+             opens. 1-pass or 3-pass. False-colour suppression is the 3-pass, from 0 to 5, and 0 is none. \
+             A drag demosaics once."
+        } else {
+            "Demosaic this X-Trans file with Markesteijn. The DNG beside the RAF is written again \
+             when the control is released, and the view stays where it is. Off, the file is this \
+             program's own demosaic, which is where it opens. 1-pass or 3-pass. False-colour \
+             suppression is the 3-pass, from 0 to 5, and 0 is none. A drag writes once."
+        };
+        let on_changed = ui.checkbox(&mut on, "Markesteijn demosaic").on_hover_text(hover).changed();
         let mut pass_changed = false;
         ui.add_enabled_ui(on, |ui| {
             ui.horizontal(|ui| {
@@ -5442,10 +5455,13 @@ impl App {
                 on && passes == 3,
                 egui::Slider::new(&mut suppression, 0..=5).integer().text("false colour"),
             )
-            .on_hover_text(
+            .on_hover_text(if self.xtrans_mosaic {
                 "False-colour suppression on the 3-pass. 0 is none. The 1-pass leaves it off. \
-                 The picture is written when the slider is released, once.",
-            )
+                 The picture is demosaiced when the slider is released, once."
+            } else {
+                "False-colour suppression on the 3-pass. 0 is none. The 1-pass leaves it off. \
+                 The picture is written when the slider is released, once."
+            })
             .changed();
         if !on_changed && !pass_changed && !suppression_changed {
             return;
@@ -5456,7 +5472,7 @@ impl App {
         {
             return;
         }
-        if crate::fuji::raf_beside(&s.path).is_none() {
+        if !self.xtrans_mosaic && crate::fuji::raf_beside(&s.path).is_none() {
             self.log(crate::fuji::RAF_GONE.to_owned());
             return;
         }
@@ -5479,10 +5495,10 @@ impl App {
             return;
         };
         self.xtrans_pending = false;
-        if !self.xtrans_ours {
+        if !self.xtrans_ours && !self.xtrans_mosaic {
             return;
         }
-        if crate::fuji::raf_beside(&path).is_none() {
+        if !self.xtrans_mosaic && crate::fuji::raf_beside(&path).is_none() {
             self.log(crate::fuji::RAF_GONE.to_owned());
             return;
         }

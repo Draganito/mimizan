@@ -533,8 +533,7 @@ struct BayerDemosaic {
 }
 
 impl BayerDemosaic {
-    const OFF: Self =
-        Self { amaze: false, rcd: false, lmmse: false, dcb: false, dht: false };
+    const OFF: Self = Self { amaze: false, rcd: false, lmmse: false, dcb: false, dht: false };
 }
 
 /// Write `raf` out as `dng` in `reading`, then open that DNG.
@@ -678,7 +677,33 @@ fn open(
     if let Ok((w, h)) = mimizan_core::decode::stated_size(path) {
         check_stated(path, w, h, status)?;
     }
-    let frame = pipeline::decode(path).with_context(|| format!("decoding {}", path.display()))?;
+    // A 6×6 mosaic is demosaiced here. The file stays the mosaic. The
+    // figure above is the Bayer one; this is the demosaic, which is larger.
+    let mosaic = mimizan_cli::xtrans_dng::is_mosaic(path);
+    if mosaic {
+        if let Ok((w, h)) = mimizan_core::decode::stated_size(path) {
+            check_hold(path, w, h, crate::fuji::reading_memory(w, h, reading), status)?;
+        }
+    }
+    let asked = match reading {
+        crate::fuji::Reading::Own => mimizan_cli::xtrans_dng::Reading::Own,
+        crate::fuji::Reading::Markesteijn { passes, suppression } => {
+            mimizan_cli::xtrans_dng::Reading::Markesteijn { passes, suppression }
+        }
+    };
+    let frame = mimizan_cli::xtrans_dng::open_frame(path, asked, &|line| status(line.to_owned()))
+        .map_err(anyhow::Error::msg)
+        .with_context(|| format!("decoding {}", path.display()))?;
+    if mosaic && open_note.is_none() {
+        open_note = Some(match reading {
+            crate::fuji::Reading::Own => {
+                "X-Trans mosaic, this program's demosaic. Nothing is written beside the file.".to_owned()
+            }
+            crate::fuji::Reading::Markesteijn { .. } => {
+                "X-Trans mosaic, Markesteijn. Nothing is written beside the file.".to_owned()
+            }
+        });
+    }
     let decode_ms = t.elapsed().as_millis();
     check_memory(path, &frame, status)?;
     // AMaZE, RCD, LMMSE, DCB or DHT, when that checkbox is on: the three

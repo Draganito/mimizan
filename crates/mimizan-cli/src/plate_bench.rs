@@ -219,13 +219,11 @@ fn pixel_sharp_plate(r: &Report) -> String {
             .filter_map(|(i, q)| q.map(|q| (q.cpsnr_db, r.methods[i])))
             .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
         let best = best.map(|(v, name)| format!("{name} {v:.2}")).unwrap_or_else(|| "–".into());
-        s.push_str(&format!(
-            "| {} | {:.2} | {:.2} | {best} |\n",
-            im.stem, im.plate.cpsnr_db, sharp.cpsnr_db
-        ));
+        s.push_str(&format!("| {} | {:.2} | {:.2} | {best} |\n", im.stem, im.plate.cpsnr_db, sharp.cpsnr_db));
     }
     let published = mean(r.images.iter().map(|im| im.plate.cpsnr_db)).unwrap_or(f64::NAN);
-    let sharp = mean(r.images.iter().filter_map(|im| im.plate_pixel_sharp.map(|q| q.cpsnr_db))).unwrap_or(f64::NAN);
+    let sharp =
+        mean(r.images.iter().filter_map(|im| im.plate_pixel_sharp.map(|q| q.cpsnr_db))).unwrap_or(f64::NAN);
     let ch = |q: &ColourQuality, which: &str| match which {
         "r" => q.psnr_r_db,
         "g" => q.psnr_g_db,
@@ -234,12 +232,13 @@ fn pixel_sharp_plate(r: &Report) -> String {
     let pub_r = mean(r.images.iter().map(|im| ch(&im.plate, "r"))).unwrap_or(f64::NAN);
     let pub_g = mean(r.images.iter().map(|im| ch(&im.plate, "g"))).unwrap_or(f64::NAN);
     let pub_b = mean(r.images.iter().map(|im| ch(&im.plate, "b"))).unwrap_or(f64::NAN);
-    let sh_r = mean(r.images.iter().filter_map(|im| im.plate_pixel_sharp.map(|q| q.psnr_r_db))).unwrap_or(f64::NAN);
-    let sh_g = mean(r.images.iter().filter_map(|im| im.plate_pixel_sharp.map(|q| q.psnr_g_db))).unwrap_or(f64::NAN);
-    let sh_b = mean(r.images.iter().filter_map(|im| im.plate_pixel_sharp.map(|q| q.psnr_b_db))).unwrap_or(f64::NAN);
-    s.push_str(&format!(
-        "| **mean ({n})** | **{published:.2}** | **{sharp:.2}** | |\n\n"
-    ));
+    let sh_r =
+        mean(r.images.iter().filter_map(|im| im.plate_pixel_sharp.map(|q| q.psnr_r_db))).unwrap_or(f64::NAN);
+    let sh_g =
+        mean(r.images.iter().filter_map(|im| im.plate_pixel_sharp.map(|q| q.psnr_g_db))).unwrap_or(f64::NAN);
+    let sh_b =
+        mean(r.images.iter().filter_map(|im| im.plate_pixel_sharp.map(|q| q.psnr_b_db))).unwrap_or(f64::NAN);
+    s.push_str(&format!("| **mean ({n})** | **{published:.2}** | **{sharp:.2}** | |\n\n"));
     s.push_str(&format!(
         "Published plate: CPSNR {published:.2}, R {pub_r:.2}, G {pub_g:.2}, B {pub_b:.2}, ahead on {pub_ahead} of {n}.\n\n"
     ));
@@ -336,7 +335,7 @@ pub fn plate_bench(a: &PlateBenchArgs) -> Result<()> {
         let plate = colour_quality(&plate_rgb(&fb.mosaic, &default)?, &rgb, a.border);
         // One parameter set. The flag does not score a second plate.
         let _ = a.pixel_sharp;
-        let plate_sharp = None;
+        let plate_sharp: Option<ColourQuality> = None;
         let best_ext = demosaic.iter().flatten().map(|q| q.cpsnr_db).fold(f64::NEG_INFINITY, f64::max);
         eprintln!(
             "{stem}: plate {:.2} dB (R {:.2} G {:.2} B {:.2}){} , best demosaicer {:.2} dB",
@@ -345,11 +344,21 @@ pub fn plate_bench(a: &PlateBenchArgs) -> Result<()> {
             plate.psnr_g_db,
             plate.psnr_b_db,
             plate_sharp
-                .map(|q| format!(", pixel-sharp {:.2} (R {:.2} G {:.2} B {:.2})", q.cpsnr_db, q.psnr_r_db, q.psnr_g_db, q.psnr_b_db))
+                .map(|q| format!(
+                    ", pixel-sharp {:.2} (R {:.2} G {:.2} B {:.2})",
+                    q.cpsnr_db, q.psnr_r_db, q.psnr_g_db, q.psnr_b_db
+                ))
                 .unwrap_or_default(),
             best_ext
         );
-        images.push(ImageResult { stem, width: w, height: h, demosaic, plate, plate_pixel_sharp: plate_sharp });
+        images.push(ImageResult {
+            stem,
+            width: w,
+            height: h,
+            demosaic,
+            plate,
+            plate_pixel_sharp: plate_sharp,
+        });
     }
 
     let report = Report {
