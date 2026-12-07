@@ -1,6 +1,6 @@
 # Interpolation-Free Monochrome Negatives and Three-Colour Plates from Bayer Mosaics by Carrier Separation
 
-**The Mimizan algorithm — a complete description**
+**The Mimizan Bayer algorithm — a complete description**
 
 Dragan Bojovic, November 2026. Version of record for the published
 separation, as of Mimizan 0.20.15 (`github.com/Draganito/mimizan`,
