@@ -20,10 +20,7 @@ The two separations measure. The demosaics estimate. Where this page says that n
 
 The X-Trans demosaic is heavy computing, and slow, and it is the only path for that sensor. That is why it is done once: the first time a Fuji file is opened, its DNG is written, and from then on the DNG is what opens. AMaZE, RCD, LMMSE, DCB and DHT are computed as a Bayer file opens, so the file can be set beside the frequency separation or opened on a demosaicer's path, and they write nothing beside it.
 
-> **On the 24 Kodak pictures, compared with the original, the published separation leads on every picture once the picture is brought to the band limit of a photograph, and the X-Trans demosaic leads on every picture in all three conditions.**
->
-> - **The published frequency separation**, in the grey of the negative, at that band limit: by 2.7 dB in the mean before the best of the sixteen demosaicers of libraw and RawTherapee. Behind a lens the lead is the mean, 51.6 dB against 51.5 dB for DCB, on 9 of the 24 pictures.
-> - **The least-squares demosaic for X-Trans**, in colour, in the same three conditions: by 5.6, 8.0 and 5.8 dB in the mean before RawTherapee's Markesteijn.
+> The comparison with the original is on the [Fuji pages](https://draganito.github.io/mimizan/xtrans/) and the [Bayer pages](https://draganito.github.io/mimizan/bayer/), and in [the paper](PAPER.md).
 
 **Monochrome.** The negative is printed the way a split-grade enlarger prints a sheet of paper: one placing, a soft exposure and a hard one. Soft is the measured Ilford grade 00. Hard is grade 5, set to its ISO range. No hidden curve.
 
@@ -33,7 +30,7 @@ The switch between the two is centred in the Enlarger's title, and the whole dar
 
 It is for analog photographers and fine-art printers who decide the print on the paper.
 
-**Draws finer than any demosaicer**, where the published separation is brought to the band limit of a photograph. What your lens puts on the sensor stays in the negative: every tone in the grey is a sum of measured photosites, none is guessed. On real camera files that is 2 to 4 dB closer to the scene than the best of sixteen demosaicers.
+**Draws finer than any demosaicer**, where the published separation is brought to the band limit of a photograph. What your lens puts on the sensor stays in the negative: every tone in the grey is a sum of measured photosites, none is guessed. On real camera files the comparison is in the paper.
 
 **Never invents a pixel.** Every other converter guesses two of three colours per pixel. Mimizan Lab's frequency separation reads the sensor the way analogue television read its signal: luminance and colour separated, nothing interpolated, nothing made up.
 
@@ -91,7 +88,7 @@ Since 0.12 the separation also reads the base band. Below the carriers the mosai
 
 A third measurement opens the colour band again. Where the two copies agree, their correlation is high, the colour there is real and the band can be opened, so the detail underneath, the last octave the lens delivered, comes back. In 0.12 the tensor also opens the band of the copy it has found clean. All of this is weights: energies, an orientation, a correlation, each of them measured on the file. No value is computed from a model of what an edge should look like. The same file and the same recipe give the same bytes, on any machine and any number of threads.
 
-That is why the negative is finer where a lens really draws. An edge-directed demosaicer invents two of the three colour values at every photosite and needs an assumption about the local edge to do it; the error of that assumption survives the sum to grey. The separation leaves the luminance intact up to the carriers and takes away only the colour. Detail a lens puts below the band limit of the sensor passes through untouched, which is where the 2.4 to 4.3 dB over RCD on the Z f files and the twenty-four of twenty-four at the band limit come from. Only where the detail is sharper than any lens delivers do luminance and colour truly overlap in the spectrum; there the band limit of the sensor is the limit of the picture, and Mimizan leaves it so rather than compute what the lens did not deliver.
+That is why the negative is finer where a lens really draws. An edge-directed demosaicer invents two of the three colour values at every photosite and needs an assumption about the local edge to do it; the error of that assumption survives the sum to grey. The separation leaves the luminance intact up to the carriers and takes away only the colour. Detail a lens puts below the band limit of the sensor passes through untouched, which is what the Bayer pages and the paper record where a photograph reaches the sensor. Only where the detail is sharper than any lens delivers do luminance and colour truly overlap in the spectrum; there the band limit of the sensor is the limit of the picture, and Mimizan leaves it so rather than compute what the lens did not deliver.
 
 ## The monochrome print
 
@@ -101,7 +98,7 @@ The print is a sheet of Ilford Multigrade, taken from its datasheet. Soft is gra
 
 **To keep the sensor as it measured and the lens as it draws:** leave the sheet at *1:1*, the straighten at 0° and the sharpening off. Then one pixel of the print is one pixel of the sensor. A 90° turn and a crop cost nothing. A size or a straighten puts the picture on a new grid: nothing is guessed, but each pixel becomes a mix of its neighbours. So hold the camera level when you take the picture.
 
-On the Kodak set, brought to the band limit of a photograph, the linear negative is 51.8 dB. The best of the sixteen demosaicers we ran, DCB in RawTherapee, is 49.1 dB; RCD is 48.9 dB. All twenty-four pictures are above every one of them: VNG, PPG, AHD, DCB, DHT and AAHD in libraw, and fast, VNG4, AHD, EAHD, HPHD, DCB, LMMSE, IGV, AMaZE and RCD in RawTherapee. On four Nikon Z f files at the sharpness the camera recorded, the mean is 54.0 dB against 50.7 dB for RCD, and all four are above it by 2.4 to 4.3 dB. Where a lens-like picture still reaches the sensor, the mean is 51.6 dB and DCB is 51.5 dB; nine of the twenty-four lead every demosaicer. On detail sharper than any lens delivers, LMMSE in RawTherapee leads, 43.1 dB to 37.3 dB. On the four Z f files made twice as sharp as the camera saw them, RCD leads by 0.5 to 1.9 dB. Those last two conditions are where the removed nonlinear step used to help, and they are conditions no camera produces. The means, and how many pictures lead, are in the paper. The McMaster set is [below](#mcmaster).
+The Kodak and McMaster comparisons are on the Bayer pages. Luminance: [behind a lens](https://draganito.github.io/mimizan/bayer/), [pixel-sharp](https://draganito.github.io/mimizan/bayer/pixel/), [twice the size](https://draganito.github.io/mimizan/bayer/x2/). The plate: [behind a lens](https://draganito.github.io/mimizan/bayer/plate/), [pixel-sharp](https://draganito.github.io/mimizan/bayer/plate/pixel/), [twice the size](https://draganito.github.io/mimizan/bayer/plate/x2/). McMaster, the pictures as they stand, is on the two pixel-sharp pages. The same measurements are in the paper, §7.2, §7.5, §7.6 and §7.7.
 
 It opens a Bayer RAW, a file from a sensor with no colour filter, a linear DNG, and a Fuji X-Trans RAF. A linear DNG has its three channels already: it is taken as it is, nothing is separated, and its colour is the work of whatever wrote it; the darkroom after that is the same. A Fuji X-Trans RAF has one path, this program's own demosaic: it is written once to a linear DNG and opened as that DNG. *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic* and *DHT demosaic* are there so a Bayer file can be set beside the frequency separation, and for anyone who would rather take a demosaicer's path. One of them can be on, all five stay off until then, and nothing is written beside the RAW. Not a RAW converter: no noise reduction, no lens correction, no saturation, no hue. Quad-Bayer, Foveon and Nikon HE/HE* are not supported.
 
@@ -123,7 +120,7 @@ The negative is written as one grey TIFF with the three frames stacked, blue, gr
 
 **What it gives.** The drawing of the colour print is, pixel for pixel, the drawing of the monochrome negative: red, green and blue carry the same edges in the same places, so there are no colour fringes, no zippers, no mazes, and the detail a lens put on the mosaic stays where it was. Grey stays grey at every density, since all three channels go through one paper curve from one pair of exposures, which film never managed (crossover). Saturated colours run towards white in the shoulder and darker in the toe, the look of a slide. The colour itself is band-limited to about a quarter of the sampling, half as fine as the drawing, and lies under a sharp luminance as a soft layer: the structure of a tripack film, or of a dye-transfer print, and the reason the pictures read as prints rather than as files. The noise is film's too: fine luminance grain, and under it colour mottle, slow and soft, never a pixel-sized rainbow.
 
-Measured on the Kodak set against sixteen demosaicers of libraw and RawTherapee, CPSNR: behind a lens the plate is 45.0 dB against 46.2 for RCD and LMMSE, ahead of all sixteen on three pictures of the twenty-four; at twice the sampling 47.2 dB against 45.4, ahead on twenty-two. Only on pixel-sharp charts, which no camera produces, does the band limit cost it against the edge-directed demosaicers. The green channel is the plate's best, 3 to 5 dB above its red, and behind a lens and at twice the sampling it is above the green of every one of the sixteen, by 0.3 and 3.4 dB: it is `L̂ + Ĉ1'`, not interpolated.
+The plate comparison is on those Bayer pages and in the paper, §7.5. Only on pixel-sharp charts, which no camera produces, does the band limit cost it against the edge-directed demosaicers. The green channel is the plate's best: it is `L̂ + Ĉ1'`, not interpolated.
 
 **Three palettes.** The taking filters are chosen as a film once was, and what they differ in is how much colour they hand to the paper. The filters on the sensor overlap widely, so its bare channels hold less colour than the scene: *Channels* is the calm palette. *Camera* takes the overlap out with the camera's matrix and hands over the colour of the scene, about half as much again as *Channels*. *Wratten* hands over the least, about a fifth less than *Channels*, since each glass lets its neighbours through. Then the paper takes each plate on its own. Around the grey card and below it the paper is steeper than the scene, half as steep again at the card and more than twice in the shadows, so the colour grows deeper there; in the lights it is flatter than the scene, and the colour pales towards paper white. That is why *Camera* prints vivid and deep, a slide, and why *Channels*, which starts with less, reads as natural on the sheet. None of the three corrects another: *Camera* is the exact one up to the paper, *Channels* keeps the hues of the sensor, *Wratten* those of the glass. (The colour is measured as the saturation in linear light on three Z f files, the paper on a printed wedge, both at the base print.) On a Fuji X-Trans file that matrix is a peculiar one, and *Channels* is the palette to print with until it has been measured, as [below](#fuji-x-trans).
 
@@ -133,108 +130,7 @@ In the window the plate is the second process: *Plate* centred in the Enlarger's
 
 ## McMaster
 
-The 18 McMaster pictures, 500×500, as published by Zhang, Wu, Buades and Li, Journal of Electronic Imaging 20(2), 023016, 2011. Each picture is linearised, sampled through an RGGB mosaic and quantised to 16 bit, as it stands: no blur, no extra scale. The border left out is 16 px. Luminance is `(R + 2G + B)/4` on sRGB values 0…255. CPSNR is the same scale over the three channels. Ahead means at or above every one of the sixteen demosaicers of libraw and RawTherapee. The pictures themselves are not shown. The same tables are in the paper, §7.7.
-
-Both separations are ahead on none of the 18, in luminance and in the plate. In luminance RCD is the highest on eight pictures, AAHD on four, LMMSE on three, DCB of RawTherapee on two, and AMaZE on one. In the plate RCD is the highest on nine, DHT on six, and LMMSE on three.
-
-The pixel-sharp bands are 0.13 dB above the published separation in luminance, and above it on 7 of the 18. The largest gain is picture 7, 40.36 against 37.39, and picture 4, 40.72 against 38.80. The largest loss is picture 16, 30.24 against 31.73. In the plate the bands are 0.10 dB above the published plate.
-
-### Luminance, mean
-
-| Method | PSNR |
-|---|---|
-| RCD (RawTherapee) | **38.94** |
-| DCB (RawTherapee) | 38.57 |
-| AMaZE (RawTherapee) | 38.50 |
-| AAHD (libraw) | 38.38 |
-| AHD (libraw) | 38.29 |
-| PPG (libraw) | 38.05 |
-| **pixel-sharp bands** | **37.72** |
-| VNG (libraw) | 37.69 |
-| EAHD (RawTherapee) | 37.65 |
-| AHD (RawTherapee) | 37.60 |
-| **published separation** | **37.59** |
-| DCB (libraw) | 37.43 |
-| fast (RawTherapee) | 37.15 |
-| DHT (libraw) | 36.80 |
-| LMMSE (RawTherapee) | 36.75 |
-| HPHD (RawTherapee) | 36.72 |
-| VNG4 (RawTherapee) | 36.02 |
-| Bilinear | 34.76 |
-| IGV (RawTherapee) | 34.59 |
-
-### Luminance, each picture
-
-| Picture | published | pixel-sharp | best of 16 |
-|---|---|---|---|
-| 1 | 29.81 | 29.22 | RCD 32.84 |
-| 2 | 35.38 | 35.75 | RCD 36.86 |
-| 3 | 32.48 | 33.46 | LMMSE 35.61 |
-| 4 | 38.80 | 40.72 | DCB 41.15 |
-| 5 | 38.83 | 38.52 | RCD 39.13 |
-| 6 | 42.57 | 41.95 | RCD 42.75 |
-| 7 | 37.39 | 40.36 | LMMSE 41.80 |
-| 8 | 36.98 | 38.69 | AMaZE 40.30 |
-| 9 | 38.16 | 37.99 | DCB 39.98 |
-| 10 | 40.39 | 40.13 | RCD 40.79 |
-| 11 | 39.89 | 39.01 | AAHD 41.24 |
-| 12 | 39.95 | 40.13 | AAHD 41.60 |
-| 13 | 45.04 | 44.42 | RCD 46.31 |
-| 14 | 41.32 | 41.30 | RCD 42.88 |
-| 15 | 40.52 | 40.37 | AAHD 41.56 |
-| 16 | 31.73 | 30.24 | RCD 36.57 |
-| 17 | 33.91 | 33.02 | AAHD 34.47 |
-| 18 | 33.54 | 33.66 | LMMSE 37.27 |
-| **mean** | **37.59** | **37.72** | |
-
-### The plate, mean
-
-The plate is the weighted sum of the separation, the channels as they are, before a channel that falls below black is lifted.
-
-| Method | CPSNR | R | G | B |
-|---|---|---|---|---|
-| DHT (libraw) | **34.00** | 32.81 | 37.27 | 33.80 |
-| RCD (RawTherapee) | 33.93 | 33.11 | 38.89 | 32.74 |
-| LMMSE (RawTherapee) | 33.58 | 32.31 | 36.44 | 33.53 |
-| AMaZE (RawTherapee) | 33.17 | 31.94 | 38.80 | 32.24 |
-| DCB (RawTherapee) | 32.98 | 31.87 | 39.14 | 31.89 |
-| AAHD (libraw) | 32.52 | 33.96 | 37.65 | 29.73 |
-| **pixel-sharp bands** | **32.39** | 33.72 | 36.93 | 29.71 |
-| **published plate** | **32.29** | 33.37 | 36.89 | 29.71 |
-| EAHD (RawTherapee) | 32.29 | 30.88 | 38.01 | 31.55 |
-| AHD (RawTherapee) | 32.24 | 30.79 | 38.04 | 31.52 |
-| VNG (libraw) | 32.21 | 33.49 | 35.52 | 29.87 |
-| fast (RawTherapee) | 32.02 | 30.90 | 37.20 | 31.15 |
-| AHD (libraw) | 32.00 | 33.33 | 38.14 | 29.13 |
-| PPG (libraw) | 31.96 | 33.45 | 37.42 | 29.12 |
-| HPHD (RawTherapee) | 31.78 | 30.45 | 35.47 | 31.60 |
-| DCB (libraw) | 31.73 | 33.03 | 36.66 | 29.08 |
-| VNG4 (RawTherapee) | 31.66 | 30.93 | 34.22 | 31.22 |
-| IGV (RawTherapee) | 30.08 | 28.77 | 32.83 | 30.26 |
-
-### The plate, each picture
-
-| Picture | published | published R | published G | published B | pixel-sharp | pixel-sharp R | pixel-sharp G | pixel-sharp B | best of 16 |
-|---|---|---|---|---|---|---|---|---|---|
-| 1 | 24.36 | 25.15 | 29.17 | 21.72 | 23.90 | 24.83 | 28.41 | 21.25 | DHT 27.18 |
-| 2 | 31.54 | 31.60 | 36.63 | 29.22 | 31.56 | 31.74 | 37.02 | 29.12 | DHT 33.77 |
-| 3 | 28.69 | 29.08 | 31.56 | 26.74 | 29.64 | 30.12 | 32.52 | 27.62 | LMMSE 31.86 |
-| 4 | 32.39 | 31.70 | 38.90 | 30.34 | 33.81 | 32.99 | 40.95 | 31.77 | DHT 35.30 |
-| 5 | 32.58 | 35.46 | 36.74 | 29.36 | 32.41 | 35.12 | 36.27 | 29.28 | RCD 32.99 |
-| 6 | 35.93 | 37.96 | 42.86 | 32.56 | 35.32 | 37.57 | 41.92 | 31.93 | RCD 36.30 |
-| 7 | 33.94 | 34.08 | 36.26 | 32.34 | 36.47 | 36.59 | 39.56 | 34.62 | LMMSE 38.48 |
-| 8 | 33.87 | 33.56 | 36.52 | 32.48 | 35.25 | 35.27 | 38.70 | 33.35 | LMMSE 37.45 |
-| 9 | 33.44 | 33.45 | 38.34 | 31.18 | 33.36 | 33.61 | 38.18 | 30.98 | RCD 35.63 |
-| 10 | 34.10 | 35.80 | 39.54 | 31.01 | 33.91 | 35.85 | 38.78 | 30.83 | RCD 35.24 |
-| 11 | 33.73 | 35.79 | 39.08 | 30.53 | 33.18 | 35.81 | 37.87 | 29.93 | DHT 35.93 |
-| 12 | 33.84 | 35.89 | 36.70 | 31.14 | 33.86 | 36.01 | 37.30 | 30.98 | RCD 36.23 |
-| 13 | 38.37 | 40.20 | 43.53 | 35.28 | 37.83 | 40.21 | 42.73 | 34.61 | RCD 40.61 |
-| 14 | 35.02 | 37.34 | 41.41 | 31.63 | 34.79 | 37.51 | 41.37 | 31.27 | RCD 37.09 |
-| 15 | 35.78 | 35.78 | 39.84 | 33.72 | 35.57 | 35.93 | 39.37 | 33.36 | RCD 37.19 |
-| 16 | 25.20 | 28.32 | 30.24 | 21.77 | 24.30 | 28.03 | 28.68 | 20.86 | RCD 32.81 |
-| 17 | 29.18 | 29.58 | 33.41 | 26.84 | 28.54 | 29.39 | 31.72 | 26.24 | DHT 29.31 |
-| 18 | 29.32 | 29.87 | 33.21 | 26.99 | 29.32 | 30.36 | 33.32 | 26.73 | DHT 34.90 |
-| **mean** | **32.29** | **33.37** | **36.89** | **29.71** | **32.39** | **33.72** | **36.93** | **29.71** | |
+Eighteen pictures, measured as they stand. The numbers are on the [pixel-sharp luminance page](https://draganito.github.io/mimizan/bayer/pixel/#mcmaster) and the [pixel-sharp plate page](https://draganito.github.io/mimizan/bayer/plate/pixel/#mcmaster), and in the paper, §7.7. The pictures are not shown.
 
 ## Fuji X-Trans
 
@@ -244,9 +140,7 @@ The DNG is a demosaic, and it is not what the frequency separation does with a B
 
 *Camera* on one of these files is Fujifilm's own colour matrix, the one the RAF carries, turned toward the output primaries. It is a peculiar matrix. The colours it prints do not read as the scene, and it is not yet clear what Fuji has done wrong in it. That will take the matrices of a dozen Fuji cameras, measured. Until then use *Channels*, which prints the three channels of the DNG as they stand.
 
-It leads Markesteijn, the 3-pass in RawTherapee 5.11 and the family around it, on all 24 pictures of the Kodak set, in each of the three conditions below. Adobe, Iridient and Capture One demosaic X-Trans in their own way, and none of them was in this measurement.
-
-The pages draw the comparison beside the original. Fuji: [behind a lens](https://draganito.github.io/mimizan/xtrans/), [pixel-sharp](https://draganito.github.io/mimizan/xtrans/pixel/), [twice the size](https://draganito.github.io/mimizan/xtrans/x2/). Bayer luminance: [behind a lens](https://draganito.github.io/mimizan/bayer/), [pixel-sharp](https://draganito.github.io/mimizan/bayer/pixel/), [twice the size](https://draganito.github.io/mimizan/bayer/x2/). The plate: [behind a lens](https://draganito.github.io/mimizan/bayer/plate/), [pixel-sharp](https://draganito.github.io/mimizan/bayer/plate/pixel/), [twice the size](https://draganito.github.io/mimizan/bayer/plate/x2/). Beside the original on the Bayer pages is the separation being tested as the new standard, the bands measured for a pixel-sharp picture, and next to that the published one it is there to replace. On those pictures the new bands are 0.4 dB behind DCB, ahead of RCD and DHT, and behind LMMSE and AMaZE, ahead of every one of the sixteen on none of the 24. The plate from those bands comes closer on the sharp pictures and remains behind the five. The separation has artifacts of its own.
+The comparison with Markesteijn is on the Fuji pages: [behind a lens](https://draganito.github.io/mimizan/xtrans/), [pixel-sharp](https://draganito.github.io/mimizan/xtrans/pixel/), [twice the size](https://draganito.github.io/mimizan/xtrans/x2/). Adobe, Iridient and Capture One were not in that measurement.
 
 On one test chart from an X-Pro3, at ISO 160 and at ISO 3200, both pictures were printed by Mimizan Lab 0.19.0 and measured on the 8-bit prints, in steps of 255. The figures are ISO 160 / ISO 3200. It is as sharp as the 3-pass, with about a third of its false colour and half its colour noise, and it keeps the colour of fine detail, which the suppression takes out. Lines 2 to 2.8 pixels apart are not as calm as RawTherapee's yet; the blank paper beside them measures 0.56.
 
@@ -257,46 +151,6 @@ On one test chart from an X-Pro3, at ISO 160 and at ISO 3200, both pictures were
 | Colour noise in a dark, flat area | 4.0 / 20.3 | 1.7 / 8.5 | 2.4 / 10.0 |
 | Colour contrast in fine coloured rings | 70.7 / 73.6 | 53.8 / 54.8 | 74.7 / 76.8 |
 | Unrest along lines 2 to 2.8 px apart, ISO 160 | 0.60 | not measured | 0.88 |
-
-### On the Kodak set
-
-The 24 pictures of the Kodak set, linearised, sampled through the X-Trans tile and quantised to 16 bit. The same mosaic goes to this demosaic and to RawTherapee 5.11. The balance is 1, 1, 1, because the picture is already the colour. The separation runs under the sRGB curve and comes back to linear light, as a camera file does. Nothing in these pictures is treated as burnt out. CPSNR, and the PSNR of red, green and blue, in dB on sRGB-encoded values; 16 px of the edge are left out. The last column is how many of the 24 pictures a method leads. A smooth picture, measured the same way, stays above 59 dB for every method, so the path has no tone curve and no offset left in it. On one picture, shifting RawTherapee by a pixel drops it from 31.5 dB to 22.9 dB; the unshifted place is the one that was measured.
-
-Three conditions, the same ones the plate uses. Pixel-sharp is the Kodak pixels as they stand, sharper than a lens delivers. Behind a lens is a Gaussian of σ 0.75 px before the sampling, the sharpest real lens on a real sensor. Twice the size is the picture enlarged 2× with Lanczos-3 before the sampling, a 48 MP sensor seen from the distance of 12 MP.
-
-The same-colour average is the floor, computed here: a photosite of a colour is kept, and a missing colour is the inverse-distance mean of that colour within four pixels. It is not a method anyone ships. The bench that measured the tables is not part of the packages.
-
-Pixel-sharp:
-
-| Method | CPSNR | R | G | B | leads |
-|---|---|---|---|---|---|
-| Mimizan Lab | 39.81 | 39.19 | 42.30 | 38.82 | 24/24 |
-| 3-pass | 34.17 | 33.58 | 36.60 | 33.52 | 0/24 |
-| 1-pass (medium) | 33.78 | 33.20 | 36.05 | 33.18 | 0/24 |
-| 3-pass, false colour suppression 3 | 32.28 | 34.09 | 35.77 | 29.74 | 0/24 |
-| same-colour average | 27.81 | 27.14 | 29.55 | 27.18 | 0/24 |
-
-Behind a lens (σ 0.75 px):
-
-| Method | CPSNR | R | G | B | leads |
-|---|---|---|---|---|---|
-| Mimizan Lab | 50.97 | 49.92 | 54.48 | 50.05 | 24/24 |
-| 3-pass | 42.93 | 42.44 | 47.45 | 42.17 | 0/24 |
-| 1-pass (medium) | 42.76 | 42.30 | 47.09 | 42.05 | 0/24 |
-| 3-pass, false colour suppression 3 | 36.81 | 40.39 | 43.62 | 33.46 | 0/24 |
-| same-colour average | 32.88 | 32.09 | 34.44 | 32.49 | 0/24 |
-
-Twice the size:
-
-| Method | CPSNR | R | G | B | leads |
-|---|---|---|---|---|---|
-| Mimizan Lab | 48.89 | 48.46 | 52.52 | 47.35 | 24/24 |
-| 3-pass | 43.05 | 42.73 | 47.98 | 41.87 | 0/24 |
-| 1-pass (medium) | 43.04 | 42.78 | 47.78 | 41.87 | 0/24 |
-| 3-pass, false colour suppression 3 | 37.40 | 40.40 | 44.02 | 34.16 | 0/24 |
-| same-colour average | 31.84 | 31.38 | 33.50 | 31.03 | 0/24 |
-
-Ahead of Markesteijn on all 24 pictures in each condition: by 5.6 dB pixel-sharp, by 8.0 dB behind a lens, by 5.8 dB at twice the size. The 1-pass sits 0.2 to 0.4 dB under the 3-pass. False colour suppression 3 lowers the figure, and the blue most of all, because it takes out colour the original picture has. Green is this demosaic's best channel. These pictures have no lens of their own: every difference from the original is the demosaic's.
 
 ## A session
 
