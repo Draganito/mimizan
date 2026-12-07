@@ -432,7 +432,9 @@ $$ \hat C_{2b} = \mathrm{LP}_{w,x}\, \mathrm{LP}_{n,y}\,(b\, s_y\, m), \qquad
    \hat C_{1,V} = \mathrm{LP}_{w,x}\, \mathrm{LP}_{n,y}\,(\varepsilon\, s_x s_y\, m). $$
 
 **Local energies and weight.** With $G_\sigma$ a normalised separable
-Gaussian of $\sigma = 4.5$ px (half-length $\lceil 3\sigma \rceil$):
+Gaussian of $\sigma = 4.5$ px. Every Gaussian in §4.3 and §4.4 has
+half-length $\lceil 3\sigma \rceil$, at least one pixel, and reflect-101
+borders.
 
 $$ e_a = G_\sigma * \hat C_{2a}^2, \qquad e_b = G_\sigma * \hat C_{2b}^2, \qquad
    w_H = \begin{cases} e_b / (e_a + e_b) & e_a + e_b > 10^{-18} \\ 0.5 & \text{otherwise} \end{cases} $$
@@ -448,7 +450,7 @@ band and carries the orientation of the luminance whatever the colour. With
 $b = \mathrm{LP}_{t,x}\mathrm{LP}_{t,y}\, m$ the square low-pass of the
 mosaic at `tensor_band` = 0.35 c/px, second differences
 $\partial^2_x b = b(x+1) - 2b(x) + b(x-1)$ (likewise $\partial^2_y$), and
-$G_{\sigma_t}$ a Gaussian of $\sigma_t$ = 0.75 px:
+$G_{\sigma_t}$ the same Gaussian at $\sigma_t$ = 0.75 px:
 
 $$ J_{xx} = G_{\sigma_t} * (\partial^2_x b)^2, \qquad J_{yy} = G_{\sigma_t} * (\partial^2_y b)^2, \qquad
    t = \begin{cases} J_{yy} / (J_{xx} + J_{yy}) & J_{xx} + J_{yy} > 10^{-18} \\ 0.5 & \text{otherwise} \end{cases} $$
@@ -509,36 +511,33 @@ $$ \kappa = \mathrm{clamp}\!\left( \frac{G_\sigma * (r_A\, r_B)}{\sqrt{(G_\sigma
 
 i.e. the normalised cross-correlation of the two rings in the window
 $G_\sigma$ ($\sigma = 4.5$ px, the same window as 4.3), negative correlation
-set to 0, raised to `ring_power` = 1.5. Then
+set to 0, raised to `ring_power` = 1.5.
 
-$$ \hat C_{2a} := \hat C_{2a} + \kappa\,\big(\mathrm{LP}_{r,x}\mathrm{LP}_{r,y}(a\, s_x\, m) - \hat C_{2a}\big), $$
-$$ \hat C_{2b} := \hat C_{2b} + \kappa\,\big(\mathrm{LP}_{r,x}\mathrm{LP}_{r,y}(b\, s_y\, m) - \hat C_{2b}\big), $$
+At an oriented coloured edge the contaminated copy's ring carries leak,
+$\kappa$ drops, and the clean copy would lose chroma bandwidth exactly where
+the edge needs it. Under a confident hypothesis the clean copy's ring is
+chrominance whatever the other ring says — a horizontal structure has no
+horizontal frequencies at 0.25–0.35 c/px, which is all copy a's ring could
+pick up. With the anisotropy $c = \min(1,\ \gamma\, |2t - 1|)$ of the
+tensor, $\gamma$ = `ring_tensor` = 0.125, each copy gets its own gain,
+scaled by its own weight:
+
+$$ \kappa_a = \kappa + (1 - \kappa)\, c\, w_H, \qquad \kappa_b = \kappa + (1 - \kappa)\, c\, (1 - w_H). $$
+
+$$ \hat C_{2a} := \hat C_{2a} + \kappa_a\,\big(\mathrm{LP}_{r,x}\mathrm{LP}_{r,y}(a\, s_x\, m) - \hat C_{2a}\big), $$
+$$ \hat C_{2b} := \hat C_{2b} + \kappa_b\,\big(\mathrm{LP}_{r,x}\mathrm{LP}_{r,y}(b\, s_y\, m) - \hat C_{2b}\big), $$
 
 followed by the $w_H$ blend of 4.3, and, after the directional blend of
 $C_1$ (`ring_c1` = true),
 
-$$ \hat C_1 := \hat C_1 + \kappa\,\big(\mathrm{LP}_{r,x}\mathrm{LP}_{r,y}(\varepsilon\, s_x s_y\, m) - \hat C_1\big). $$
+$$ \hat C_1 := \hat C_1 + \big(w_H \kappa_a + (1 - w_H)\, \kappa_b\big)\,\big(\mathrm{LP}_{r,x}\mathrm{LP}_{r,y}(\varepsilon\, s_x s_y\, m) - \hat C_1\big). $$
 
 `ring_wide` = 0.25 is the only working value: 0.30 loses in every
 condition (same overlap argument as above), 0.20 lies inside the transition
 band of the narrow filter and measures nothing. `ring_wide` = 0 switches the
-step off, together with the clean copy's ring below; with `tensor_power` =
-0 as well what remains is Dubois' energy weight on the elongated bands.
-
-**The clean copy's ring.** At an oriented coloured edge the contaminated
-copy's ring carries leak, $\kappa$ drops, and the clean copy loses chroma
-bandwidth exactly where the edge needs it. Under a confident hypothesis the
-clean copy's ring is chrominance whatever the other ring says — a
-horizontal structure has no horizontal frequencies at 0.25–0.35 c/px, which
-is all copy a's ring could pick up. With the anisotropy
-$c = \min(1,\ \gamma\, |2t - 1|)$ of the tensor, $\gamma$ = `ring_tensor` = 0.125,
-each copy gets its own gain, scaled by its own weight:
-
-$$ \kappa_a = \kappa + (1 - \kappa)\, c\, w_H, \qquad \kappa_b = \kappa + (1 - \kappa)\, c\, (1 - w_H), $$
-
-$\hat C_{2a}$ is opened with $\kappa_a$, $\hat C_{2b}$ with $\kappa_b$, and
-$\hat C_1$ with $w_H \kappa_a + (1 - w_H) \kappa_b$. $\gamma$ is the value
-in §4.5.
+step off; with `tensor_power` = 0 as well what remains is Dubois' energy
+weight on the elongated bands. $\gamma$ = 0 leaves both copies on $\kappa$.
+$\gamma$ is the value in §4.5.
 
 ### 4.5 Parameters
 
@@ -1365,14 +1364,17 @@ input:  raw CFA array, black/white levels, CFA phase (ε, a, b), as-shot WB
 4.  m := m · k_c  (k_G = 1, as-shot normalised to G)           §3.5
 5.  kernels: Kaiser-sinc, Δf 0.25, A 45 dB, 11 taps, DC/Nyquist-corrected,
     fc = 0.095 (n), 0.26 (C2 w) and 0.23 (C1 w), 0.25 (r), 0.35 (t);
-    G_σ: Gaussian σ 4.5 px                                          §4.1
+    every Gaussian: half-length ⌈3σ⌉, at least 1, reflect-101;
+    G σ 4.5 px, tensor G σ 0.75 px                                  §4.1
 6.  C2a := LPn,x LPw,y (a·sx·m);  C2b := LPw,x LPn,y (b·sy·m)
     C1H := LPn,x LPw,y (ε·sx·sy·m);  C1V := LPw,x LPn,y (ε·sx·sy·m)
-    b := LPt,x LPt,y m  (fc 0.35);  Jxx := Gt*(∂²x b)², Jyy := Gt*(∂²y b)²  (Gt: σ 0.75 px)
-    t := Jyy / (Jxx + Jyy)  (0.5 where the sum is ~0)
-    wH := G*C2b²·t^1.375 / (G*C2a²·(1−t)^1.375 + G*C2b²·t^1.375)  §4.3
+    b := LPt,x LPt,y m  (fc 0.35);  Jxx := Gt*(∂²x b)², Jyy := Gt*(∂²y b)²
+    t := Jyy / (Jxx + Jyy)  (0.5 where the sum ≤ 10⁻¹⁸)
+    wH := G*C2b²·t^1.375 / (G*C2a²·(1−t)^1.375 + G*C2b²·t^1.375)
+         (0.5 where the denominator ≤ 10⁻¹⁸)                        §4.3
 7.  rA := LPr,x LPr,y(a·sx·m) − LPn,x LPn,y(a·sx·m);  rB likewise with b·sy
     κ := clamp(G*(rA·rB) / sqrt(G*rA² · G*rB²), 0, 1)^1.5
+         (0 where the denominator ≤ 10⁻¹⁸)
     c := min(1, 0.125·|2t − 1|);  κa := κ + (1−κ)·c·wH;  κb := κ + (1−κ)·c·(1−wH)
     C2a += κa·(LPr²(a·sx·m) − C2a);  C2b += κb·(LPr²(b·sy·m) − C2b)   §4.4
 8.  C2 := wH·C2a + (1−wH)·C2b;  C1 := wH·C1H + (1−wH)·C1V
