@@ -1135,10 +1135,8 @@ by Zhang, Wu, Buades and Li, Journal of Electronic Imaging 20(2),
 and quantised to 16 bit, as it stands: no blur, no extra scale. Border
 16 px. The pictures themselves are not in this tree.
 
-Luminance `(R + 2G + B)/4`, sRGB 0..255. Ahead is a picture at or above
-every one of the sixteen demosaicers. The separation is ahead on none of
-the 18. RCD leads eight pictures, AAHD four, LMMSE three, DCB of
-RawTherapee two, and AMaZE one.
+Luminance `(R + 2G + B)/4`, sRGB 0..255. The number is the mean over
+the 18 pictures.
 
 | Method | PSNR |
 |---|---|
@@ -1161,11 +1159,11 @@ RawTherapee two, and AMaZE one.
 | Bilinear | 34.76 |
 | IGV (RawTherapee) | 34.59 |
 
-The separation is 1.2 dB behind RCD, and ahead on none of the 18.
+The separation is 1.2 dB behind RCD on the mean.
 
 The plate is the weighted sum of §7.3, the channels as they are.
-CPSNR, sRGB 0..255, the same border. The plate is ahead on none of
-the 18.
+CPSNR, sRGB 0..255, the same border. The number is the mean over the
+18 pictures. The plate is 1.6 dB behind DHT on the mean.
 
 | Method | CPSNR | R | G | B |
 |---|---|---|---|---|
