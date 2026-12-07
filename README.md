@@ -30,9 +30,9 @@ The basic principle already existed in theory from researchers like Alleysson, S
 
 On Fuji the same picture is the reason. On each tile a luminance and two colours are tied together, and the program pulls them apart. The filter from that theory is the Bayer path. Here the tile is solved under a prior the mosaic itself chooses, so a colour the sensor did not measure is estimated. Other demosaicers fill those colours in from their neighbours. The darkroom stays.
 
-Five demosaicers are in the program for a Bayer file, AMaZE, RCD, LMMSE, DCB and DHT, so the separation can be compared with them. For an X-Trans file the comparison is Markesteijn.
+Five demosaicers are in the program for a Bayer file, AMaZE, RCD, LMMSE, DCB and DHT, so you can set a file beside the separation. They are not the measurement.
 
-The measurements are on the [Fuji page](https://draganito.github.io/mimizan/xtrans/pixel/), the [Bayer page](https://draganito.github.io/mimizan/bayer/pixel/), and in the papers: [Bayer](docs/PAPER.md), [X-Trans](docs/PAPER-XTRANS.md).
+The measurements are on the [Fuji page](https://draganito.github.io/mimizan/xtrans/pixel/), the [Bayer page](https://draganito.github.io/mimizan/bayer/pixel/), the [plate page](https://draganito.github.io/mimizan/bayer/plate/pixel/), and in the papers: [Bayer](docs/PAPER.md), [X-Trans](docs/PAPER-XTRANS.md). The Bayer pages count sixteen demosaicers from outside the program. The five inside it were not used. On Fuji the comparison is Markesteijn, in RawTherapee.
 
 Behind all of this is a philosophy I call **Medium Reality**. Noise and hot pixels belong to the sensor—they are real physical artifacts, so I don’t remove them. Lens fringing and geometric distortions belong to the optics—they are part of the character of that specific lens, so I leave them untouched. I treat the digital sensor just like analog film to keep the output honest and authentic. Mimizan is a developer, not an editor or image manipulator. If a bright hot pixel ever bothers you in a specific shot, simply export the TIFF and retouch it by hand in GIMP or another pixel editor—just like spotting dust on a darkroom print.
 
