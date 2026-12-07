@@ -1296,6 +1296,60 @@ stand with RCD (45.42) and DCB (45.22), ahead on 3 of 24.
 The guarantees of §4.6 are unchanged. The bands choose which measured
 estimate is kept. Every pixel is still a sum of measured photosites.
 
+### 7.7 McMaster
+
+The same measurement on the 18 McMaster pictures, 500×500, as published
+by Zhang, Wu, Buades and Li, Journal of Electronic Imaging 20(2),
+023016, 2011. Each picture is linearised, sampled through an RGGB mosaic
+and quantised to 16 bit, as it stands: no blur, no extra scale. Border
+16 px. The pictures themselves are not in this tree.
+
+Luminance `(R + 2G + B)/4`, sRGB 0..255. Ahead is a picture at or above
+every one of the sixteen demosaicers. Both separations are ahead on
+none of the 18. RCD leads eight pictures, AAHD four, LMMSE three, DCB
+of RawTherapee two, and AMaZE one.
+
+| Method | PSNR |
+|---|---|
+| RCD (RawTherapee) | **38.94** |
+| DCB (RawTherapee) | 38.57 |
+| AMaZE (RawTherapee) | 38.50 |
+| AAHD (libraw) | 38.38 |
+| AHD (libraw) | 38.29 |
+| PPG (libraw) | 38.05 |
+| **pixel-sharp bands** | **37.72** |
+| VNG (libraw) | 37.69 |
+| EAHD (RawTherapee) | 37.65 |
+| AHD (RawTherapee) | 37.60 |
+| **published separation** | **37.59** |
+| DCB (libraw) | 37.43 |
+| fast (RawTherapee) | 37.15 |
+| DHT (libraw) | 36.80 |
+| LMMSE (RawTherapee) | 36.75 |
+| HPHD (RawTherapee) | 36.72 |
+| VNG4 (RawTherapee) | 36.02 |
+| Bilinear | 34.76 |
+| IGV (RawTherapee) | 34.59 |
+
+The pixel-sharp bands are 0.13 dB above the published separation, and
+above it on 7 of the 18. The largest gain is picture 7, 40.36 against
+37.39, and picture 4, 40.72 against 38.80. The largest loss is picture
+16, 30.24 against 31.73.
+
+The plate is the weighted sum of §7.5, the channels as they are.
+CPSNR, sRGB 0..255, the same border. Both plates are ahead on none of
+the 18. The bands are 0.10 dB above the published plate.
+
+| Method | CPSNR | R | G | B |
+|---|---|---|---|---|
+| DHT (libraw) | **34.00** | 32.81 | 37.27 | 33.80 |
+| RCD (RawTherapee) | 33.93 | 33.11 | 38.89 | 32.74 |
+| LMMSE (RawTherapee) | 33.58 | 32.31 | 36.44 | 33.53 |
+| AMaZE (RawTherapee) | 33.17 | 31.94 | 38.80 | 32.24 |
+| DCB (RawTherapee) | 32.98 | 31.87 | 39.14 | 31.89 |
+| **pixel-sharp bands** | **32.39** | 33.72 | 36.93 | 29.71 |
+| **published plate** | **32.29** | 33.37 | 36.89 | 29.71 |
+
 ## 8. Implementation notes
 
 - All arithmetic in f64; the mosaic and all estimates are full planes.
