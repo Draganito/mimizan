@@ -815,10 +815,9 @@ fn open(
         }
     });
     let develop = develop_for_open(own, path, || recipe_beside(path));
-    // A Bayer file separates with the pixel-sharp bands. That is the
-    // separation, not a switch, and a recipe saved on the older parameters
-    // does not override it. A demosaic that ran has three channels already.
-    // An X-Trans file has no Bayer separation for these bands.
+    // A Bayer file separates with the one set of bands. A demosaic that
+    // ran has three channels already. An X-Trans file has no Bayer
+    // separation.
     let develop = if matches!(frame.kind, SensorKind::Bayer(_)) {
         develop.with_pixel_sharp(true)
     } else {

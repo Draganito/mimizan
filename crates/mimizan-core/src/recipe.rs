@@ -298,8 +298,8 @@ pub struct Develop {
     /// colour.
     #[serde(default = "Develop::default_mask", with = "mask_in_file")]
     pub mask: MaskMode,
-    /// The Dubois bands measured for a pixel-sharp picture. Off, the
-    /// published bands. A file that does not say leaves it off.
+    /// Forces the Dubois mask. The bands are the one separation either way.
+    /// A file that does not say leaves it off.
     #[serde(default, skip_serializing_if = "is_false")]
     pub pixel_sharp: bool,
 }
@@ -336,9 +336,8 @@ impl Develop {
         Ok(())
     }
 
-    /// This development with the pixel-sharp bands on or off. On forces
-    /// the Dubois separation, which is the only mask those bands belong to.
-    /// Off leaves the mask and clears the flag.
+    /// This development with the Dubois mask forced on. The bands are the
+    /// one separation either way. Off leaves the mask and clears the flag.
     pub fn with_pixel_sharp(self, on: bool) -> Self {
         if on {
             Self { pixel_sharp: true, mask: MaskMode::Dubois, ..self }
@@ -347,8 +346,8 @@ impl Develop {
         }
     }
 
-    /// The separation this development asks for. The published parameters,
-    /// unless [`Self::pixel_sharp`] is set.
+    /// The separation this development asks for. One parameter set. The
+    /// flag forces the Dubois mask and does not select another set.
     pub fn separate_params(&self) -> SeparateParams {
         let mut p = SeparateParams { mask: self.mask, ..SeparateParams::default() };
         if self.pixel_sharp {
@@ -915,8 +914,8 @@ mod tests {
         // A word that is none of them is refused, not read as a default.
         assert!(read(r#"{"wb":"daylight"}"#).is_err());
         assert!(read(r#"{"mask":"on"}"#).is_err());
-        // The pixel-sharp bands are off unless the file asks, and asking
-        // is the measured set, not a change to the published default.
+        // One separation. The flag forces the Dubois mask; it is not a
+        // second parameter set.
         assert!(!serde_json::to_string(&Develop::default()).unwrap().contains("pixel_sharp"));
         let sharp = Develop::default().with_pixel_sharp(true);
         let asked = serde_json::to_string(&sharp).unwrap();
@@ -925,7 +924,7 @@ mod tests {
         let sep = sharp.separate_params();
         assert_eq!(sep.mask, MaskMode::Dubois);
         assert_eq!(sep.dubois, crate::dubois::DuboisParams::pixel_sharp());
-        assert_ne!(sep.dubois, crate::dubois::DuboisParams::default());
+        assert_eq!(sep.dubois, crate::dubois::DuboisParams::default());
         assert_eq!(Develop::default().separate_params().dubois, crate::dubois::DuboisParams::default());
         assert!(read(r#"{"wb":[1.0,1.0]}"#).is_err());
         // Multipliers must be positive numbers.

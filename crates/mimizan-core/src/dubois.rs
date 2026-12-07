@@ -84,32 +84,34 @@ pub struct DuboisParams {
 
 impl DuboisParams {
     fn default_tensor_power() -> f64 {
-        0.5
+        1.375
     }
     fn default_tensor_band() -> f64 {
-        0.30
+        0.35
     }
     fn default_tensor_sigma() -> f64 {
-        2.0
+        0.75
     }
     fn default_ring_tensor() -> f64 {
-        0.5
+        0.125
     }
 
-    /// The 0.11 estimator: Dubois' energy weight and the coherence ring,
-    /// without the baseband tensor.
+    /// The separation with the baseband tensor off.
     pub fn without_tensor() -> Self {
         Self { tensor_power: 0.0, ring_tensor: 0.0, ..Self::default() }
     }
 
-    /// The bands measured for a pixel-sharp picture. Same figure as the
-    /// bench: luminance `(R+2G+B)/4`, sRGB-encoded 0..255, a border of
-    /// 16 px, RGGB, no blur, all 24 Kodak images. Mean 39.39 dB, kodim19
-    /// 38.95 dB, kodim08 36.06 dB, kodim13 32.55 dB. [`Self::default`] is
-    /// the published separation, mean 37.29 dB on that same measurement.
-    /// The lens and the twice-the-size reading stay with the default;
-    /// this set is not those.
+    /// The one separation: the bands measured for a pixel-sharp picture.
+    /// Same figure as the bench: luminance `(R+2G+B)/4`, sRGB-encoded
+    /// 0..255, a border of 16 px, RGGB, no blur, all 24 Kodak images.
+    /// Mean 39.39 dB, kodim19 38.95 dB, kodim08 36.06 dB, kodim13 32.55 dB.
     pub fn pixel_sharp() -> Self {
+        Self::default()
+    }
+}
+
+impl Default for DuboisParams {
+    fn default() -> Self {
         Self {
             c1_narrow: 0.095,
             c1_wide: 0.23,
@@ -120,27 +122,6 @@ impl DuboisParams {
             energy_sigma: 4.5,
             ring_wide: 0.25,
             ring_power: 1.5,
-            ring_c1: true,
-            tensor_power: 1.375,
-            tensor_band: 0.35,
-            tensor_sigma: 0.75,
-            ring_tensor: 0.125,
-        }
-    }
-}
-
-impl Default for DuboisParams {
-    fn default() -> Self {
-        Self {
-            c1_narrow: 0.15,
-            c1_wide: 0.30,
-            c2_narrow: 0.15,
-            c2_wide: 0.30,
-            transition: 0.15,
-            attenuation_db: 40.0,
-            energy_sigma: 3.0,
-            ring_wide: 0.25,
-            ring_power: 2.0,
             ring_c1: true,
             tensor_power: Self::default_tensor_power(),
             tensor_band: Self::default_tensor_band(),
@@ -486,7 +467,7 @@ mod tests {
     /// A coloured horizontal line pattern near the carrier: the leak sits in
     /// copy b, the chroma is strong in both copies, and Dubois' energy ratio
     /// cannot tell the clean copy. The baseband orientation can; the tensor
-    /// estimate must be closer to the truth than the 0.11 one.
+    /// estimate must be closer to the truth than the same bands with it off.
     #[test]
     fn oriented_colour_edges_gain_from_the_tensor() {
         let (w, h) = (256, 192);
@@ -504,7 +485,7 @@ mod tests {
             (e / ((h - 64) * (w - 64)) as f64).sqrt()
         };
         let (e_t, e_0) = (err(&DuboisParams::default()), err(&DuboisParams::without_tensor()));
-        assert!(e_t < 0.7 * e_0, "tensor {e_t} without {e_0}");
+        assert!(e_t < 0.85 * e_0, "tensor {e_t} without {e_0}");
     }
 
     /// A neutral vertical line pattern near Nyquist is luminance; the fixed

@@ -1029,9 +1029,7 @@ pub struct App {
     bayer_dcb: bool,
     /// Bayer files open through DHT, the same way.
     bayer_dht: bool,
-    /// A Bayer file separates with the bands measured for a pixel-sharp
-    /// picture. That is the separation, not a switch. The older parameters
-    /// are still in the program and are not set here. One of the five
+    /// A Bayer file separates with the one set of bands. One of the five
     /// demosaics turns this off while it is the reading.
     pixel_sharp: bool,
     /// X-Trans opens through Markesteijn. Off, the program's own demosaic.
@@ -1400,9 +1398,8 @@ impl App {
             persisted.bayer_dcb.unwrap_or(false),
             persisted.bayer_dht.unwrap_or(false),
         );
-        // The separation is the pixel-sharp bands. A saved demosaic is the
-        // one reading that is not that separation. A saved request for the
-        // older parameters is not honoured: those parameters are not a switch.
+        // The separation is the one set of bands. A saved demosaic is the
+        // one reading that is not that separation.
         let pixel_sharp = !(bayer_amaze || bayer_rcd || bayer_lmmse || bayer_dcb || bayer_dht);
         let mut app = Self {
             heavy: Heavy::spawn(cc.egui_ctx.clone()),
@@ -5051,7 +5048,7 @@ impl App {
         let Some(s) = self.session.clone() else {
             ui.label("Open a RAW file or drop it here.");
             ui.add_space(8.0);
-            ui.label(RichText::new("Bayer sensors: Nikon Z f (NEF) and other rawler-supported cameras, in either process, the monochrome negative or the three-colour plate. Monochrome sensors (DNG without CFA) pass through without separation, and so does a linear DNG, which has its three channels already. A Fuji X-Trans RAF is written out as that kind of DNG the first time it is opened. The demosaic is this program's own, and Markesteijn is the other reading, in Development: 1-pass or 3-pass, and on the 3-pass a false-colour suppression from 0 to 5. Switching writes that same DNG again, once the control is released. A Bayer file opens on the separation, the bands measured for a pixel-sharp picture, every pixel a sum of photosites. That is the separation, not a switch. The older separation is still in the program; its parameters are not set here. *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic* and *DHT demosaic* are there so a Bayer file can be set beside the separation, and if you would rather take a demosaicer's path. One of them can be on, and they stay off until one is turned on. Nothing is written beside the RAW.").weak());
+            ui.label(RichText::new("Bayer sensors: Nikon Z f (NEF) and other rawler-supported cameras, in either process, the monochrome negative or the three-colour plate. Monochrome sensors (DNG without CFA) pass through without separation, and so does a linear DNG, which has its three channels already. A Fuji X-Trans RAF is written out as that kind of DNG the first time it is opened. The demosaic is this program's own, and Markesteijn is the other reading, in Development: 1-pass or 3-pass, and on the 3-pass a false-colour suppression from 0 to 5. Switching writes that same DNG again, once the control is released. A Bayer file opens on the separation, the bands measured for a pixel-sharp picture, every pixel a sum of photosites. That is the only separation. *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic* and *DHT demosaic* are there so a Bayer file can be set beside the separation, and if you would rather take a demosaicer's path. One of them can be on, and they stay off until one is turned on. Nothing is written beside the RAW.").weak());
             return;
         };
         let n = &s.negative;

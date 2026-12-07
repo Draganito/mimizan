@@ -64,8 +64,8 @@ pub struct KodakArgs {
     /// 0.25 c/px. 0 = off.
     #[arg(long, default_value_t = 0.0)]
     pub blur: f64,
-    /// Also score the bands measured for a pixel-sharp picture, beside the
-    /// published separation. The published column stays the default.
+    /// Accepted so an older command still runs. The separation is one
+    /// parameter set, so this does not score a second one.
     #[arg(long)]
     pub pixel_sharp: bool,
 }
@@ -118,7 +118,7 @@ struct ImageResult {
     mimizan_fixed: Quality,
     /// Block-spectrum mask (`--mask adaptive`).
     mimizan_block: Quality,
-    /// Default pipeline (`--mask dubois`), the published separation.
+    /// The separation (`--mask dubois`).
     mimizan: Quality,
     /// Bands measured for a pixel-sharp picture, when the bench was asked for them.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -325,16 +325,9 @@ pub fn kodak(a: &KodakArgs) -> Result<()> {
         let q_fixed = kodak::quality(&mim_fixed, &truth, a.border);
         let q_block = kodak::quality(&mim_block, &truth, a.border);
         let q_mim = kodak::quality(&mim, &truth, a.border);
-        let q_sharp = if a.pixel_sharp {
-            let sharp = SeparateParams {
-                dubois: mimizan_core::dubois::DuboisParams::pixel_sharp(),
-                ..SeparateParams::default()
-            };
-            let plane = mix(&separate(&fb.mosaic, &sharp)?, &native);
-            Some(kodak::quality(&plane, &truth, a.border))
-        } else {
-            None
-        };
+        // One parameter set. The flag does not score a second separation.
+        let _ = a.pixel_sharp;
+        let q_sharp = None;
 
         let mut demosaic: Vec<Option<Quality>> = Vec::new();
         let mut best: Option<(usize, f64, Plane)> = None;
@@ -406,7 +399,7 @@ pub fn kodak(a: &KodakArgs) -> Result<()> {
             })
             .collect();
         eprintln!(
-            "{stem}: {} | published {:.2} (fixed {:.2}, block mask {:.2}){}",
+            "{stem}: {} | separation {:.2} (fixed {:.2}, block mask {:.2}){}",
             line.join(" | "),
             q_mim.psnr_db,
             q_fixed.psnr_db,
@@ -713,11 +706,11 @@ fn ahead_of_sixteen(psnr: f64, demosaic: &[Option<Quality>]) -> bool {
 fn pixel_sharp_luminance(r: &Report) -> String {
     let n = r.images.len();
     let mut s = String::new();
-    s.push_str("\n## Pixel-sharp bands beside the published separation\n\n");
+    s.push_str("\n## The separation\n\n");
     s.push_str(
         "Luminance `(R+2G+B)/4`, sRGB 0..255, the same border. \
          Ahead is the number of pictures at or above every one of the sixteen demosaicers \
-         (bilinear excluded). The published separation is the default column above.\n\n",
+         (bilinear excluded).\n\n",
     );
     s.push_str("| Picture | published | pixel-sharp | best of 16 |\n|---|---|---|---|\n");
     let mut pub_ahead = 0;
@@ -800,19 +793,18 @@ mod tests {
         assert_eq!(rt_profile("lmmse").matches("Method=lmmse\n").count(), 1);
     }
 
-    /// The saved RawTherapee and LibRaw files, the DNGs, and the separation
-    /// against the Kodak JSON. Nothing here calls a converter again. The
-    /// published plate is the weighted sum from 16 November 2026, before a
-    /// negative channel was lifted; that later mix is checked to still differ.
-    /// Ignored because `out/` is local and not in git; run it before publishing
-    /// the Bayer pages.
+    /// The saved RawTherapee and LibRaw files and the DNGs against the
+    /// archived Kodak JSON. Nothing here calls a converter again. That JSON
+    /// is the earlier measurement; the separation is no longer those bands,
+    /// so this test does not recompute it. Ignored because `out/` is local
+    /// and not in git.
     #[test]
     #[ignore = "local Kodak measurement under out/final and out/check-2026-11-16"]
     fn saved_measurement_matches_the_files_and_the_paper() {
         use mimizan_core::cfa::BayerPhase;
-        use mimizan_core::kodak::{self, colour_quality, quality};
+        use mimizan_core::kodak::{self, colour_quality};
         use mimizan_core::mix::{mix, Weights};
-        use mimizan_core::plate::{mix_plate, PlateWeights};
+        use mimizan_core::plate::PlateWeights;
         use mimizan_core::separate::{separate, SeparateParams};
         use mimizan_core::synth::Rgb;
         use std::path::PathBuf;
@@ -822,11 +814,10 @@ mod tests {
         let pages = std::env::var_os("MIMIZAN_BAYER_PAGES").map(PathBuf::from);
         let mut all_straddles: Vec<String> = Vec::new();
         let mut plate_file_gap: Vec<(f64, String)> = Vec::new();
-        let mut plate_now_means: Vec<(&str, f64)> = Vec::new();
         let images = root.join("testdata/kodak");
         let phase = BayerPhase::RGGB;
 
-        // Paper §7.2, the default column and the two demosaicers it names.
+        // The archived luminance JSON, the earlier bands.
         let mono = [
             ("sharp", 1usize, 0.0f64, 37.29f64, 34.60f64, 0usize),
             ("lens", 1, 0.75, 51.59, 43.95, 9),
@@ -875,9 +866,6 @@ mod tests {
 
             let mut wins = 0usize;
             let mut false_wins = 0usize;
-            // `mix_plate` now lifts a negative channel. The published plate
-            // is the weighted sum from before that step (16 November 2026).
-            let mut plate_now = 0.0f64;
             let mut straddles: Vec<String> = Vec::new();
             let mut luma_pics: Vec<serde_json::Value> = Vec::new();
             let mut plate_pics: Vec<serde_json::Value> = Vec::new();
@@ -962,21 +950,11 @@ mod tests {
                     }
                 }
 
+                // Page export only. The archived JSON is the earlier bands,
+                // and the separation is no longer that measurement.
                 let sep =
                     separate(&samples_mosaic_of(&rgb, phase, stem), &SeparateParams::default()).unwrap();
                 let mim = mix(&sep, &Weights::default());
-                let q = quality(&mim, &truth, 16);
-                assert!(
-                    (q.psnr_db - mm).abs() < 1e-6,
-                    "{cond} {stem}: today's separation {:.6} json {:.6}",
-                    q.psnr_db,
-                    mm
-                );
-                assert_eq!(
-                    gray_png(&dir.join(format!("{stem}_mimizan.png"))),
-                    gray_of(&mim),
-                    "{cond} {stem}: mimizan png is not today's default"
-                );
 
                 let plate_name = match cond {
                     "sharp" => "plate_sharp",
@@ -1001,21 +979,6 @@ mod tests {
                 let measured =
                     Rgb { r: mix(&sep, &weights[0]), g: mix(&sep, &weights[1]), b: mix(&sep, &weights[2]) };
                 let cq = colour_quality(&measured, &rgb, 16);
-                let stored_c = pim["plate"]["cpsnr_db"].as_f64().unwrap();
-                assert!(
-                    (cq.cpsnr_db - stored_c).abs() < 1e-6,
-                    "{cond} {stem}: measured plate {:.6} json {:.6}",
-                    cq.cpsnr_db,
-                    stored_c
-                );
-                for (got, key) in
-                    [(cq.psnr_r_db, "psnr_r_db"), (cq.psnr_g_db, "psnr_g_db"), (cq.psnr_b_db, "psnr_b_db")]
-                {
-                    let exp = pim["plate"][key].as_f64().unwrap();
-                    assert!((got - exp).abs() < 1e-6, "{cond} {stem} plate {key}");
-                }
-                let [r, g, b] = mix_plate(&sep, &PlateWeights::channels());
-                plate_now += colour_quality(&Rgb { r, g, b }, &rgb, 16).cpsnr_db;
                 if let Some(pages) = &pages {
                     let luma = page_dir(pages, luma_rel(cond));
                     let plate = page_dir(pages, &plate_rel(cond));
@@ -1161,19 +1124,6 @@ mod tests {
             }
             assert_eq!(wins, wins_pub, "{cond}: pictures at or above every one of the sixteen");
             assert_eq!(false_wins, 0, "{cond}: the five must not hide a loss to the other eleven");
-            let now_mean = plate_now / 24.0;
-            let published_plate = match cond {
-                "sharp" => 33.46,
-                "lens" => 44.98,
-                "x2" => 47.24,
-                _ => unreachable!(),
-            };
-            plate_now_means.push((cond, now_mean));
-            eprintln!("{cond}: plate as the program mixes it now {now_mean:.4}, published table {published_plate:.2}");
-            assert!(
-                (now_mean - published_plate).abs() > 0.005,
-                "{cond}: lifting a negative channel no longer moves the published plate ({now_mean:.4})"
-            );
             all_straddles.extend(straddles);
         }
 
@@ -1218,12 +1168,6 @@ mod tests {
         }
         for line in all_straddles.iter().take(12) {
             eprintln!("  round  {line}");
-        }
-        // The program's later lift of a negative channel is not the published
-        // plate. These are the means of that later mix on the same mosaics.
-        for (cond, published_now) in [("sharp", 33.35), ("lens", 44.97), ("x2", 47.01)] {
-            let got = plate_now_means.iter().find(|(c, _)| *c == cond).unwrap().1;
-            assert_eq!(round2(got), published_now, "{cond}: plate after the lift");
         }
         // October's LibRaw files and the November plate table agree except
         // three DHT frames. One of those, kodim18 pixel-sharp, moves 0.011 dB.

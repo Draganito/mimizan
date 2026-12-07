@@ -48,10 +48,9 @@
 <body>
 <main>
   <h1>The Bayer plate on the Kodak set</h1>
-  <p>Twenty-four pictures. Each was blurred with a Gaussian of σ&nbsp;0.75&nbsp;px, sampled on an RGGB Bayer mosaic and quantised to 16&nbsp;bit. The colour is the picture itself. Both plates and the five demosaicers received that same mosaic.</p>
-  <p>The plate is that same separation, mixed three times. Every pixel is still a measured sum, not an interpolated colour. The mix beside the original uses the bands being introduced as the standard. The published plate, to its right, is the one they replace, and it stays until these bands have been tested. The pictures are that test so far. On this page the published plate is 1.2&nbsp;dB behind RCD and LMMSE, level with DHT, and ahead of every one of the sixteen on 3 of the 24. The new bands are further behind.</p>
-  <p class="muted">The score is on sRGB codes 0…255. A border of 16&nbsp;px is left out. AMaZE, RCD, LMMSE and DCB are RawTherapee 5.11. DCB ran with RawTherapee’s own settings, two iterations and enhance on. DHT is LibRaw, <span class="mono">dcraw_emu -q 11</span>. Sharpening, edge sharpen, microcontrast, impulse and pyramid denoise, defringe, chromatic aberration and the tone curve were off, and the input profile was none. LibRaw’s DCB is a different program and is not shown. Eleven further demosaicers were measured and are not drawn. The count is against all sixteen, so a picture where one of those eleven wins is a loss. The ports inside this program were not used. Beside the original is Mimizan with the bands measured for a pixel-sharp picture. Next to it is the published measurement, and those numbers are unchanged. The number is the whole frame apart from that border. Moving over the picture does not change it.</p>
-  <p class="muted">Both plates drawn here are the weighted sum of the separation, the channels as they are. The picture to the right of the pixel-sharp one is the published table. The program has since lifted a channel that falls below black. On this set the mean moves from 44.98&nbsp;dB to 44.97&nbsp;dB. The published picture is that measured sum, so the numbers beside it are the table.</p>
+  <p>Twenty-four pictures. Each was blurred with a Gaussian of σ&nbsp;0.75&nbsp;px, sampled on an RGGB Bayer mosaic and quantised to 16&nbsp;bit. The colour is the picture itself. The plate and the five demosaicers received that same mosaic.</p>
+  <p>The plate is that same separation, mixed three times. Every pixel is still a measured sum, not an interpolated colour. The picture beside the original is that plate.</p>
+  <p class="muted">The score is on sRGB codes 0…255. A border of 16&nbsp;px is left out. AMaZE, RCD, LMMSE and DCB are RawTherapee 5.11. DCB ran with RawTherapee’s own settings, two iterations and enhance on. DHT is LibRaw, <span class="mono">dcraw_emu -q 11</span>. Sharpening, edge sharpen, microcontrast, impulse and pyramid denoise, defringe, chromatic aberration and the tone curve were off, and the input profile was none. LibRaw’s DCB is a different program and is not shown. Eleven further demosaicers were measured and are not drawn. The count is against all sixteen, so a picture where one of those eleven wins is a loss. The ports inside this program were not used. Beside the original is the separation. The number is the whole frame apart from that border. Moving over the picture does not change it.</p>
   
   <h2>The whole set</h2>
   <p class="muted" id="mean-note">The means are the average of the twenty-four pictures on this page.</p>
@@ -119,12 +118,6 @@
         "r": 46.73619765523779
       },
       "name": "kodim01",
-      "plate": {
-        "b": 41.39238547717543,
-        "cpsnr": 44.29508897422594,
-        "g": 49.54970238140084,
-        "r": 45.5403094736236
-      },
       "rcd": {
         "b": 45.98881971117427,
         "cpsnr": 45.72354043479713,
@@ -264,12 +257,6 @@
         "r": 45.11591896059847
       },
       "name": "kodim02",
-      "plate": {
-        "b": 44.68577818838524,
-        "cpsnr": 46.0859282402964,
-        "g": 51.43728485721914,
-        "r": 44.85422070485327
-      },
       "rcd": {
         "b": 48.58787605131391,
         "cpsnr": 41.07680341195334,
@@ -409,12 +396,6 @@
         "r": 48.090060015797384
       },
       "name": "kodim03",
-      "plate": {
-        "b": 37.94059075686985,
-        "cpsnr": 42.400047692528,
-        "g": 55.48090278991205,
-        "r": 50.39671289376329
-      },
       "rcd": {
         "b": 42.677073450406894,
         "cpsnr": 46.38722830485126,
@@ -554,12 +535,6 @@
         "r": 45.06064781752286
       },
       "name": "kodim04",
-      "plate": {
-        "b": 47.82593399077405,
-        "cpsnr": 47.745213350322196,
-        "g": 51.88611319582172,
-        "r": 45.6153077479841
-      },
       "rcd": {
         "b": 50.420173517366216,
         "cpsnr": 46.48424165533718,
@@ -699,12 +674,6 @@
         "r": 42.48150014951012
       },
       "name": "kodim05",
-      "plate": {
-        "b": 37.99039706574403,
-        "cpsnr": 41.435581188586355,
-        "g": 47.51611035625895,
-        "r": 44.08930973144766
-      },
       "rcd": {
         "b": 42.012124348591655,
         "cpsnr": 43.39795758216609,
@@ -844,12 +813,6 @@
         "r": 46.5065545187057
       },
       "name": "kodim06",
-      "plate": {
-        "b": 41.09283001736788,
-        "cpsnr": 44.50627670216937,
-        "g": 51.186782764977835,
-        "r": 46.79263581297826
-      },
       "rcd": {
         "b": 46.93615884275212,
         "cpsnr": 47.40131716938774,
@@ -989,12 +952,6 @@
         "r": 48.29507904940022
       },
       "name": "kodim07",
-      "plate": {
-        "b": 39.88053623248094,
-        "cpsnr": 44.134519688345605,
-        "g": 54.42203509053412,
-        "r": 50.27418329514805
-      },
       "rcd": {
         "b": 45.101871736561925,
         "cpsnr": 47.84350206866817,
@@ -1134,12 +1091,6 @@
         "r": 43.97997225218263
       },
       "name": "kodim08",
-      "plate": {
-        "b": 41.34847264801189,
-        "cpsnr": 42.97250467809337,
-        "g": 47.264928891210516,
-        "r": 42.27450805610785
-      },
       "rcd": {
         "b": 43.233190575042514,
         "cpsnr": 43.7118137023408,
@@ -1279,12 +1230,6 @@
         "r": 49.4582514019516
       },
       "name": "kodim09",
-      "plate": {
-        "b": 44.71923588063224,
-        "cpsnr": 48.21526854246293,
-        "g": 55.14942599073392,
-        "r": 50.72758523009686
-      },
       "rcd": {
         "b": 45.90740152704111,
         "cpsnr": 48.68386498268687,
@@ -1424,12 +1369,6 @@
         "r": 48.91986715013391
       },
       "name": "kodim10",
-      "plate": {
-        "b": 49.91182922114484,
-        "cpsnr": 51.27866320226889,
-        "g": 55.48974146395278,
-        "r": 50.30644968712779
-      },
       "rcd": {
         "b": 49.445736609953705,
         "cpsnr": 50.464306090512345,
@@ -1569,12 +1508,6 @@
         "r": 43.659336665497605
       },
       "name": "kodim11",
-      "plate": {
-        "b": 42.462145051190674,
-        "cpsnr": 44.693639836187494,
-        "g": 49.85673801608251,
-        "r": 44.591649892711175
-      },
       "rcd": {
         "b": 47.58481760322228,
         "cpsnr": 46.659047313889054,
@@ -1714,12 +1647,6 @@
         "r": 50.9511284240247
       },
       "name": "kodim12",
-      "plate": {
-        "b": 47.67971130425628,
-        "cpsnr": 50.73190778775975,
-        "g": 56.534786702295115,
-        "r": 52.17211482573301
-      },
       "rcd": {
         "b": 49.97236137312473,
         "cpsnr": 51.09014365061894,
@@ -1859,12 +1786,6 @@
         "r": 42.314031305468816
       },
       "name": "kodim13",
-      "plate": {
-        "b": 34.99958274812417,
-        "cpsnr": 38.757444934503795,
-        "g": 45.91534677615356,
-        "r": 42.40333817760684
-      },
       "rcd": {
         "b": 39.99933880894434,
         "cpsnr": 41.62368231998119,
@@ -2004,12 +1925,6 @@
         "r": 43.53626683742867
       },
       "name": "kodim14",
-      "plate": {
-        "b": 36.233294030323044,
-        "cpsnr": 40.09023917842586,
-        "g": 48.64073027803662,
-        "r": 43.75671456084744
-      },
       "rcd": {
         "b": 40.59441982597654,
         "cpsnr": 42.7448051488273,
@@ -2149,12 +2064,6 @@
         "r": 45.244870956729166
       },
       "name": "kodim15",
-      "plate": {
-        "b": 45.19313973270822,
-        "cpsnr": 47.2761270701838,
-        "g": 52.95944321141012,
-        "r": 46.80594535005008
-      },
       "rcd": {
         "b": 46.2993569932022,
         "cpsnr": 46.08991862976961,
@@ -2294,12 +2203,6 @@
         "r": 51.68438340942639
       },
       "name": "kodim16",
-      "plate": {
-        "b": 45.480075357535235,
-        "cpsnr": 48.85818277701512,
-        "g": 55.323437201607774,
-        "r": 51.094304720212705
-      },
       "rcd": {
         "b": 47.983285831479975,
         "cpsnr": 50.10949910953437,
@@ -2439,12 +2342,6 @@
         "r": 47.94795397245135
       },
       "name": "kodim17",
-      "plate": {
-        "b": 42.1041587453,
-        "cpsnr": 45.83880901097665,
-        "g": 53.03697452526261,
-        "r": 49.34189479920733
-      },
       "rcd": {
         "b": 45.548721197034126,
         "cpsnr": 48.02645498270199,
@@ -2584,12 +2481,6 @@
         "r": 42.849905743072355
       },
       "name": "kodim18",
-      "plate": {
-        "b": 36.806166278115754,
-        "cpsnr": 40.629643084706245,
-        "g": 48.72443796568936,
-        "r": 44.26379020526471
-      },
       "rcd": {
         "b": 42.3322930683687,
         "cpsnr": 43.6570423169982,
@@ -2729,12 +2620,6 @@
         "r": 46.356479515748
       },
       "name": "kodim19",
-      "plate": {
-        "b": 40.32608393795536,
-        "cpsnr": 43.94774479644501,
-        "g": 51.392885744459996,
-        "r": 46.8078909549832
-      },
       "rcd": {
         "b": 45.11899714778309,
         "cpsnr": 47.37137889990226,
@@ -2874,12 +2759,6 @@
         "r": 48.9635203691007
       },
       "name": "kodim20",
-      "plate": {
-        "b": 42.65946361531572,
-        "cpsnr": 46.42920405414982,
-        "g": 53.832065104253076,
-        "r": 50.034611484494306
-      },
       "rcd": {
         "b": 46.46730957850397,
         "cpsnr": 48.75453331445816,
@@ -3019,12 +2898,6 @@
         "r": 45.7862535319765
       },
       "name": "kodim21",
-      "plate": {
-        "b": 41.24015632628087,
-        "cpsnr": 44.53305304510471,
-        "g": 50.92074793916765,
-        "r": 46.499881184991025
-      },
       "rcd": {
         "b": 41.756413932141214,
         "cpsnr": 44.3126224465737,
@@ -3164,12 +3037,6 @@
         "r": 45.679310806301636
       },
       "name": "kodim22",
-      "plate": {
-        "b": 41.640759521782165,
-        "cpsnr": 44.96695214188419,
-        "g": 51.44351488643423,
-        "r": 47.01495864105225
-      },
       "rcd": {
         "b": 43.95242163480593,
         "cpsnr": 45.865868703182706,
@@ -3309,12 +3176,6 @@
         "r": 49.233103506916926
       },
       "name": "kodim23",
-      "plate": {
-        "b": 42.77917792667341,
-        "cpsnr": 46.745893789976265,
-        "g": 57.04096108224425,
-        "r": 50.57736466604161
-      },
       "rcd": {
         "b": 44.61335845436515,
         "cpsnr": 47.25733577084422,
@@ -3454,12 +3315,6 @@
         "r": 44.563994656929765
       },
       "name": "kodim24",
-      "plate": {
-        "b": 39.6416119773473,
-        "cpsnr": 43.03473660858942,
-        "g": 49.020055583794864,
-        "r": 45.524565199251754
-      },
       "rcd": {
         "b": 41.80910994883007,
         "cpsnr": 43.735926049028144,
@@ -3594,11 +3449,10 @@ const PUBLISHED = {
   lmmse: { cpsnr: 46.16, r: 44.99, g: 49.27, b: 45.95 },
   dcb: { cpsnr: 46.03, r: 46.18, g: 51.55, b: 44.61 },
   dht: { cpsnr: 45.01, r: 43.65, g: 47.34, b: 45.46 },
-  plate: { cpsnr: 44.98, r: 47.16, g: 51.83, b: 41.92 },
   pixelsharp: { cpsnr: 43.72, r: 46.39, g: 49.62, b: 40.58 }
 };
-const PAGE_KEYS = ["pixelsharp", "plate", "amaze", "rcd", "lmmse", "dcb", "dht"];
-const PAGE_OURS = "plate";
+const PAGE_KEYS = ["pixelsharp", "amaze", "rcd", "lmmse", "dcb", "dht"];
+const PAGE_OURS = "pixelsharp";
 const RAW_PREFIX = "../raw/";
 const RAW_SUFFIX = "-lens.dng";
 
@@ -3611,9 +3465,7 @@ const LABELS = {
   lmmse: "LMMSE",
   dcb: "DCB",
   dht: "DHT",
-  mimizan: "Mimizan",
-  pixelsharp: "The plate, pixel-sharp",
-  plate: "The plate"
+  pixelsharp: "The plate"
 };
 const WHERE = {
   amaze: "RawTherapee 5.11",
@@ -3621,9 +3473,7 @@ const WHERE = {
   lmmse: "RawTherapee 5.11",
   dcb: "RawTherapee 5.11, two iterations, enhance on",
   dht: "LibRaw",
-  mimizan: "published separation",
-  pixelsharp: "bands measured for a pixel-sharp picture",
-  plate: "published weighted sum"
+  pixelsharp: "the separation"
 };
 
 function db(v) { return Number(v).toFixed(2); }
@@ -3729,7 +3579,7 @@ function standing(key) {
   const where = delta > 0 ? "above" : "behind";
   return LABELS[key] + " is " + gap + " dB " + where + " the best of the sixteen on the mean, " + bestName + ", and ahead of every one of them on " + ahead + " of " + rows.length + ".";
 }
-document.getElementById("lead").textContent = standing("pixelsharp") + " " + standing(OURS);
+document.getElementById("lead").textContent = standing(OURS);
 
 const SPAN = 256;
 let zoom = 2;

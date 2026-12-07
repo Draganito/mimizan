@@ -49,8 +49,8 @@
 <main>
   <h1>Bayer luminance, twice the size</h1>
   <p>Twenty-four pictures, enlarged with Lanczos-3 to twice the width and height before sampling, and not blurred. This is a 48&nbsp;MP sensor seen from the distance of 12&nbsp;MP. The grey is the luminance (R&nbsp;+&nbsp;2G&nbsp;+&nbsp;B)&nbsp;/&nbsp;4, in sRGB.</p>
-  <p>The separation is a measurement. Every pixel is a sum of sensor values, not an interpolated colour. The bands beside the original are the separation being introduced as the standard. The published separation, to their right, is the one they replace, and it stays until these bands have been tested. The pictures are that test so far. On this page the published separation is ahead of every one of the sixteen on all 24 pictures. The new bands are 0.2&nbsp;dB above DCB on the mean and ahead on 5 of the 24. The artifacts are in these pictures.</p>
-  <p class="muted">The score is on sRGB codes 0…255. A border of 16&nbsp;px is left out. AMaZE, RCD, LMMSE and DCB are RawTherapee 5.11. DCB ran with RawTherapee’s own settings, two iterations and enhance on. DHT is LibRaw, <span class="mono">dcraw_emu -q 11</span>. Sharpening, edge sharpen, microcontrast, impulse and pyramid denoise, defringe, chromatic aberration and the tone curve were off, and the input profile was none. LibRaw’s DCB is a different program and is not shown. Eleven further demosaicers were measured and are not drawn. The count is against all sixteen, so a picture where one of those eleven wins is a loss. The ports inside this program were not used. Beside the original is Mimizan with the bands measured for a pixel-sharp picture. Next to it is the published measurement, and those numbers are unchanged. The number is the whole frame apart from that border. Moving over the picture does not change it.</p>
+  <p>The separation is a measurement. Every pixel is a sum of sensor values, not an interpolated colour. The picture beside the original is that separation. The artifacts are in these pictures.</p>
+  <p class="muted">The score is on sRGB codes 0…255. A border of 16&nbsp;px is left out. AMaZE, RCD, LMMSE and DCB are RawTherapee 5.11. DCB ran with RawTherapee’s own settings, two iterations and enhance on. DHT is LibRaw, <span class="mono">dcraw_emu -q 11</span>. Sharpening, edge sharpen, microcontrast, impulse and pyramid denoise, defringe, chromatic aberration and the tone curve were off, and the input profile was none. LibRaw’s DCB is a different program and is not shown. Eleven further demosaicers were measured and are not drawn. The count is against all sixteen, so a picture where one of those eleven wins is a loss. The ports inside this program were not used. Beside the original is the separation. The number is the whole frame apart from that border. Moving over the picture does not change it.</p>
   
   
   <h2>The whole set</h2>
@@ -92,7 +92,6 @@
       "dht": 43.78153164727628,
       "height": 1024,
       "lmmse": 47.23263982885875,
-      "mimizan": 51.71560991608739,
       "pixelsharp": 48.00451662859902,
       "name": "kodim01",
       "rcd": 48.64535723135219,
@@ -122,7 +121,6 @@
       "dht": 44.72448531429525,
       "height": 1024,
       "lmmse": 39.33813803179913,
-      "mimizan": 53.25929649688103,
       "pixelsharp": 52.04780164224209,
       "name": "kodim02",
       "rcd": 44.849204703220124,
@@ -152,7 +150,6 @@
       "dht": 45.44560430082069,
       "height": 1024,
       "lmmse": 50.96540916292574,
-      "mimizan": 56.2479490426761,
       "pixelsharp": 53.87735664984084,
       "name": "kodim03",
       "rcd": 54.36780985852917,
@@ -182,7 +179,6 @@
       "dht": 45.39590764188652,
       "height": 1536,
       "lmmse": 48.77536054773892,
-      "mimizan": 55.0877403203178,
       "pixelsharp": 53.28961209546585,
       "name": "kodim04",
       "rcd": 51.27826287064196,
@@ -212,7 +208,6 @@
       "dht": 40.01645019177131,
       "height": 1024,
       "lmmse": 44.728444558313484,
-      "mimizan": 46.63549318914256,
       "pixelsharp": 44.157259517021714,
       "name": "kodim05",
       "rcd": 43.56131999646246,
@@ -242,7 +237,6 @@
       "dht": 45.53975337748497,
       "height": 1024,
       "lmmse": 46.84558747340603,
-      "mimizan": 52.05786861239937,
       "pixelsharp": 48.75123082096518,
       "name": "kodim06",
       "rcd": 49.39807757478101,
@@ -272,7 +266,6 @@
       "dht": 47.01076601303174,
       "height": 1024,
       "lmmse": 49.856544101537224,
-      "mimizan": 54.767803075944066,
       "pixelsharp": 52.1347169130604,
       "name": "kodim07",
       "rcd": 52.371486266859634,
@@ -302,7 +295,6 @@
       "dht": 40.22879238063291,
       "height": 1024,
       "lmmse": 47.008965116873654,
-      "mimizan": 47.73916454401232,
       "pixelsharp": 46.04516052145422,
       "name": "kodim08",
       "rcd": 44.51671213486768,
@@ -332,7 +324,6 @@
       "dht": 49.7542523186946,
       "height": 1536,
       "lmmse": 53.04416902741796,
-      "mimizan": 54.76217552764184,
       "pixelsharp": 52.806398913077295,
       "name": "kodim09",
       "rcd": 52.72138455638355,
@@ -362,7 +353,6 @@
       "dht": 48.27068983805177,
       "height": 1536,
       "lmmse": 51.900418978426266,
-      "mimizan": 56.57323543998181,
       "pixelsharp": 53.136403823011975,
       "name": "kodim10",
       "rcd": 52.39472371322393,
@@ -392,7 +382,6 @@
       "dht": 44.62974848597106,
       "height": 1024,
       "lmmse": 49.04253811207987,
-      "mimizan": 49.5753906831159,
       "pixelsharp": 47.35467252269501,
       "name": "kodim11",
       "rcd": 46.85630631883832,
@@ -422,7 +411,6 @@
       "dht": 50.368997401958175,
       "height": 1024,
       "lmmse": 52.19444722859501,
-      "mimizan": 56.49612987154921,
       "pixelsharp": 53.456730825665716,
       "name": "kodim12",
       "rcd": 53.37216126432032,
@@ -452,7 +440,6 @@
       "dht": 37.799782887912954,
       "height": 1024,
       "lmmse": 41.299267381961364,
-      "mimizan": 44.397383550432,
       "pixelsharp": 41.17372577925266,
       "name": "kodim13",
       "rcd": 41.69993238179738,
@@ -482,7 +469,6 @@
       "dht": 42.114859225401574,
       "height": 1024,
       "lmmse": 44.76980033157906,
-      "mimizan": 48.909309810321695,
       "pixelsharp": 47.266977134877195,
       "name": "kodim14",
       "rcd": 46.42225983665603,
@@ -512,7 +498,6 @@
       "dht": 45.47727281975638,
       "height": 1024,
       "lmmse": 50.5230172850176,
-      "mimizan": 52.932264512445755,
       "pixelsharp": 50.39596278976099,
       "name": "kodim15",
       "rcd": 50.23663690869238,
@@ -542,7 +527,6 @@
       "dht": 50.58526986919382,
       "height": 1024,
       "lmmse": 54.050071017347044,
-      "mimizan": 57.98034413669565,
       "pixelsharp": 54.52816075826193,
       "name": "kodim16",
       "rcd": 54.84369294701576,
@@ -572,7 +556,6 @@
       "dht": 46.26308748039576,
       "height": 1536,
       "lmmse": 48.96250842114746,
-      "mimizan": 51.049034125232644,
       "pixelsharp": 48.95009682551637,
       "name": "kodim17",
       "rcd": 49.38209454289952,
@@ -602,7 +585,6 @@
       "dht": 41.67955729910066,
       "height": 1536,
       "lmmse": 42.43914446346995,
-      "mimizan": 47.298744331791724,
       "pixelsharp": 44.920513258628034,
       "name": "kodim18",
       "rcd": 45.06625244556302,
@@ -632,7 +614,6 @@
       "dht": 45.6165039354324,
       "height": 1536,
       "lmmse": 48.99493765263665,
-      "mimizan": 50.22285487027961,
       "pixelsharp": 48.49997905327619,
       "name": "kodim19",
       "rcd": 49.518022775602006,
@@ -662,7 +643,6 @@
       "dht": 45.99341450390588,
       "height": 1024,
       "lmmse": 48.61631142712963,
-      "mimizan": 52.35894485842198,
       "pixelsharp": 49.637999197104975,
       "name": "kodim20",
       "rcd": 49.60461549512124,
@@ -692,7 +672,6 @@
       "dht": 44.43645005655631,
       "height": 1024,
       "lmmse": 49.55388019494429,
-      "mimizan": 50.7889059772975,
       "pixelsharp": 47.77576668193311,
       "name": "kodim21",
       "rcd": 47.328224684387195,
@@ -722,7 +701,6 @@
       "dht": 45.502579918466495,
       "height": 1024,
       "lmmse": 46.7856286776912,
-      "mimizan": 49.69764868974855,
       "pixelsharp": 48.23356048082984,
       "name": "kodim22",
       "rcd": 48.32344786835313,
@@ -752,7 +730,6 @@
       "dht": 45.02293168808421,
       "height": 1024,
       "lmmse": 51.39035354532754,
-      "mimizan": 57.647134669235356,
       "pixelsharp": 54.790545074536254,
       "name": "kodim23",
       "rcd": 52.786643938867954,
@@ -782,7 +759,6 @@
       "dht": 39.811411201658146,
       "height": 1024,
       "lmmse": 41.49375933159628,
-      "mimizan": 45.81767381401124,
       "pixelsharp": 43.64573014004975,
       "name": "kodim24",
       "rcd": 43.46949298389319,
@@ -834,11 +810,10 @@ const PUBLISHED = {
   lmmse: 47.91,
   dcb: 49.13,
   dht: 44.81,
-  mimizan: 51.83,
   pixelsharp: 49.37
 };
-const PAGE_KEYS = ["pixelsharp", "mimizan", "amaze", "rcd", "lmmse", "dcb", "dht"];
-const PAGE_OURS = "mimizan";
+const PAGE_KEYS = ["pixelsharp", "amaze", "rcd", "lmmse", "dcb", "dht"];
+const PAGE_OURS = "pixelsharp";
 const RAW_PREFIX = "raw/";
 const RAW_SUFFIX = "-x2.dng";
 
@@ -851,9 +826,7 @@ const LABELS = {
   lmmse: "LMMSE",
   dcb: "DCB",
   dht: "DHT",
-  mimizan: "Mimizan",
-  pixelsharp: "Mimizan, pixel-sharp",
-  plate: "The plate"
+  pixelsharp: "Mimizan"
 };
 const WHERE = {
   amaze: "RawTherapee 5.11",
@@ -861,9 +834,7 @@ const WHERE = {
   lmmse: "RawTherapee 5.11",
   dcb: "RawTherapee 5.11, two iterations, enhance on",
   dht: "LibRaw",
-  mimizan: "published separation",
-  pixelsharp: "bands measured for a pixel-sharp picture",
-  plate: "published weighted sum"
+  pixelsharp: "the separation"
 };
 
 function db(v) { return Number(v).toFixed(2); }
@@ -969,7 +940,7 @@ function standing(key) {
   const where = delta > 0 ? "above" : "behind";
   return LABELS[key] + " is " + gap + " dB " + where + " the best of the sixteen on the mean, " + bestName + ", and ahead of every one of them on " + ahead + " of " + rows.length + ".";
 }
-document.getElementById("lead").textContent = standing("pixelsharp") + " " + standing(OURS);
+document.getElementById("lead").textContent = standing(OURS);
 
 const SPAN = 256;
 let zoom = 2;

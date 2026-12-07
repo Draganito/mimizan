@@ -47,8 +47,8 @@ pub struct PlateBenchArgs {
     /// Gaussian blur (sigma, px) of the truth before mosaicking; 0 = off
     #[arg(long, default_value_t = 0.0)]
     pub blur: f64,
-    /// Also score the plate from the bands measured for a pixel-sharp picture.
-    /// The published plate stays the default column.
+    /// Accepted so an older command still runs. The separation is one
+    /// parameter set, so this does not score a second plate.
     #[arg(long)]
     pub pixel_sharp: bool,
     /// Real RAW files instead of pictures (2x2 binned truth, see `bench kodak`)
@@ -63,7 +63,7 @@ struct ImageResult {
     height: usize,
     /// In `METHODS` order, `None` where the tool is missing or bilinear.
     demosaic: Vec<Option<ColourQuality>>,
-    /// The plate, published separation.
+    /// The plate.
     plate: ColourQuality,
     /// The plate from the pixel-sharp bands, when the bench was asked for it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -195,7 +195,7 @@ fn ahead_of_sixteen(cpsnr: f64, demosaic: &[Option<ColourQuality>]) -> bool {
 fn pixel_sharp_plate(r: &Report) -> String {
     let n = r.images.len();
     let mut s = String::new();
-    s.push_str("\n## Pixel-sharp bands beside the published plate\n\n");
+    s.push_str("\n## The plate\n\n");
     s.push_str(
         "CPSNR on sRGB 0..255, the same border. Ahead is the number of pictures at or above \
          every one of the sixteen demosaicers (bilinear is not in this bench).\n\n",
@@ -334,18 +334,12 @@ pub fn plate_bench(a: &PlateBenchArgs) -> Result<()> {
             }
         }
         let plate = colour_quality(&plate_rgb(&fb.mosaic, &default)?, &rgb, a.border);
-        let plate_sharp = if a.pixel_sharp {
-            let sharp = SeparateParams {
-                dubois: mimizan_core::dubois::DuboisParams::pixel_sharp(),
-                ..SeparateParams::default()
-            };
-            Some(colour_quality(&plate_rgb(&fb.mosaic, &sharp)?, &rgb, a.border))
-        } else {
-            None
-        };
+        // One parameter set. The flag does not score a second plate.
+        let _ = a.pixel_sharp;
+        let plate_sharp = None;
         let best_ext = demosaic.iter().flatten().map(|q| q.cpsnr_db).fold(f64::NEG_INFINITY, f64::max);
         eprintln!(
-            "{stem}: published {:.2} dB (R {:.2} G {:.2} B {:.2}){} , best demosaicer {:.2} dB",
+            "{stem}: plate {:.2} dB (R {:.2} G {:.2} B {:.2}){} , best demosaicer {:.2} dB",
             plate.cpsnr_db,
             plate.psnr_r_db,
             plate.psnr_g_db,

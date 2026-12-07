@@ -1,4 +1,4 @@
-//! Sweep of separation variants on the Kodak conditions (PAPER §7.3).
+//! Sweep of separation variants on the Kodak conditions.
 //! Mosaics are built once per condition, every variant is one separation,
 //! the figure is the mean luminance PSNR of `mimizan bench kodak` without
 //! the external converters. Needs `testdata/kodak` and, for `raw`/`soft`,
@@ -42,7 +42,7 @@ struct Case {
 /// the true chrominance, low-passed, with no luminance leak at all.
 fn oracle(cases: &[Case], fc: f64) -> f64 {
     let phase = BayerPhase::RGGB;
-    let k = mimizan_core::filter::LowpassSpec { cutoff: fc, transition: 0.15, attenuation_db: 40.0 }.kernel();
+    let k = mimizan_core::filter::LowpassSpec { cutoff: fc, transition: 0.25, attenuation_db: 45.0 }.kernel();
     let mut sum = 0.0;
     for c in cases {
         let (c1, c2) = if fc >= 0.5 {

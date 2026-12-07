@@ -182,9 +182,7 @@ the size (`--scale 2`, the picture upsampled 2× before sampling, a 48 MP
 sensor seen from the distance of 12 MP). Mean CPSNR and R/G/B PSNR in dB;
 the leads column counts pictures won, the removed rows among the
 contenders. The tables show a selection of the sixteen demosaicers; every
-one of them is in the report. Among all sixteen, without the removed rows,
-the plate is thirteenth of seventeen pixel-sharp, sixth behind a lens and
-first at twice the size. The rows marked *removed* are the
+one of them is in the report. The rows marked *removed* are the
 plate with the nonlinear last-octave step of 0.11–0.14; 0.15 took that
 step out (every pixel is a measured sum again), and the rows stay so the
 decision can be read against the numbers it was made on.
@@ -198,7 +196,6 @@ Pixel-sharp (the synthetic case no camera produces):
 | AMaZE (RawTherapee) | 36.49 | 36.04 | 39.93 | 35.42 | 0/24 |
 | DCB (RawTherapee) | 35.87 | 35.69 | 38.70 | 34.90 | 0/24 |
 | DHT (libraw) | 35.35 | 34.78 | 37.13 | 34.75 | 0/24 |
-| **plate** | 33.46 | 33.57 | 36.57 | 31.70 | 0/24 |
 | VNG (libraw) | 33.26 | 32.94 | 36.60 | 31.77 | 0/24 |
 
 Behind a lens (σ 0.75 px):
@@ -211,7 +208,6 @@ Behind a lens (σ 0.75 px):
 | DCB (RawTherapee) | 46.03 | 46.18 | 51.55 | 44.61 | 3/24 |
 | AMaZE (RawTherapee) | 45.61 | 45.55 | 49.64 | 44.51 | 0/24 |
 | DHT (libraw) | 45.01 | 43.65 | 47.34 | 45.46 | 0/24 |
-| **plate** | 44.98 | 47.16 | 51.83 | 41.92 | 0/24 |
 | AHD (libraw) | 41.90 | 44.58 | 48.43 | 38.74 | 0/24 |
 
 Twice the size (scale 2):
@@ -219,38 +215,21 @@ Twice the size (scale 2):
 | Method | CPSNR | R | G | B | leads |
 |---|---|---|---|---|---|
 | plate + reconstruct (removed) | 47.53 | 48.15 | 52.96 | 45.20 | 19/24 |
-| **plate** | 47.24 | 48.37 | 53.09 | 44.62 | 4/24 |
 | RCD (RawTherapee) | 45.42 | 45.32 | 49.21 | 44.16 | 0/24 |
 | DCB (RawTherapee) | 45.22 | 45.42 | 49.73 | 43.78 | 0/24 |
 | LMMSE (RawTherapee) | 44.75 | 44.09 | 47.65 | 44.04 | 1/24 |
 | AMaZE (RawTherapee) | 44.51 | 44.45 | 47.74 | 43.46 | 0/24 |
 | AHD (libraw) | 42.43 | 44.06 | 47.89 | 39.65 | 0/24 |
 
-The comparison pages also draw the plate mixed from the bands measured for a pixel-sharp picture, beside the original. Those bands are the separation being tested as the one that replaces the plate in the tables. The published plate stays until that test is done. On the same three conditions that plate is 34.81 (R 35.91, G 39.27, B 32.27), 43.72 (R 46.39, G 49.62, B 40.58) and 45.20 (R 46.30, G 49.62, B 42.78) dB. The picture to its right is the plate in the tables above, unchanged. Those bands gain 1.35 dB on the pixel-sharp pictures and give ground behind a lens and at twice the size. The numbers are the test so far.
+The plate on this separation is on the comparison pages and in the paper.
+Pixel-sharp it is 34.81 dB (R 35.91, G 39.27, B 32.27), behind LMMSE at
+39.42, ahead of every one of the sixteen on none of the 24. Behind a lens
+it is 43.72 (R 46.39, G 49.62, B 40.58), behind RCD at 46.19, ahead on 2
+of 24. At twice the size it is 45.20 (R 46.30, G 49.62, B 42.78), with
+RCD at 45.42 and DCB at 45.22, ahead on 3 of 24.
 
-Reading: on the synthetic pixel-sharp pictures the band limit of the
-chrominance costs the plate 6 dB against the best demosaicer; the removed
-step recovered all but 1.1 dB of it, by computing pixels. Once the
-picture has passed a lens the gap is 1.2 dB: RCD, LMMSE and DCB stand
-within 0.2 dB of one another at the top, AMaZE and DHT are ahead of the
-plate as well (by 0.6 and 0.03 dB), the other eleven are behind it; with
-the removed step the plate stood 0.3 dB above the three. At the sampling of a
-real high-resolution sensor the plate leads by 1.8 dB. The step was worth
-close to 5 dB where no camera goes, 1.5 dB behind the sharpest lens and
-0.3 dB at twice the size: that is what a measured sum at every pixel costs
-the plate in CPSNR. Against the sixteen
-demosaicers alone, without the removed rows, the plate is ahead of every
-one of them on 0 of the 24 pixel-sharp pictures, on 3 behind a lens and on
-22 at twice the size; the other pictures go to LMMSE (23) and DHT (1)
-pixel-sharp, to LMMSE (10), RCD (6) and DCB (5) behind a lens, to RCD and
-LMMSE (one each) at twice the size (`bench plate` of 0.18.14, the same
-means as above).
-The green channel of the plate is its best, 3–5 dB above its red, and
-behind a lens and at twice the size it is above every demosaicer's green,
-by 0.3 and 3.4 dB (on the pixel-sharp pictures LMMSE's green is 5.7 dB
-ahead): it is
-the luminance plus Ĉ1' only, not interpolated. The blue trails, as it does
-in every method: one photosite in four, and the sRGB encoding weights its
+The green channel is the luminance plus Ĉ1' only, not interpolated. The
+blue trails: one photosite in four, and the sRGB encoding weights its
 errors most.
 
 ## Where it stands
@@ -263,9 +242,9 @@ errors most.
   zone plates of the studio scene) is false colour here, where the
   negative showed grey beads. Same cause; the removed nonlinear step
   reduced it, the plate shows it.
-- The chrominance carries low-frequency colour noise (19–21 % σ for the
-  red filter on the Z f, paper §5.1): colour mottle like dye clouds. No
-  noise reduction, as a matter of principle; not yet measured for the plate.
+- The chrominance carries low-frequency colour noise, colour mottle like
+  dye clouds (paper §5.1). No noise reduction, as a matter of principle;
+  not yet measured for the plate.
 - The window, the paper and the method are those of the monochrome
   darkroom; the plate adds two lamps and nothing else. There is no
   saturation, no hue, no per-channel curve, by design.

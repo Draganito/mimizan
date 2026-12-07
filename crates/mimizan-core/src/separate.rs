@@ -233,8 +233,8 @@ const TILE: usize = 1024;
 pub(crate) const FIRST_TILE: usize = 2048;
 
 /// How far outside a tile the mosaic is read to estimate the chrominance
-/// inside it. The `dubois` estimate at a pixel reads 16 pixels around it
-/// (a 15-tap band and a Gaussian of radius 9 behind it), the fixed one 36
+/// inside it. The `dubois` estimate at a pixel reads 19 pixels around it
+/// (an 11-tap band and a Gaussian of radius 14 behind it), the fixed one 36
 /// (73 taps); the `adaptive` one adds its 64-pixel blocks. Even, so a
 /// window starts on the phase of the frame.
 pub(crate) fn tile_margin(mask: MaskMode) -> usize {
