@@ -58,9 +58,6 @@ pub enum Job {
         bayer_lmmse: bool,
         bayer_dcb: bool,
         bayer_dht: bool,
-        /// Bayer files separate with the bands measured for a pixel-sharp
-        /// picture. Off, the published separation.
-        pixel_sharp: bool,
         /// X-Trans opens through Markesteijn. Off, the program's own demosaic.
         xtrans_markesteijn: bool,
         /// 1 or 3. A 1-pass is written with suppression 0.
@@ -267,7 +264,6 @@ fn run_heavy(job: Job, events: &Sender<Event>, ctx: &egui::Context) -> Result<Ev
             bayer_lmmse,
             bayer_dcb,
             bayer_dht,
-            pixel_sharp,
             xtrans_markesteijn,
             xtrans_passes,
             xtrans_suppression,
@@ -282,7 +278,6 @@ fn run_heavy(job: Job, events: &Sender<Event>, ctx: &egui::Context) -> Result<Ev
                     lmmse: bayer_lmmse,
                     dcb: bayer_dcb,
                     dht: bayer_dht,
-                    pixel_sharp,
                 },
                 crate::fuji::Reading::choose(xtrans_markesteijn, xtrans_passes, xtrans_suppression),
                 true,
@@ -301,7 +296,6 @@ fn run_heavy(job: Job, events: &Sender<Event>, ctx: &egui::Context) -> Result<Ev
                         bayer_lmmse,
                         bayer_dcb,
                         bayer_dht,
-                        pixel_sharp,
                         xtrans_markesteijn,
                         xtrans_passes,
                         xtrans_suppression,
@@ -528,7 +522,7 @@ fn recipe_beside(path: &Path) -> Option<Recipe> {
 }
 
 /// Which Bayer demosaic runs as the file opens. At most one is set.
-/// `pixel_sharp` is the other choice: the separation, with the measured bands.
+/// With none set, the file is the separation, the pixel-sharp bands.
 #[derive(Clone, Copy)]
 struct BayerDemosaic {
     amaze: bool,
@@ -536,12 +530,11 @@ struct BayerDemosaic {
     lmmse: bool,
     dcb: bool,
     dht: bool,
-    pixel_sharp: bool,
 }
 
 impl BayerDemosaic {
     const OFF: Self =
-        Self { amaze: false, rcd: false, lmmse: false, dcb: false, dht: false, pixel_sharp: false };
+        Self { amaze: false, rcd: false, lmmse: false, dcb: false, dht: false };
 }
 
 /// Write `raf` out as `dng` in `reading`, then open that DNG.
@@ -644,7 +637,6 @@ fn open(
         lmmse: bayer_lmmse,
         dcb: bayer_dcb,
         dht: bayer_dht,
-        pixel_sharp,
     } = bayer;
     // An X-Trans RAF is opened as the DNG beside it. The first time, that
     // DNG is written here. A later open of the same DNG writes it again
@@ -823,11 +815,12 @@ fn open(
         }
     });
     let develop = develop_for_open(own, path, || recipe_beside(path));
-    // The checkbox is the choice for every Bayer file. A recipe that was
-    // saved the other way does not override it, and an X-Trans file has
-    // no Bayer separation for these bands.
+    // A Bayer file separates with the pixel-sharp bands. That is the
+    // separation, not a switch, and a recipe saved on the older parameters
+    // does not override it. A demosaic that ran has three channels already.
+    // An X-Trans file has no Bayer separation for these bands.
     let develop = if matches!(frame.kind, SensorKind::Bayer(_)) {
-        develop.with_pixel_sharp(pixel_sharp)
+        develop.with_pixel_sharp(true)
     } else {
         mimizan_core::recipe::Develop { pixel_sharp: false, ..develop }
     };
@@ -2195,7 +2188,6 @@ mod tests {
             bayer_lmmse: false,
             bayer_dcb: false,
             bayer_dht: false,
-            pixel_sharp: false,
             xtrans_markesteijn: false,
             xtrans_passes: 3,
             xtrans_suppression: 0,
