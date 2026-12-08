@@ -108,7 +108,7 @@ gives:
 3. Choosing the prior by how smooth a luminance it leaves, rather than by
    the evidence. A prior with too much colour takes luminance for colour
    and is rewarded for the smoother rest.
-4. One noise level per window of the search, instead of one for the frame.
+4. One level per window of the search, instead of one for the frame.
    A frame at ISO 3200 then gets hardly any noise and no lens.
 5. A separate noise at the red, the green and the blue photosites. The
    search finds the noise more surely, and the picture is 0.1 to 0.5 dB
@@ -165,7 +165,8 @@ the mosaic of any full-resolution $(R, G, B)$ is exactly
 $$ \boxed{\, m = L + C_1\, p_g + C_2\, p_d \,} $$
 
 and the same identity read the other way is the reconstruction of §4.8.
-The test checks both directions on a flat colour $(0.7, 0.4, 0.2)$.
+The test checks the identity at every photosite of the tile on a flat
+colour $(0.7, 0.4, 0.2)$.
 
 $L$ is not $(R + 2G + B)/4$. Green is five ninths of the photosites, not a
 half, and the luminance is the projection that a constant colour puts on
@@ -232,9 +233,10 @@ every later shift is from that origin.
 
 ### 3.2 Black, white and balance
 
-Each photosite is $(r - b)/(w - b)$, where $b$ is that photosite's black
-level (the file may give a different black on each phase of its black
-tile) and $w$ is the file's white level. The result is not the value that
+Each photosite is $(r - b)/(w - \bar b)$, where $b$ is that photosite's
+black level (the file may give a different black on each phase of its
+black tile), $\bar b$ is the mean of those black levels and $w$ is the
+file's white level. The result is not the value that
 is written. The written channels run from $0$ to $65535$ (`WHITE`), four
 steps to each step of a 14-bit file, so the quantisation is not coarser
 than the photosites'. The file's own black level is not carried in the DNG.
@@ -402,8 +404,9 @@ is the tile plus a margin, and a sample that falls outside the frame is
 the frame's reflect-101 continuation. What is kept is the inner tile. A
 tile that meets the edge of the frame is shorter; its window is still the
 full transform. The constants that ship, `XParams::default`, are a tile of
-960 px and a margin of 48 px, both raised to the next multiple of 6 when
-the frame is smaller than the tile. Tiles abut; they do not overlap in the
+960 px and a margin of 48 px. A frame smaller than the tile is one tile,
+its side the frame's raised to the next multiple of 6; the margin stays.
+Tiles abut; they do not overlap in the
 picture that is kept. The note calls the FFT tiling the form the method
 was found in. It is the form that ships.
 
@@ -560,7 +563,7 @@ line every photosite measures the same $t$ through its own $d_k$.
 | `floor` | $0.001$ | Scale below which the colour on the line is noise |
 | `power` | $0.5$ | Exponent on the share of the variance that lies on the line |
 | `check` | $4$ | Exponent of the roughness test |
-| `check_window` | $1$ px | Gaussian that window is taken in |
+| `check_window` | $1$ px | Gaussian the roughness is taken in |
 
 The three channels of the first step are blurred by the Gaussian of
 $\sigma =$ `pre`, and the mean $\mu$ and the covariance $s$ are the Gaussian
@@ -675,9 +678,11 @@ from Fuji, never enters this path.
 
 On the machine it was measured on, a 26-megapixel
 file takes 43 to 45 seconds and peaks at 7.8 GB on a Ryzen 7 5700U, and
-RawTherapee's 3-pass takes about five seconds. The darkroom plans
-300 bytes of that conversion per photosite, which is 7.2 to 7.8 GB at
-26 million photosites. Files are converted one at a time. Those are
+RawTherapee 5.11 itself develops a file of that size with its 3-pass in
+about five seconds, file to TIFF. The darkroom plans
+300 bytes of that conversion per photosite, which is 7.8 GB at
+26 million photosites; the peaks measured were 7.2 to 7.8 GB. Files are
+converted one at a time. Those are
 capacity figures, not scores.
 
 ---

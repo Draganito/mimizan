@@ -26,7 +26,7 @@ Every pixel of the separation is a measured sum of sensor values, not an interpo
 
 It’s a bit like analog tripack color film, where fine detail is sharper than the color, and like working with negatives and exposure—just extracted completely digitally from the sensor values rather than real film.
 
-The basic principle already existed in theory from researchers like Alleysson, Süsstrunk, Hérault, and Dubois, though it wasn’t really practical for a long time—so for Mimizan I added extra steps like pre-separation white balance, directional filtering, a structure tensor, a coherence ring, and a saturation ceiling to make the whole thing actually usable in practice.
+The basic principle already existed in theory from researchers like [Alleysson, Süsstrunk, Hérault](https://infoscience.epfl.ch/entities/publication/2dca8552-e057-4a34-9100-0407fcde70ae), and Dubois, though it wasn’t really practical for a long time—so for Mimizan I added extra steps like pre-separation white balance, directional filtering, a structure tensor, a coherence ring, and a saturation ceiling to make the whole thing actually usable in practice.
 
 On Fuji the same picture is the reason. On each tile a luminance and two colours are tied together, and the program pulls them apart. The filter from that theory is the Bayer path. Here the tile is solved under a prior the mosaic itself chooses, so a colour the sensor did not measure is estimated. Other demosaicers fill those colours in from their neighbours. The darkroom stays.
 

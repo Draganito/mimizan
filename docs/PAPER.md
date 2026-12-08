@@ -319,8 +319,10 @@ levels. On raw levels a neutral subject is *not* neutral — $C_1, C_2 \propto
 L$ — and the whole luminance spectrum sits as a copy on every carrier; any
 adaptive stage then has to call everything chrominance and is useless. With
 balance the carriers of neutral subjects are empty and the directional
-estimator of §4.3 can leave luminance alone (Siemens star MTF10 0.405 →
-0.451, the true value). All of §§4–5 operate on balanced channels.
+estimator of §4.3 can leave luminance alone (Siemens star of the synthetic
+bench, MTF10: 0.405 with the fixed estimator of §4.2, 0.449 with the
+directional one, 0.451 the truth). All of §§4–5 operate on balanced
+channels.
 
 ---
 
@@ -431,7 +433,7 @@ clean:
 $$ \hat C_{2b} = \mathrm{LP}_{w,x}\, \mathrm{LP}_{n,y}\,(b\, s_y\, m), \qquad
    \hat C_{1,V} = \mathrm{LP}_{w,x}\, \mathrm{LP}_{n,y}\,(\varepsilon\, s_x s_y\, m). $$
 
-**Local energies and weight.** With $G_\sigma$ a normalised separable
+**Local energies and weight.** $G_\sigma$ is a normalised separable
 Gaussian of $\sigma = 4.5$ px. Every Gaussian in §4.3 and §4.4 has
 half-length $\lceil 3\sigma \rceil$, at least one pixel, and reflect-101
 borders.
@@ -447,12 +449,12 @@ itself is strong: both copies carry it, $w_H \to 0.5$, and the contaminated
 copy gets half the weight exactly at a coloured edge, where the leak is
 largest. The base band of the mosaic is free of chrominance below the transition
 band and carries the orientation of the luminance whatever the colour. With
-$b = \mathrm{LP}_{t,x}\mathrm{LP}_{t,y}\, m$ the square low-pass of the
+$m_0 = \mathrm{LP}_{t,x}\mathrm{LP}_{t,y}\, m$ the square low-pass of the
 mosaic at `tensor_band` = 0.35 c/px, second differences
-$\partial^2_x b = b(x+1) - 2b(x) + b(x-1)$ (likewise $\partial^2_y$), and
+$\partial^2_x m_0 = m_0(x+1) - 2m_0(x) + m_0(x-1)$ (likewise $\partial^2_y$), and
 $G_{\sigma_t}$ the same Gaussian at $\sigma_t$ = 0.75 px:
 
-$$ J_{xx} = G_{\sigma_t} * (\partial^2_x b)^2, \qquad J_{yy} = G_{\sigma_t} * (\partial^2_y b)^2, \qquad
+$$ J_{xx} = G_{\sigma_t} * (\partial^2_x m_0)^2, \qquad J_{yy} = G_{\sigma_t} * (\partial^2_y m_0)^2, \qquad
    t = \begin{cases} J_{yy} / (J_{xx} + J_{yy}) & J_{xx} + J_{yy} > 10^{-18} \\ 0.5 & \text{otherwise} \end{cases} $$
 
 $t$ is the share of vertical second differences: 1 for horizontal
@@ -488,7 +490,7 @@ of the fixed estimator (`neutral_vertical_lines_survive`); a sharp colour
 edge under flat luminance separates the same with and without the tensor
 to within 2·10⁻³ (`flat_luminance_ignores_the_tensor`); a coloured
 horizontal line pattern at 0.38 c/px, where both copies carry strong
-chrominance and the leak sits in copy b, separates with under 70 % of the
+chrominance and the leak sits in copy b, separates with under 85 % of the
 error of the estimator without the tensor
 (`oriented_colour_edges_gain_from_the_tensor`).
 
@@ -517,7 +519,7 @@ At an oriented coloured edge the contaminated copy's ring carries leak,
 $\kappa$ drops, and the clean copy would lose chroma bandwidth exactly where
 the edge needs it. Under a confident hypothesis the clean copy's ring is
 chrominance whatever the other ring says — a horizontal structure has no
-horizontal frequencies at 0.25–0.35 c/px, which is all copy a's ring could
+horizontal frequencies at 0.25–0.405 c/px, which is all copy a's ring could
 pick up. With the anisotropy $c = \min(1,\ \gamma\, |2t - 1|)$ of the
 tensor, $\gamma$ = `ring_tensor` = 0.125, each copy gets its own gain,
 scaled by its own weight:
@@ -562,18 +564,21 @@ pixel-sharp picture: luminance $(R+2G+B)/4$, sRGB 0..255, a border of
 | `tensor_power` | 1.375 | exponent $\beta$ of the orientation in $w_H$; 0 = Dubois' weight alone |
 | `ring_tensor` | 0.125 | $\gamma$ of the clean copy's ring opening; 0 = off |
 
-Cost on a 24.4-MP file (Ryzen 7 5700U, 16 threads, f64): separation 2.7 s
-with the default path, 3.7 s from file to TIFF; 2.17 s without the tensor
-(1.12 s without the ring, 0.75 s for the fixed estimator). The tensor is
+Cost on a 24.4-MP file (Ryzen 7 5700U, 16 threads, f64), the estimate on
+the whole frame: 2.6 s with the default path, 2.0 s without the tensor,
+0.8 s without the tensor and the ring. The tensor is
 one separable low-pass of the mosaic, the two squared second differences
 and two Gaussian passes. The estimate peaks at nine full f64 planes of
 the mosaic it is given, including that mosaic, eight without the tensor:
 the two wide copies of the coherence step are convolved a second time
 where the bands are opened rather than held across the step (the same
-bits, 1.5 % of the time). The program gives the default path one window
-of the frame at a time, and the quoted hold of a 24-megapixel file is
-1.0 GB. The times above, and the 1.8 GB of nine planes of the whole
-frame, are the measurement of the whole frame.
+bits). The program gives the default path one window of the frame at a
+time and estimates the chrominance a second time where the frame stands
+above the ceiling (§5.5): on four files of that size the separation takes
+3.8 to 5.8 s and the whole run, file to TIFF, 4.8 to 6.9 s; with the
+fixed estimator, on two of them, 1.4 and 1.9 s and 2.4 and 3.0 s. The
+quoted hold of a 24-megapixel file is 1.0 GB, and the command peaked at
+1.2 to 1.3 GB. The 1.8 GB of nine planes are those of the whole frame.
 
 ### 4.6 What the separation guarantees
 
@@ -668,8 +673,9 @@ calibration shot and written to the camera file.
 ### 5.5 The colour ceiling at saturation
 
 The balance of §3.5 sets where each channel clips: a saturated photosite
-of colour $c$ reads $k_c$, with $k_G = 1$ and $k_R, k_B$ above it (1.6 to
-2.3 on a daylight file). A burnt-out neutral therefore enters the
+of colour $c$ reads $k_c$, with $k_G = 1$ and $k_R, k_B$ above it (about
+2.0 and 1.1 on the daylight file of §5.2, 1.56 and 1.47 on the file of
+§6.1). A burnt-out neutral therefore enters the
 separation as $(k_R, 1, k_B)$: a chrominance $\hat C_1 = (2 - k_R - k_B)/4
 < 0$ that no scene had, false in the same direction, towards magenta,
 whatever the scene was. Any mix with $w_G \ne w_R + w_B$ shows it, and the
@@ -691,6 +697,10 @@ The chrominance handed to §5.1 is the estimate, by the same estimator, of
 the mosaic held to the ceiling, $\bar m = \min(m, c)$:
 
 $$ \mathrm{out} = \hat L + (w_G - w_R - w_B)\,\bar C_1' + 2\,(w_R - w_B)\,\bar C_2' $$
+
+The bar marks the estimate of $\bar m$. The prime, here and in §7.3, marks
+the chrominance as it is handed to the mix; in the path of Appendix A it
+carries the mask gains.
 
 What follows from it:
 
@@ -1070,10 +1080,10 @@ negative, and the colour resolves to the carriers' band limit, about
 
 CPSNR on sRGB-encoded values, Kodak set, channels filters, the plate of
 §7.4: 34.81 dB on the pictures as they stand, against LMMSE 39.42, ahead
-on none of 24. Green is the strongest channel. It is `L̂ + Ĉ1'`, not
-interpolated; the blue is the weakest, where
-the camera's balance gain is largest. Method, file format and limits are
-in `docs/PLATE.md`.
+of all sixteen on none of 24. Green is the strongest channel. It is
+`L̂ + Ĉ1'`, not interpolated; the blue is the weakest, as it is on the
+mean for every one of the sixteen. Method, file format and limits are in
+`docs/PLATE.md`.
 
 ### 7.4 The separation
 
@@ -1085,10 +1095,12 @@ number of pictures at or above every one of the sixteen demosaicers.
 
 | separation | ahead | best of 16 |
 |---|---|---|
-| **39.39** | 0/24 | LMMSE (RT) 43.09, AMaZE 40.72, DCB (RT) 39.79 |
+| **39.39** | 0/24 | LMMSE (RT) 43.09, AMaZE 40.72, IGV 40.27, HPHD 40.00, DCB (RT) 39.79 |
 
-The separation is 0.40 dB behind DCB, ahead of RCD (38.48) and DHT
-(38.30), and behind AMaZE (40.72) and LMMSE. kodim19, the fence, is 38.95.
+Five of the sixteen are ahead on the mean: LMMSE, AMaZE (40.72), IGV
+(40.27), HPHD (40.00) and DCB (RT), which is 0.40 dB ahead. The
+separation is ahead of the other eleven, RCD (38.48) and DHT (38.30)
+among them. kodim19, the fence, is 38.95.
 
 The plate is the weighted sum of §7.3, the channels as they are, before a
 negative channel is lifted. CPSNR and the three channels, sRGB 0..255, a
@@ -1098,7 +1110,8 @@ border of 16 px.
 |---|---|---|---|---|
 | **34.81** | 35.91 | 39.27 | 32.27 | 0/24 |
 
-The plate remains behind LMMSE (39.42), ahead on none of the 24.
+The plate remains behind LMMSE (39.42), ahead of all sixteen on none of
+the 24.
 
 The guarantees of §4.6 are unchanged. The bands choose which measured
 estimate is kept. Every pixel is still a sum of measured photosites.
@@ -1329,8 +1342,8 @@ energy a $1/f^2$ edge spectrum puts into the band and the core,
 $\int_{0.35}^{0.5} f^{-2} / \int_{0.15}^{0.35} f^{-2} \approx 0.225$, with
 some slack; for the band alone, 0.35 to 0.45, it is 0.167. The square-root
 cap applies only where $E_C > 0.3\,E_L$; otherwise it is 1 and $M_k = 1$.)
-Blocks with
-> 25 % saturated photosites get $M_k = 0$. The block grid is eroded with a
+Blocks with more than
+25 % saturated photosites get $M_k = 0$. The block grid is eroded with a
 3×3 minimum, then bilinearly interpolated to pixels (clamped outside the
 outermost block centres). Each chroma estimate is split into core (low-pass
 at 0.05 c/px, computed at half resolution) and band:
@@ -1368,7 +1381,7 @@ input:  raw CFA array, black/white levels, CFA phase (ε, a, b), as-shot WB
     G σ 4.5 px, tensor G σ 0.75 px                                  §4.1
 6.  C2a := LPn,x LPw,y (a·sx·m);  C2b := LPw,x LPn,y (b·sy·m)
     C1H := LPn,x LPw,y (ε·sx·sy·m);  C1V := LPw,x LPn,y (ε·sx·sy·m)
-    b := LPt,x LPt,y m  (fc 0.35);  Jxx := Gt*(∂²x b)², Jyy := Gt*(∂²y b)²
+    m0 := LPt,x LPt,y m  (fc 0.35);  Jxx := Gt*(∂²x m0)², Jyy := Gt*(∂²y m0)²
     t := Jyy / (Jxx + Jyy)  (0.5 where the sum ≤ 10⁻¹⁸)
     wH := G*C2b²·t^1.375 / (G*C2a²·(1−t)^1.375 + G*C2b²·t^1.375)
          (0.5 where the denominator ≤ 10⁻¹⁸)                        §4.3
