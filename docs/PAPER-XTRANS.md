@@ -27,7 +27,8 @@ demosaic: one photosite goes in and three colour values come out. They are
 written as a linear DNG, and the darkroom of the Bayer paper prints that
 DNG as it prints any other linear DNG, without a second separation. On the
 24 Kodak pictures, sampled through the X-Trans tile as they stand, the
-demosaic leads RawTherapee's Markesteijn on every picture, by 5.6 dB (§6.2).
+demosaic leads RawTherapee's Markesteijn on every picture, by 5.6 dB, and
+Iridient X-Transformer 4.5 on every picture, by 5.2 dB (§6.2).
 The whole method, including every
 constant of the path that ships, is given here so that it can be
 re-implemented without access to the source.
@@ -689,10 +690,10 @@ capacity figures, not scores.
 
 ## 6. Evaluation
 
-The Kodak means in §6.2, and the three McMaster rows the page draws,
+The Kodak means in §6.2, and the five McMaster rows the page draws,
 are the ones on the
 [comparison page](https://draganito.github.io/mimizan/xtrans/pixel/).
-This text does not recompute them. Per-picture scores of the three methods
+This text does not recompute them. Per-picture scores of the five methods
 the page draws are on the page, for the Kodak set. The McMaster pictures
 are not shown, and that part of the page gives their means only.
 
@@ -720,6 +721,28 @@ no tone curve and no offset left in it. The bench's own note on alignment:
 on one picture, shifting RawTherapee by a pixel drops it from 31.5 dB to
 22.9 dB, and the unshifted place is the one that was measured.
 
+Iridient X-Transformer 4.5 is the other program, with its two X-Trans
+processes, v3 More Detailed and v3 Smoother. It reads a RAF and no mosaic
+DNG, so the same samples were written into an uncompressed X-T1 RAF. That
+camera is 14 bit with black at $1023$: a sample $v$ of the 16-bit mosaic is
+stored as $\mathrm{round}(v / 65535 \cdot 15360) + 1023$. The picture sits
+on the phase of the camera's tile, with 36 photosites of the same phase
+around it, and the rest of the sensor is black. Clarity, capture
+sharpening, both noise reductions and the lens corrections were off, and
+the DNG was written uncompressed. What X-Transformer writes is a linear
+DNG of three channels from black 0 to white 65535, in the camera's own
+colour and not balanced. That picture, cut to the same frame, is the
+estimate. A smooth picture through this path comes back at 96.3 dB with
+v3 More Detailed and 97.1 dB with v3 Smoother, and one whose channels
+reach 0 and 1 at 81.0 dB and 82.0 dB. Shifted by a pixel, kodim01 with
+v3 More Detailed drops from 31.3 dB to between 19.6 dB and 23.2 dB, over
+the eight directions. Six photosites around the picture, grey ones, or
+the picture at the middle of the sensor, change kodim01 and kodim13 by at
+most 0.001 dB. The program ran under Wine 10 on Linux. The
+[RAFs](https://github.com/Draganito/mimizan/releases/tag/xtrans-iridient-raf)
+of the Kodak set are published. The licence shipped with 4.5 has no clause
+on benchmarks or on publishing results.
+
 `leads` is how many of the 24 pictures a method is the highest on. Ahead,
 in the sentence under the table, means at or above the 3-pass on every
 picture. The two are the same number here and they are not the same
@@ -732,22 +755,26 @@ definition.
 | Method | CPSNR | R | G | B | leads |
 |---|---|---|---|---|---|
 | Mimizan | 39.81 | 39.19 | 42.30 | 38.82 | 24/24 |
+| Iridient v3 More Detailed | 34.58 | 33.72 | 36.40 | 34.17 | 0/24 |
 | 3-pass | 34.17 | 33.58 | 36.60 | 33.52 | 0/24 |
 | 1-pass (medium) | 33.78 | 33.20 | 36.05 | 33.18 | 0/24 |
+| Iridient v3 Smoother | 33.46 | 32.37 | 35.70 | 33.03 | 0/24 |
 | 3-pass, false colour suppression 3 | 32.28 | 34.09 | 35.77 | 29.74 | 0/24 |
 | same-colour average | 27.81 | 27.14 | 29.55 | 27.18 | 0/24 |
 
-Ahead of the 3-pass on all 24 pictures, by 5.6 dB. The 1-pass mean sits
+Ahead of the 3-pass on all 24 pictures, by 5.6 dB, and ahead of
+Iridient's v3 More Detailed on all 24, by 5.2 dB. v3 More Detailed sits
+0.41 dB over the 3-pass and is above it on 13 pictures. v3 Smoother sits
+0.71 dB under the 3-pass and is above it on 6. The 1-pass mean sits
 0.39 dB under the 3-pass. False-colour suppression 3 lowers the figure, and the blue
 most of all, because it takes out colour the original picture has. Green
 is this demosaic's best channel. These pictures have no lens of their own:
 every difference from the original is the demosaic's.
 
-The comparison page draws Mimizan, the 3-pass and the 3-pass with
-suppression 3, and those three rows are the means above. The 1-pass and
-the same-colour average are part of the same
-measurement and are not drawn. Adobe, Iridient and Capture One were not
-in it.
+The comparison page draws Mimizan, both Iridient processes, the 3-pass
+and the 3-pass with suppression 3, and those five rows are the means
+above. The 1-pass and the same-colour average are part of the same
+measurement and are not drawn. Adobe and Capture One were not in it.
 
 ### 6.3 McMaster
 
@@ -765,19 +792,25 @@ The number is the mean over the 18 pictures.
 | Method | CPSNR | R | G | B |
 |---|---|---|---|---|
 | Mimizan | 36.82 | 36.79 | 40.44 | 35.08 |
+| Iridient v3 More Detailed | 33.25 | 33.52 | 37.30 | 31.27 |
+| Iridient v3 Smoother | 33.13 | 33.04 | 37.53 | 31.33 |
 | 3-pass | 32.14 | 30.86 | 37.71 | 31.32 |
 | 1-pass (medium) | 31.91 | 30.63 | 37.36 | 31.12 |
 | 3-pass, false colour suppression 3 | 28.84 | 30.95 | 33.75 | 25.91 |
 | same-colour average | 28.18 | 27.52 | 30.06 | 27.76 |
 
-Mimizan is 4.7 dB ahead of the 3-pass on the mean. The 1-pass mean sits
+Mimizan is 4.7 dB ahead of the 3-pass on the mean, and 3.6 dB ahead of
+Iridient's v3 More Detailed, above both Iridient processes on all 18
+pictures. v3 More Detailed sits 1.11 dB over the 3-pass and is above it on
+14 pictures, v3 Smoother 0.99 dB over it and above it on 12. Iridient was
+measured through the same X-T1 RAF as in §6.1. The 1-pass mean sits
 0.23 dB under the 3-pass. False-colour suppression 3 lowers the figure,
 and the blue most of all, because it takes out colour the original
 picture has. Green is this demosaic's best channel.
 
-The comparison page draws Mimizan, the 3-pass and the 3-pass with
-suppression 3. The 1-pass and the same-colour average are part of the
-same measurement and are not drawn.
+The comparison page draws Mimizan, both Iridient processes, the 3-pass
+and the 3-pass with suppression 3. The 1-pass and the same-colour average
+are part of the same measurement and are not drawn.
 
 ---
 
@@ -820,8 +853,10 @@ same measurement and are not drawn.
 - The FFT tiling is the shipping form. A release built as one filter per
   carrier was the thing §1 left behind, not a faster writing of this
   solve.
-- Adobe Camera Raw, Iridient and Capture One each demosaic X-Trans in
-  their own way, and none of them was measured.
+- Adobe Camera Raw and Capture One each demosaic X-Trans in their own
+  way, and neither was measured. Iridient X-Transformer was measured on
+  the pictures as they stand only, through an X-T1 RAF at 14 bit, with
+  its sharpening and noise reduction off.
 - The Kodak and McMaster figures are re-mosaicked charts. They have no
   lens of their own. No camera chart is in this paper.
 - Two cameras have been tried as files, an X-Pro3 and
@@ -858,6 +893,11 @@ same measurement and are not drawn.
 - RawTherapee 5.11, `rtengine/xtrans_demosaic.cc`, the Markesteijn demosaic
   used as the comparison and as the other reading of §5. GPL-3.0, the same
   terms as this program.
+- Iridient X-Transformer 4.5 for Windows, Iridient Digital. The second
+  comparison of §6, measured as a program. Its source is not public.
+- The X-T1 RAF the samples were written into is
+  [`Fujifilm - X-T1 - 14bit 14bit uncompressed (3:2)`](https://raw.pixls.us/data/Fujifilm/X-T1/20171229_110916.RAF)
+  from raw.pixls.us, listed there as CC0.
 - D. Bojovic, [PAPER.md](PAPER.md), the Bayer separation. The darkroom that
   prints the DNG.
 
