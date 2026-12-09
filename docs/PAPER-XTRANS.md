@@ -28,7 +28,8 @@ written as a linear DNG, and the darkroom of the Bayer paper prints that
 DNG as it prints any other linear DNG, without a second separation. On the
 24 Kodak pictures, sampled through the X-Trans tile as they stand, the
 demosaic leads RawTherapee's Markesteijn on every picture, by 5.6 dB, and
-Iridient X-Transformer 4.5 on every picture, by 5.2 dB (§6.2).
+Iridient X-Transformer 4.5 on every picture, by 5.2 dB, and Adobe DNG
+Converter 18.7 on every picture, by 6.3 dB (§6.2).
 The whole method, including every
 constant of the path that ships, is given here so that it can be
 re-implemented without access to the source.
@@ -690,10 +691,10 @@ capacity figures, not scores.
 
 ## 6. Evaluation
 
-The Kodak means in §6.2, and the five McMaster rows the page draws,
+The Kodak means in §6.2, and the six McMaster rows the page draws,
 are the ones on the
 [comparison page](https://draganito.github.io/mimizan/xtrans/pixel/).
-This text does not recompute them. Per-picture scores of the five methods
+This text does not recompute them. Per-picture scores of the six methods
 the page draws are on the page, for the Kodak set. The McMaster pictures
 are not shown, and that part of the page gives their means only.
 
@@ -743,6 +744,21 @@ most 0.001 dB. The program ran under Wine 10 on Linux. The
 of the Kodak set are published. The licence shipped with 4.5 has no clause
 on benchmarks or on publishing results.
 
+Adobe DNG Converter 18.7 for Windows is the third program. It reads the
+mosaic DNG itself, the file RawTherapee is given, and with `-l -u` writes
+a linear DNG from it: three channels of 16 bit from black 0 to white
+65535, the size of the mosaic, uncompressed, with no opcode list. That
+picture, cut to the same frame, is the estimate. The converter has no
+setting for sharpening or noise reduction. What it writes is its own
+demosaic. Enhance, the separate step Lightroom and Camera Raw offer, was
+not measured. A smooth picture through this path comes back at 79.9 dB. Shifted by a pixel in any of the eight
+directions, each of the 42 pictures scores lower than unshifted. A second
+run writes the same samples. A smooth picture whose channels reach 0 and 1
+comes back at 27.9 dB: where red and green are exactly 0 and blue is 1,
+the converter writes blue as 0.15. With $1/255$ as the lowest value that
+picture comes back at 54.5 dB. In the Kodak and McMaster pictures no pixel
+with two channels at 0 comes back more than 0.25 under the original.
+
 `leads` is how many of the 24 pictures a method is the highest on. Ahead,
 in the sentence under the table, means at or above the 3-pass on every
 picture. The two are the same number here and they are not the same
@@ -758,6 +774,7 @@ definition.
 | Iridient v3 More Detailed | 34.58 | 33.72 | 36.40 | 34.17 | 0/24 |
 | 3-pass | 34.17 | 33.58 | 36.60 | 33.52 | 0/24 |
 | 1-pass (medium) | 33.78 | 33.20 | 36.05 | 33.18 | 0/24 |
+| Adobe DNG Converter 18.7 | 33.49 | 33.59 | 34.41 | 32.68 | 0/24 |
 | Iridient v3 Smoother | 33.46 | 32.37 | 35.70 | 33.03 | 0/24 |
 | 3-pass, false colour suppression 3 | 32.28 | 34.09 | 35.77 | 29.74 | 0/24 |
 | same-colour average | 27.81 | 27.14 | 29.55 | 27.18 | 0/24 |
@@ -765,16 +782,18 @@ definition.
 Ahead of the 3-pass on all 24 pictures, by 5.6 dB, and ahead of
 Iridient's v3 More Detailed on all 24, by 5.2 dB. v3 More Detailed sits
 0.41 dB over the 3-pass and is above it on 13 pictures. v3 Smoother sits
-0.71 dB under the 3-pass and is above it on 6. The 1-pass mean sits
+0.71 dB under the 3-pass and is above it on 6. Ahead of Adobe DNG
+Converter on all 24, by 6.3 dB. Adobe DNG Converter sits 0.68 dB under the
+3-pass and is above it on 5 pictures. The 1-pass mean sits
 0.39 dB under the 3-pass. False-colour suppression 3 lowers the figure, and the blue
 most of all, because it takes out colour the original picture has. Green
 is this demosaic's best channel. These pictures have no lens of their own:
 every difference from the original is the demosaic's.
 
-The comparison page draws Mimizan, both Iridient processes, the 3-pass
-and the 3-pass with suppression 3, and those five rows are the means
-above. The 1-pass and the same-colour average are part of the same
-measurement and are not drawn. Adobe and Capture One were not in it.
+The comparison page draws Mimizan, both Iridient processes, Adobe DNG
+Converter, the 3-pass and the 3-pass with suppression 3, and those six
+rows are the means above. The 1-pass and the same-colour average are part
+of the same measurement and are not drawn. Capture One was not in it.
 
 ### 6.3 McMaster
 
@@ -794,6 +813,7 @@ The number is the mean over the 18 pictures.
 | Mimizan | 36.82 | 36.79 | 40.44 | 35.08 |
 | Iridient v3 More Detailed | 33.25 | 33.52 | 37.30 | 31.27 |
 | Iridient v3 Smoother | 33.13 | 33.04 | 37.53 | 31.33 |
+| Adobe DNG Converter 18.7 | 33.00 | 33.32 | 35.10 | 31.71 |
 | 3-pass | 32.14 | 30.86 | 37.71 | 31.32 |
 | 1-pass (medium) | 31.91 | 30.63 | 37.36 | 31.12 |
 | 3-pass, false colour suppression 3 | 28.84 | 30.95 | 33.75 | 25.91 |
@@ -803,14 +823,18 @@ Mimizan is 4.7 dB ahead of the 3-pass on the mean, and 3.6 dB ahead of
 Iridient's v3 More Detailed, above both Iridient processes on all 18
 pictures. v3 More Detailed sits 1.11 dB over the 3-pass and is above it on
 14 pictures, v3 Smoother 0.99 dB over it and above it on 12. Iridient was
-measured through the same X-T1 RAF as in §6.1. The 1-pass mean sits
+measured through the same X-T1 RAF as in §6.1. Mimizan is 3.8 dB ahead
+of Adobe DNG Converter and above it on all 18 pictures. Adobe DNG
+Converter sits 0.86 dB over the 3-pass and is above it on 10 pictures. The
+1-pass mean sits
 0.23 dB under the 3-pass. False-colour suppression 3 lowers the figure,
 and the blue most of all, because it takes out colour the original
 picture has. Green is this demosaic's best channel.
 
-The comparison page draws Mimizan, both Iridient processes, the 3-pass
-and the 3-pass with suppression 3. The 1-pass and the same-colour average
-are part of the same measurement and are not drawn.
+The comparison page draws Mimizan, both Iridient processes, Adobe DNG
+Converter, the 3-pass and the 3-pass with suppression 3. The 1-pass and
+the same-colour average are part of the same measurement and are not
+drawn.
 
 ---
 
@@ -853,10 +877,12 @@ are part of the same measurement and are not drawn.
 - The FFT tiling is the shipping form. A release built as one filter per
   carrier was the thing §1 left behind, not a faster writing of this
   solve.
-- Adobe Camera Raw and Capture One each demosaic X-Trans in their own
-  way, and neither was measured. Iridient X-Transformer was measured on
-  the pictures as they stand only, through an X-T1 RAF at 14 bit, with
-  its sharpening and noise reduction off.
+- Capture One demosaics X-Trans in its own way and was not measured.
+  Of Adobe, the demosaic of DNG Converter was measured. Enhance in
+  Lightroom and Camera Raw is another method and was not. Iridient
+  X-Transformer and Adobe DNG Converter were measured on the pictures as
+  they stand only, Iridient through an X-T1 RAF at 14 bit with its
+  sharpening and noise reduction off.
 - The Kodak and McMaster figures are re-mosaicked charts. They have no
   lens of their own. No camera chart is in this paper.
 - Two cameras have been tried as files, an X-Pro3 and
@@ -895,6 +921,8 @@ are part of the same measurement and are not drawn.
   terms as this program.
 - Iridient X-Transformer 4.5 for Windows, Iridient Digital. The second
   comparison of §6, measured as a program. Its source is not public.
+- Adobe DNG Converter 18.7 for Windows, Adobe. The third comparison of
+  §6, measured as a program. Its source is not public.
 - The X-T1 RAF the samples were written into is
   [`Fujifilm - X-T1 - 14bit 14bit uncompressed (3:2)`](https://raw.pixls.us/data/Fujifilm/X-T1/20171229_110916.RAF)
   from raw.pixls.us, listed there as CC0.
