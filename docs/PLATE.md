@@ -178,7 +178,7 @@ JSON in `out/plate/`.
 The pictures are the Kodak pixels as they are (`bench plate`).
 
 The means are in the paper (§7.4) and on the comparison page. The plate
-is 34.81 dB (R 35.91, G 39.27, B 32.27), behind LMMSE at 39.42.
+is 34.81 dB (R 35.91, G 39.27, B 32.27), behind LMMSE at 39.42. Adobe DNG Converter 18.7, measured on the same mosaics, is 36.79 (R 36.78, G 38.19, B 35.88), above the plate on all 24.
 
 The green channel is the luminance plus Ĉ1' only, not interpolated. The
 blue trails: one photosite in four, and the sRGB encoding weights its

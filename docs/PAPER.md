@@ -45,9 +45,10 @@ tone controls and dodging and burning as times under a hand or a card
 (§6.5–6.6). On a
 24-picture Kodak benchmark the separation reaches 39.39 dB luminance PSNR
 on the pictures as they stand (§7.4). It is behind the best of the
-sixteen demosaicers. The whole method, including every
-constant, is given here so that it can be re-implemented without access to
-the source.
+sixteen demosaicers. Adobe DNG Converter 18.7, on the same pictures, is
+0.27 dB over the separation and 3.4 dB under LMMSE (§7.4). The whole
+method, including every constant, is given here so that it can be
+re-implemented without access to the source.
 
 ---
 
@@ -1050,6 +1051,17 @@ source. PSNR on sRGB-encoded 0..255 values, 16-px border excluded. Converter
 chains were verified on a smooth synthetic picture (every method ≥ 59 dB:
 no tone curve, scaling or offset is left in the external path).
 
+Adobe DNG Converter 18.7 for Windows reads that same DNG and, with `-l
+-u`, writes a linear DNG: three channels of 16 bit from black 0 to white
+65535, the size of the mosaic, uncompressed. The luminance is
+$(R + 2G + B)/4$ of that picture, and the comparison of the plate is the
+picture itself. The converter has no setting for sharpening or noise reduction.
+Enhance, the separate step Lightroom and Camera Raw offer, was not
+measured. A smooth picture through this path comes back at 100.0 dB of
+luminance and 96.8 dB of colour. Shifted by a pixel, each of the 42
+pictures scores lower than unshifted. It is drawn on the pages and it is
+not one of the sixteen.
+
 The pictures are the Kodak pixels as they are.
 
 ### 7.2 Determinism
@@ -1100,7 +1112,10 @@ number of pictures at or above every one of the sixteen demosaicers.
 Five of the sixteen are ahead on the mean: LMMSE, AMaZE (40.72), IGV
 (40.27), HPHD (40.00) and DCB (RT), which is 0.40 dB ahead. The
 separation is ahead of the other eleven, RCD (38.48) and DHT (38.30)
-among them. kodim19, the fence, is 38.95.
+among them. Adobe DNG Converter sits at 39.66, 0.27 dB over the separation
+and 0.13 dB under DCB. It is above the separation on 16 pictures and
+behind it on 8, and on kodim02 it is above every one of the sixteen.
+kodim19, the fence, is 38.95.
 
 The plate is the weighted sum of §7.3, the channels as they are, before a
 negative channel is lifted. CPSNR and the three channels, sRGB 0..255, a
@@ -1111,7 +1126,9 @@ border of 16 px.
 | **34.81** | 35.91 | 39.27 | 32.27 | 0/24 |
 
 The plate remains behind LMMSE (39.42), ahead of all sixteen on none of
-the 24.
+the 24. Adobe DNG Converter is 36.79 (R 36.78, G 38.19, B 35.88), 2.0 dB
+over the plate and above it on all 24, 0.3 dB over AMaZE and above it on
+13, and 2.6 dB under LMMSE.
 
 The guarantees of §4.6 are unchanged. The bands choose which measured
 estimate is kept. Every pixel is still a sum of measured photosites.
@@ -1134,6 +1151,7 @@ the 18 pictures.
 | AMaZE (RawTherapee) | 38.50 |
 | AAHD (libraw) | 38.38 |
 | AHD (libraw) | 38.29 |
+| Adobe DNG Converter 18.7 | 38.18 |
 | PPG (libraw) | 38.05 |
 | **separation** | **37.72** |
 | VNG (libraw) | 37.69 |
@@ -1148,17 +1166,19 @@ the 18 pictures.
 | Bilinear | 34.76 |
 | IGV (RawTherapee) | 34.59 |
 
-The separation is 1.2 dB behind RCD on the mean.
+The separation is 1.2 dB behind RCD on the mean. Adobe DNG Converter is
+0.5 dB over the separation and 0.8 dB under RCD.
 
 The plate is the weighted sum of §7.3, the channels as they are.
 CPSNR, sRGB 0..255, the same border. The number is the mean over the
-18 pictures. The plate is 1.6 dB behind DHT on the mean. The rows are
-the five drawn on the comparison page, and the plate. The means of the
+18 pictures. The plate is 1.6 dB behind DHT on the mean. Adobe DNG Converter is 0.6 dB
+over DHT. The rows are what the comparison page draws. The means of the
 other eleven are not in this record.
 
 | Method | CPSNR | R | G | B |
 |---|---|---|---|---|
-| DHT (libraw) | **34.00** | 32.81 | 37.27 | 33.80 |
+| Adobe DNG Converter 18.7 | **34.63** | 33.61 | 38.92 | 33.70 |
+| DHT (libraw) | 34.00 | 32.81 | 37.27 | 33.80 |
 | RCD (RawTherapee) | 33.93 | 33.11 | 38.89 | 32.74 |
 | LMMSE (RawTherapee) | 33.58 | 32.31 | 36.44 | 33.53 |
 | AMaZE (RawTherapee) | 33.17 | 31.94 | 38.80 | 32.24 |
@@ -1281,6 +1301,9 @@ other eleven are not in this record.
   it. At the hard edge of a burnt-out area the estimate can overshoot
   the area's level; up to 0.18.15 the clip at 1 hid that, now it may
   show as a fine lighter rim under a strong burn.
+- Adobe DNG Converter 18.7 was measured on the pictures as they stand,
+  through the same mosaic DNG as libraw and RawTherapee. Enhance in
+  Lightroom and Camera Raw was not.
 - The plate has two lamps and nothing else: no saturation, no hue, no
   per-channel curve. The filter transmissions of `wratten` are the same
   approximations as the monochrome weights; the `camera` matrix is the

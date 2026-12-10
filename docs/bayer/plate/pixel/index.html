@@ -50,7 +50,7 @@
   <h1>The Bayer plate, pixel-sharp</h1>
   <p>Twenty-four pictures, the Kodak pixels as they are, with no blur. That is sharper than a lens delivers. The colour is the picture itself.</p>
   <p>The plate is that same separation, mixed three times. Every pixel is still a measured sum, not an interpolated colour. The picture beside the original is that plate.</p>
-  <p class="muted">The score is on sRGB codes 0…255. A border of 16&nbsp;px is left out. AMaZE, RCD, LMMSE and DCB are RawTherapee 5.11. DCB ran with RawTherapee’s own settings, two iterations and enhance on. DHT is LibRaw, <span class="mono">dcraw_emu -q 11</span>. Sharpening, edge sharpen, microcontrast, impulse and pyramid denoise, defringe, chromatic aberration and the tone curve were off, and the input profile was none. LibRaw’s DCB is a different program and is not shown. Eleven further demosaicers were measured and are not drawn. The count is against all sixteen, so a picture where one of those eleven wins is a loss. The ports inside this program were not used. Beside the original is the separation. The number is the whole frame apart from that border. Moving over the picture does not change it.</p>
+  <p class="muted">The score is on sRGB codes 0…255. A border of 16&nbsp;px is left out. AMaZE, RCD, LMMSE and DCB are RawTherapee 5.11. DCB ran with RawTherapee’s own settings, two iterations and enhance on. DHT is LibRaw, <span class="mono">dcraw_emu -q 11</span>. Sharpening, edge sharpen, microcontrast, impulse and pyramid denoise, defringe, chromatic aberration and the tone curve were off, and the input profile was none. LibRaw’s DCB is a different program and is not shown. Adobe DNG Converter 18.7 reads the same mosaic DNG and writes a linear DNG. The colour is that picture. The converter has no setting for sharpening or noise reduction. Enhance, the separate step in Lightroom and Camera Raw, was not measured. It is drawn here, and it is not one of the sixteen the count is against. Eleven further demosaicers were measured and are not drawn. The count is against all sixteen, so a picture where one of those eleven wins is a loss. The ports inside this program were not used. Beside the original is the separation. The number is the whole frame apart from that border. Moving over the picture does not change it.</p>
   <p class="muted">On kodim11 and kodim18 the saved DHT file and the November run differ by 0.01&nbsp;dB. The number under DHT is this file. The means still match the table.</p>
   <h2>The whole set</h2>
   <p class="muted" id="mean-note">The means are the average of the twenty-four pictures on this page.</p>
@@ -65,6 +65,7 @@
   <table>
     <thead><tr><th>Method</th><th>CPSNR</th><th>R</th><th>G</th><th>B</th></tr></thead>
     <tbody>
+      <tr><td>Adobe DNG Converter 18.7</td><td>34.63</td><td>33.61</td><td>38.92</td><td>33.70</td></tr>
       <tr><td>DHT</td><td>34.00</td><td>32.81</td><td>37.27</td><td>33.80</td></tr>
       <tr><td>RCD</td><td>33.93</td><td>33.11</td><td>38.89</td><td>32.74</td></tr>
       <tr><td>LMMSE</td><td>33.58</td><td>32.31</td><td>36.44</td><td>33.53</td></tr>
@@ -73,9 +74,9 @@
       <tr><td>Mimizan plate</td><td>32.39</td><td>33.72</td><td>36.93</td><td>29.71</td></tr>
     </tbody>
   </table>
-  <p class="muted">Mimizan plate is 1.6&nbsp;dB behind DHT on the mean. These rows are in the paper. The means of the other eleven are not in that record.</p>
+  <p class="muted">Mimizan plate is 1.6&nbsp;dB behind DHT on the mean. Adobe DNG Converter is 0.6&nbsp;dB over DHT and 2.2&nbsp;dB over the plate. These rows are in the paper. The means of the other eleven are not in that record.</p>
   <p class="muted">The original sits at 100%, one image pixel to one screen pixel. Move over it and that place is drawn below in every picture, the same pixels in each. Choose 200%, 400% or 800%. The frame on the original is the area shown. Click a picture to open it; the scroll wheel zooms that view from 100% to 200%.</p>
-  <p class="muted">Under each name is the mosaic both programs received: an uncompressed 16-bit DNG, RGGB, one sample per pixel, the whole frame of this condition.</p>
+  <p class="muted">Under each name is the mosaic Mimizan, RawTherapee, LibRaw and Adobe DNG Converter received: an uncompressed 16-bit DNG, RGGB, one sample per pixel, the whole frame of this condition.</p>
   <p class="zoom" id="zoom">
     <button type="button" data-zoom="2" aria-pressed="true">200%</button>
     <button type="button" data-zoom="4" aria-pressed="false">400%</button>
@@ -125,6 +126,7 @@
         "g": 37.566370457122474,
         "r": 34.034258210483856
       },
+      "adobe": {"b": 32.878939185356266, "cpsnr": 33.57221938507733, "g": 34.51769702530856, "r": 33.47534977831632},
       "name": "kodim01",
       "rcd": {
         "b": 32.45547786243249,
@@ -264,6 +266,7 @@
         "g": 38.86442909220992,
         "r": 34.51958554169489
       },
+      "adobe": {"b": 38.517046053226764, "cpsnr": 37.83437552150729, "g": 40.39761651883523, "r": 35.8169996833701},
       "name": "kodim02",
       "rcd": {
         "b": 37.3425079382354,
@@ -403,6 +406,7 @@
         "g": 42.01590247095807,
         "r": 38.956737438327245
       },
+      "adobe": {"b": 38.86029937165219, "cpsnr": 40.252929104318525, "g": 42.51520181349718, "r": 40.13310310036595},
       "name": "kodim03",
       "rcd": {
         "b": 36.2873767535833,
@@ -542,6 +546,7 @@
         "g": 39.04941982264768,
         "r": 34.93143210160681
       },
+      "adobe": {"b": 39.1013020622383, "cpsnr": 37.57932227232341, "g": 40.12768640804904, "r": 35.175041960838996},
       "name": "kodim04",
       "rcd": {
         "b": 38.91326803255507,
@@ -681,6 +686,7 @@
         "g": 35.69114698024204,
         "r": 32.783391084849775
       },
+      "adobe": {"b": 33.4391406029038, "cpsnr": 34.30077722074835, "g": 35.03260364797162, "r": 34.589747408801145},
       "name": "kodim05",
       "rcd": {
         "b": 32.52732850983954,
@@ -820,6 +826,7 @@
         "g": 39.29600698629453,
         "r": 35.76871195510014
       },
+      "adobe": {"b": 34.439673642940335, "cpsnr": 35.7510243034192, "g": 37.075273760502654, "r": 36.159062887704266},
       "name": "kodim06",
       "rcd": {
         "b": 34.04638294790705,
@@ -959,6 +966,7 @@
         "g": 41.42180504434758,
         "r": 39.0538791807365
       },
+      "adobe": {"b": 38.49274816671085, "cpsnr": 40.277062784622586, "g": 42.10843231125179, "r": 41.055223276768984},
       "name": "kodim07",
       "rcd": {
         "b": 37.993166850472356,
@@ -1098,6 +1106,7 @@
         "g": 36.0811178733545,
         "r": 31.45735290719298
       },
+      "adobe": {"b": 31.53903127956341, "cpsnr": 32.26739095781663, "g": 33.366744957003164, "r": 32.09270593273275},
       "name": "kodim08",
       "rcd": {
         "b": 31.226283338182736,
@@ -1237,6 +1246,7 @@
         "g": 42.99548781735715,
         "r": 39.455338667996564
       },
+      "adobe": {"b": 39.62290640496795, "cpsnr": 40.330547728970956, "g": 41.6023999736603, "r": 40.008782073703046},
       "name": "kodim09",
       "rcd": {
         "b": 37.8920009598564,
@@ -1376,6 +1386,7 @@
         "g": 43.71409785717351,
         "r": 39.2019229644501
       },
+      "adobe": {"b": 39.078885498416454, "cpsnr": 40.12642668987219, "g": 41.61341667824157, "r": 40.05258523642007},
       "name": "kodim10",
       "rcd": {
         "b": 38.632447452149115,
@@ -1515,6 +1526,7 @@
         "g": 37.62655858507722,
         "r": 33.63638842105515
       },
+      "adobe": {"b": 35.50201440740503, "cpsnr": 36.09081182170528, "g": 36.911615344346934, "r": 35.97504302504311},
       "name": "kodim11",
       "rcd": {
         "b": 35.128343015085925,
@@ -1654,6 +1666,7 @@
         "g": 44.17383194488092,
         "r": 40.95223970217177
       },
+      "adobe": {"b": 39.769143113752335, "cpsnr": 40.982391322349955, "g": 42.70581220598412, "r": 40.959568450900306},
       "name": "kodim12",
       "rcd": {
         "b": 39.5742469501717,
@@ -1793,6 +1806,7 @@
         "g": 32.55319836532503,
         "r": 29.676096290429626
       },
+      "adobe": {"b": 28.256539009476754, "cpsnr": 29.339782080844596, "g": 30.073964056193123, "r": 29.933391229583187},
       "name": "kodim13",
       "rcd": {
         "b": 27.800786722206734,
@@ -1932,6 +1946,7 @@
         "g": 36.2863424800271,
         "r": 33.08072727287278
       },
+      "adobe": {"b": 34.173376645122524, "cpsnr": 35.18064192175308, "g": 36.52981718224912, "r": 35.15464887191314},
       "name": "kodim14",
       "rcd": {
         "b": 32.644699360219136,
@@ -2071,6 +2086,7 @@
         "g": 39.83476741915828,
         "r": 35.296671862137316
       },
+      "adobe": {"b": 37.99462523143011, "cpsnr": 38.160556525883024, "g": 39.57029521004784, "r": 37.2325070497653},
       "name": "kodim15",
       "rcd": {
         "b": 36.61025918973861,
@@ -2210,6 +2226,7 @@
         "g": 43.91425940213484,
         "r": 40.73115265781023
       },
+      "adobe": {"b": 38.79847148729615, "cpsnr": 39.99053028521531, "g": 41.12578918591032, "r": 40.380208432856534},
       "name": "kodim16",
       "rcd": {
         "b": 37.74897736094607,
@@ -2349,6 +2366,7 @@
         "g": 39.8293119414067,
         "r": 37.61034740060134
       },
+      "adobe": {"b": 36.605778636664176, "cpsnr": 37.96493676212437, "g": 38.81034528595555, "r": 38.883176659183476},
       "name": "kodim17",
       "rcd": {
         "b": 35.94809190376405,
@@ -2488,6 +2506,7 @@
         "g": 35.45357591681967,
         "r": 32.84032251691206
       },
+      "adobe": {"b": 32.24600277204493, "cpsnr": 33.44965770816413, "g": 34.31415966706306, "r": 34.09896154177707},
       "name": "kodim18",
       "rcd": {
         "b": 31.398445165845644,
@@ -2627,6 +2646,7 @@
         "g": 39.580636899241426,
         "r": 36.18914020433727
       },
+      "adobe": {"b": 35.77171419112857, "cpsnr": 36.94969267171243, "g": 38.48324341651889, "r": 37.01130664878257},
       "name": "kodim19",
       "rcd": {
         "b": 34.49704891928326,
@@ -2766,6 +2786,7 @@
         "g": 41.098248821001455,
         "r": 38.328322437370396
       },
+      "adobe": {"b": 36.634770740472675, "cpsnr": 38.309184118875365, "g": 39.6675410163766, "r": 39.288260255641994},
       "name": "kodim20",
       "rcd": {
         "b": 35.989001521244454,
@@ -2905,6 +2926,7 @@
         "g": 38.028250201774775,
         "r": 34.92483828238516
       },
+      "adobe": {"b": 34.122687896787994, "cpsnr": 35.246212808600134, "g": 36.25539545397984, "r": 35.64577485115777},
       "name": "kodim21",
       "rcd": {
         "b": 31.613059474213063,
@@ -3044,6 +3066,7 @@
         "g": 38.78802446206236,
         "r": 35.80781531346122
       },
+      "adobe": {"b": 34.969767037755695, "cpsnr": 36.12503438761528, "g": 37.66539558585698, "r": 36.151805199357455},
       "name": "kodim22",
       "rcd": {
         "b": 34.165948806290885,
@@ -3183,6 +3206,7 @@
         "g": 43.03645161571523,
         "r": 39.35610827429299
       },
+      "adobe": {"b": 40.507984956929846, "cpsnr": 41.20571774781325, "g": 43.10815331333863, "r": 40.48533967607593},
       "name": "kodim23",
       "rcd": {
         "b": 37.06685593771477,
@@ -3322,6 +3346,7 @@
         "g": 35.481244797851886,
         "r": 33.16344072277145
       },
+      "adobe": {"b": 29.91560468599826, "cpsnr": 31.704239442414703, "g": 32.95985836726813, "r": 33.00330442841049},
       "name": "kodim24",
       "rcd": {
         "b": 29.595645574060484,
@@ -3457,9 +3482,10 @@ const PUBLISHED = {
   lmmse: { cpsnr: 39.42, r: 39.14, g: 42.29, b: 38.27 },
   dcb: { cpsnr: 35.87, r: 35.69, g: 38.70, b: 34.90 },
   dht: { cpsnr: 35.35, r: 34.78, g: 37.13, b: 34.75 },
-  pixelsharp: { cpsnr: 34.81, r: 35.91, g: 39.27, b: 32.27 }
+  pixelsharp: { cpsnr: 34.81, r: 35.91, g: 39.27, b: 32.27 },
+  adobe: { cpsnr: 36.79, r: 36.78, g: 38.19, b: 35.88 }
 };
-const PAGE_KEYS = ["pixelsharp", "amaze", "rcd", "lmmse", "dcb", "dht"];
+const PAGE_KEYS = ["pixelsharp", "amaze", "rcd", "lmmse", "dcb", "dht", "adobe"];
 const PAGE_OURS = "pixelsharp";
 const RAW_PREFIX = "../../pixel/raw/";
 const RAW_SUFFIX = "-pixel.dng";
@@ -3473,7 +3499,8 @@ const LABELS = {
   lmmse: "LMMSE",
   dcb: "DCB",
   dht: "DHT",
-  pixelsharp: "Mimizan plate"
+  pixelsharp: "Mimizan plate",
+  adobe: "Adobe DNG Converter 18.7"
 };
 const WHERE = {
   amaze: "RawTherapee 5.11",
@@ -3481,7 +3508,8 @@ const WHERE = {
   lmmse: "RawTherapee 5.11",
   dcb: "RawTherapee 5.11, two iterations, enhance on",
   dht: "LibRaw",
-  pixelsharp: "the separation"
+  pixelsharp: "the separation",
+  adobe: "its own demosaic, no sharpening or noise reduction"
 };
 
 function db(v) { return Number(v).toFixed(2); }
