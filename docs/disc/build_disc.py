@@ -3,7 +3,7 @@
 
 Copyright (C) 2026 Dragan Bojovic. This program is free software under
 the GNU General Public License, version 3 or any later version, the same
-terms as the rest of Mimizan Lab. The two DNG files it writes are too.
+terms as the rest of Mimizan Lab. The DNG file it writes is too.
 
 The article gives no command and no formula. Choices the text leaves open,
 fixed here:
@@ -16,9 +16,8 @@ fixed here:
 - Right half, every 2°: angles with a positive cosine, including 0°.
   Left half, every 1°: angles with a negative cosine, including 180°.
   The two verticals, 90° and 270°, belong to neither open half; both are drawn.
-- Upper half, including 90°, is antialiased (Xiaolin Wu). ImageMagick is not
-  installed here, so this is not their rasteriser. Lower half, including 0°,
-  180° and 270°, is Bresenham, one pixel wide, no grey.
+- Upper half, including 90°, is antialiased (Xiaolin Wu). Lower half,
+  including 0°, 180° and 270°, is Bresenham, one pixel wide, no grey.
 - Where spokes overlap, the darker coverage wins.
 - Saturation, the DNG white level, is 65535. Paper is two stops under it,
   16384. Ink is four stops under that paper, 1024. The black-level tag stays
@@ -26,8 +25,6 @@ fixed here:
 - The colour matrix is the identity, as the article says. The mosaic is RGGB,
   which the article does not state; on a grey drawing the samples do not
   depend on the phase.
-- The soft disc is the sharp drawing after a separable Gaussian of sigma 1,
-  support ±3 pixels, paper outside the frame, then rounded to a code.
 """
 
 from __future__ import annotations
@@ -174,27 +171,6 @@ def codes_of(coverage: np.ndarray) -> np.ndarray:
     return np.clip(np.rint(value), 0, SATURATION).astype(np.uint16)
 
 
-def gaussian(codes: np.ndarray) -> np.ndarray:
-    """Separable Gaussian, sigma 1, support ±3, paper beyond the frame."""
-    radius = 3
-    axis = np.arange(-radius, radius + 1, dtype=np.float64)
-    k = np.exp(-0.5 * (axis / 1.0) ** 2)
-    k /= k.sum()
-    src = np.pad(codes.astype(np.float64), radius, mode="constant", constant_values=float(PAPER))
-    horizontal = np.full_like(src, float(PAPER))
-    width = src.shape[1] - 2 * radius
-    horizontal[radius:-radius, radius:-radius] = 0.0
-    for i, w in enumerate(k):
-        horizontal[radius:-radius, radius:-radius] += w * src[radius:-radius, i : i + width]
-    vertical = np.full_like(src, float(PAPER))
-    height = src.shape[0] - 2 * radius
-    vertical[radius:-radius, radius:-radius] = 0.0
-    for i, w in enumerate(k):
-        vertical[radius:-radius, radius:-radius] += w * horizontal[i : i + height, radius:-radius]
-    cropped = vertical[radius:-radius, radius:-radius]
-    return np.clip(np.rint(cropped), 0, SATURATION).astype(np.uint16)
-
-
 def write_dng(path: Path, samples: np.ndarray, model: str):
     """Uncompressed 16-bit CFA DNG, one strip, the layout of `write_dng`."""
     assert samples.shape == (N, N)
@@ -314,25 +290,17 @@ def main():
 
     coverage = draw()
     sharp = codes_of(coverage)
-    soft = gaussian(sharp)
     write_dng(OUT / "disc-sharp.dng", sharp, "disc-sharp")
-    write_dng(OUT / "disc-blur.dng", soft, "disc-blur")
     write_png(OUT / "disc-sharp.png", sharp)
-    write_png(OUT / "disc-blur.png", soft)
     # The original is the grey drawing. One code per pixel, for the measurement.
     np.save(OUT / "disc-sharp.npy", sharp)
-    np.save(OUT / "disc-blur.npy", soft)
 
-    def report(name, img):
-        u = np.unique(img)
-        print(
-            f"{name}: min {int(img.min())} max {int(img.max())} "
-            f"unique {u.size} paper {(img == PAPER).mean()*100:.1f}% "
-            f"ink {(img == INK).mean()*100:.1f}%"
-        )
-
-    report("sharp", sharp)
-    report("blur", soft)
+    u = np.unique(sharp)
+    print(
+        f"sharp: min {int(sharp.min())} max {int(sharp.max())} "
+        f"unique {u.size} paper {(sharp == PAPER).mean()*100:.1f}% "
+        f"ink {(sharp == INK).mean()*100:.1f}%"
+    )
     # A hard spoke should be only ink or paper. 270° goes straight down.
     col = sharp[500:, 500]
     grey = ((col != INK) & (col != PAPER)).sum()
