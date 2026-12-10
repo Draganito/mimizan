@@ -84,12 +84,13 @@
   .row {
     display: grid;
     grid-template-columns: repeat(4, max-content);
-    gap: 22px;
+    gap: 22px 22px;
     align-items: start;
     overflow-x: auto;
     max-width: 100%;
   }
-  figure { margin: 0; }
+  figure { display: flex; flex-direction: column; align-items: flex-start; margin: 0; }
+  figcaption { width: 0; min-width: 100%; }
   button.loupe {
     display: block;
     padding: 0;
