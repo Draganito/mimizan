@@ -109,6 +109,9 @@
     font-variant-numeric: tabular-nums;
     line-height: 1.45;
   }
+  .sheets { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; margin-top: 14px; }
+  .sheets a { display: block; border: 1px solid var(--line); background: #000; }
+  .sheets img { display: block; width: 100%; height: auto; }
   #popup {
     position: fixed;
     inset: 0;
@@ -167,7 +170,7 @@
     </tbody>
   </table>
   <p class="muted">Mimizan is 4.7&nbsp;dB ahead of the 3-pass on the mean, 3.6&nbsp;dB ahead of Iridient’s v3&nbsp;More Detailed, 3.8&nbsp;dB ahead of Adobe DNG Converter and 5.5&nbsp;dB ahead of Capture One. The 1-pass and the same-colour average are in the paper.</p>
-  <p class="muted">The original sits at 100%, one image pixel to one screen pixel. Move over it and that place is drawn below in all eight pictures, the same pixels in each. Choose 200%, 400% or 800%. The frame on the original is the area shown. The numbers belong to the whole picture. Click a picture to open it; the scroll wheel zooms that view from 100% to 200%.</p>
+  <p class="muted">The original sits at 100%, one image pixel to one screen pixel. Move over it and that place is drawn below in all eight pictures, the same pixels in each. Choose 200%, 400% or 800%. The frame on the original is the area shown. The numbers belong to the whole picture. Click a picture to open it; the scroll wheel zooms that view from 100% to 200%. On a phone, <a href="#sheets">one place of each picture</a> is at the end of the page.</p>
   <p class="muted">Under each name is the mosaic Mimizan, RawTherapee and Adobe DNG Converter received: an uncompressed 16-bit DNG, the Fuji 6×6 tile, the whole frame of this condition. The pictures are the inner frame, one pixel in from each edge. The RAFs Iridient received are <a href="https://github.com/Draganito/mimizan/releases/tag/xtrans-iridient-raf">one download</a>. Capture One received the same RAFs with the two changes named above.</p>
   <p class="zoom" id="zoom">
     <button type="button" data-zoom="2" aria-pressed="true">200%</button>
@@ -175,6 +178,36 @@
     <button type="button" data-zoom="8" aria-pressed="false">800%</button>
   </p>
   <div id="sheet"></div>
+  <section class="pic" id="sheets">
+    <h2>One place of each picture</h2>
+    <p class="muted">For a phone, where there is no pointer to move over the original. One place of each picture at 400%: Mimizan, the Kodak original, Adobe DNG Converter, Iridient v3&nbsp;More Detailed, Markesteijn’s 3-pass and Capture One, the same pixels in each. The place is one where Mimizan’s lead is large. It was chosen for that and is not the average of the picture. The number under a tile is the CPSNR of the whole picture. Open a sheet and enlarge it with two fingers.</p>
+    <div class="sheets">
+    <a href="sheets/kodim01.png"><img src="sheets/kodim01-thumb.webp" width="536" height="450" loading="lazy" alt="kodim01: one place at 400%, six ways"></a>
+    <a href="sheets/kodim02.png"><img src="sheets/kodim02-thumb.webp" width="536" height="450" loading="lazy" alt="kodim02: one place at 400%, six ways"></a>
+    <a href="sheets/kodim03.png"><img src="sheets/kodim03-thumb.webp" width="536" height="450" loading="lazy" alt="kodim03: one place at 400%, six ways"></a>
+    <a href="sheets/kodim04.png"><img src="sheets/kodim04-thumb.webp" width="536" height="450" loading="lazy" alt="kodim04: one place at 400%, six ways"></a>
+    <a href="sheets/kodim05.png"><img src="sheets/kodim05-thumb.webp" width="536" height="450" loading="lazy" alt="kodim05: one place at 400%, six ways"></a>
+    <a href="sheets/kodim06.png"><img src="sheets/kodim06-thumb.webp" width="536" height="450" loading="lazy" alt="kodim06: one place at 400%, six ways"></a>
+    <a href="sheets/kodim07.png"><img src="sheets/kodim07-thumb.webp" width="536" height="450" loading="lazy" alt="kodim07: one place at 400%, six ways"></a>
+    <a href="sheets/kodim08.png"><img src="sheets/kodim08-thumb.webp" width="536" height="450" loading="lazy" alt="kodim08: one place at 400%, six ways"></a>
+    <a href="sheets/kodim09.png"><img src="sheets/kodim09-thumb.webp" width="536" height="450" loading="lazy" alt="kodim09: one place at 400%, six ways"></a>
+    <a href="sheets/kodim10.png"><img src="sheets/kodim10-thumb.webp" width="536" height="450" loading="lazy" alt="kodim10: one place at 400%, six ways"></a>
+    <a href="sheets/kodim11.png"><img src="sheets/kodim11-thumb.webp" width="536" height="450" loading="lazy" alt="kodim11: one place at 400%, six ways"></a>
+    <a href="sheets/kodim12.png"><img src="sheets/kodim12-thumb.webp" width="536" height="450" loading="lazy" alt="kodim12: one place at 400%, six ways"></a>
+    <a href="sheets/kodim13.png"><img src="sheets/kodim13-thumb.webp" width="536" height="450" loading="lazy" alt="kodim13: one place at 400%, six ways"></a>
+    <a href="sheets/kodim14.png"><img src="sheets/kodim14-thumb.webp" width="536" height="450" loading="lazy" alt="kodim14: one place at 400%, six ways"></a>
+    <a href="sheets/kodim15.png"><img src="sheets/kodim15-thumb.webp" width="536" height="450" loading="lazy" alt="kodim15: one place at 400%, six ways"></a>
+    <a href="sheets/kodim16.png"><img src="sheets/kodim16-thumb.webp" width="536" height="450" loading="lazy" alt="kodim16: one place at 400%, six ways"></a>
+    <a href="sheets/kodim17.png"><img src="sheets/kodim17-thumb.webp" width="536" height="450" loading="lazy" alt="kodim17: one place at 400%, six ways"></a>
+    <a href="sheets/kodim18.png"><img src="sheets/kodim18-thumb.webp" width="536" height="450" loading="lazy" alt="kodim18: one place at 400%, six ways"></a>
+    <a href="sheets/kodim19.png"><img src="sheets/kodim19-thumb.webp" width="536" height="450" loading="lazy" alt="kodim19: one place at 400%, six ways"></a>
+    <a href="sheets/kodim20.png"><img src="sheets/kodim20-thumb.webp" width="536" height="450" loading="lazy" alt="kodim20: one place at 400%, six ways"></a>
+    <a href="sheets/kodim21.png"><img src="sheets/kodim21-thumb.webp" width="536" height="450" loading="lazy" alt="kodim21: one place at 400%, six ways"></a>
+    <a href="sheets/kodim22.png"><img src="sheets/kodim22-thumb.webp" width="536" height="450" loading="lazy" alt="kodim22: one place at 400%, six ways"></a>
+    <a href="sheets/kodim23.png"><img src="sheets/kodim23-thumb.webp" width="536" height="450" loading="lazy" alt="kodim23: one place at 400%, six ways"></a>
+    <a href="sheets/kodim24.png"><img src="sheets/kodim24-thumb.webp" width="536" height="450" loading="lazy" alt="kodim24: one place at 400%, six ways"></a>
+    </div>
+  </section>
 </main>
 <div id="popup" hidden>
   <div id="bar">
