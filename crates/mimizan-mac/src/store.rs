@@ -1,4 +1,4 @@
-//! The App Store purchase of the Mac App Store build.
+//! The App Store purchase, compiled with the `store` feature.
 //!
 //! The work is in `swift/store.swift`, which the build script compiles
 //! and links: StoreKit 2 is Swift alone. These are its C functions as
@@ -16,6 +16,7 @@ extern "C" {
     fn mimizan_store_clear_message();
     fn mimizan_store_purchase();
     fn mimizan_store_restore();
+    fn mimizan_store_original_version(buffer: *mut c_char, capacity: usize) -> usize;
 }
 
 const OWNED: u32 = 1;
@@ -44,9 +45,16 @@ pub fn start(notify: impl Fn() + Send + Sync + 'static) {
     });
 }
 
+/// The version the receipt names as the one first downloaded. Absent
+/// until the store has answered. On macOS that is the short version.
+pub fn original_version() -> Option<String> {
+    text(mimizan_store_original_version)
+}
+
 /// The account owns the purchase: bought here, on the iPhone, or shared
 /// by the family. Before the store has answered, the answer of the last
-/// run.
+/// run. A download of a version that shipped without the purchase is
+/// decided beside this, from [`original_version`].
 pub fn owned() -> bool {
     // SAFETY: no arguments, no pointers.
     unsafe { mimizan_store_state() & OWNED != 0 }

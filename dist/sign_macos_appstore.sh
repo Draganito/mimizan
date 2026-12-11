@@ -7,9 +7,10 @@
 # It ships the window only. The command line stays in the unsigned zip.
 #
 # Run on macOS after the dist-profile build of the store's window
-# (dist/make_release_macos.sh --store). The programs are taken from
-# target/dist. Passwords and files come from the environment, never from
-# the repository.
+# (dist/make_release_macos.sh --app-store). Whether the window sells
+# anything is dist/macos-purchase.sh, and a window that disagrees with
+# that file is refused. The programs are taken from target/dist.
+# Passwords and files come from the environment, never from the repository.
 #
 #   MAC_DISTRIBUTION_P12              Apple Distribution, PKCS#12
 #   MAC_DISTRIBUTION_P12_PASSWORD
@@ -42,11 +43,21 @@ GUI="$TARGET_DIR/dist/mimizan-gui"
 ENTITLEMENTS="$PROJECT_DIR/dist/macos-entitlements.plist"
 BUILD_NUMBER="${MAC_BUILD_NUMBER:-1}"
 
-[[ -x "$CLI" && -x "$GUI" ]] || { echo "ERROR: build the programs first (dist/make_release_macos.sh --store)" >&2; exit 1; }
-# The store's window is the one with the purchase. The download's window
-# has none and gives the TIFF and the negative away: not this package.
-grep -q 'StoreKit\.framework' <<<"$(otool -L "$GUI")" \
-    || { echo "ERROR: $GUI is the download's window; build with dist/make_release_macos.sh --store" >&2; exit 1; }
+[[ -x "$CLI" && -x "$GUI" ]] || { echo "ERROR: build the programs first (dist/make_release_macos.sh --app-store)" >&2; exit 1; }
+# shellcheck source=dist/macos-purchase.sh
+source "$PROJECT_DIR/dist/macos-purchase.sh"
+case "${PURCHASE:-}" in
+    0|1) ;;
+    *) echo "ERROR: PURCHASE must be 0 or 1 in dist/macos-purchase.sh" >&2; exit 1 ;;
+esac
+[[ -n "${GRANTED_THROUGH:-}" ]] || { echo "ERROR: GRANTED_THROUGH is empty in dist/macos-purchase.sh" >&2; exit 1; }
+echo "==> purchase: $PURCHASE (through $GRANTED_THROUGH keep the TIFF and the negative when it is on)"
+# The package agrees with the switch. StoreKit in the window is the purchase.
+if grep -q 'StoreKit\.framework' <<<"$(otool -L "$GUI")"; then
+    [[ "$PURCHASE" == 1 ]] || { echo "ERROR: the purchase is off and $GUI links StoreKit. Build with dist/make_release_macos.sh --app-store" >&2; exit 1; }
+else
+    [[ "$PURCHASE" == 0 ]] || { echo "ERROR: the purchase is on and $GUI was built without it. Build with dist/make_release_macos.sh --app-store" >&2; exit 1; }
+fi
 [[ -f "$ENTITLEMENTS" ]] || { echo "ERROR: $ENTITLEMENTS missing" >&2; exit 1; }
 
 VERSION=$("$CLI" --version | awk '{print $2}')

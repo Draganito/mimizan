@@ -1,17 +1,76 @@
-//! The one purchase of the Mac App Store build.
+//! The one purchase, for the Mac App Store build that sells it.
 //!
-//! That build gives the darkroom and the JPEG at full size away and sells
-//! the TIFF and the negative for another program, once, through the App
-//! Store: the purchase the iPhone sells, valid on both. It is the `store`
-//! feature, which only the Mac App Store workflow sets. Every other build,
-//! the Mac download on GitHub among them, has this type with nothing
-//! behind it: nothing is locked and nothing is asked.
+//! The TIFF and the negative are the non-consumable the iPhone sells,
+//! valid on both. The feature `store` compiles that purchase. The package
+//! sets the feature only while `dist/macos-purchase.sh` has `PURCHASE=1`.
+//! While it is 0, and in every other build, this type has nothing behind
+//! it: nothing is locked and nothing is asked.
+//!
+//! When the purchase is on, a download of `GRANTED_THROUGH` in that file,
+//! and of every earlier version, keeps the TIFF and the negative. The
+//! receipt names the version first downloaded.
 
 /// The export at `path` is part of the purchase: the negative always, the
 /// print when it is not a JPEG. The path decides, as it decides the format
 /// the worker writes.
 pub fn is_paid(linear: bool, path: &std::path::Path) -> bool {
     linear || !mimizan_core::print::is_jpeg_path(path)
+}
+
+/// `original` is the version the receipt names. It keeps the files when it
+/// is `through` or any version before it. A version that is not dotted
+/// numbers keeps nothing.
+#[cfg(any(feature = "store", test))]
+fn version_covers(original: &str, through: &str) -> bool {
+    let Some(original) = version_parts(original) else {
+        return false;
+    };
+    let Some(through) = version_parts(through) else {
+        return false;
+    };
+    let n = original.len().max(through.len());
+    for i in 0..n {
+        let a = original.get(i).copied().unwrap_or(0);
+        let b = through.get(i).copied().unwrap_or(0);
+        if a != b {
+            return a < b;
+        }
+    }
+    true
+}
+
+#[cfg(any(feature = "store", test))]
+fn version_parts(version: &str) -> Option<Vec<u64>> {
+    if version.is_empty() {
+        return None;
+    }
+    let mut parts = Vec::new();
+    for part in version.split('.') {
+        if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        // A component that does not fit is not a version this program ships.
+        parts.push(part.parse().ok()?);
+    }
+    Some(parts)
+}
+
+/// One assignment in `dist/macos-purchase.sh`.
+#[cfg(any(feature = "store", test))]
+fn switch_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    text.lines().find_map(|line| {
+        let rest = line.trim().strip_prefix(key)?.strip_prefix('=')?.trim();
+        (!rest.is_empty()).then_some(rest)
+    })
+}
+
+#[cfg(feature = "store")]
+const PURCHASE_SWITCH: &str = include_str!("../../../dist/macos-purchase.sh");
+
+/// The last version that shipped with the purchase off.
+#[cfg(feature = "store")]
+fn granted_through() -> &'static str {
+    switch_value(PURCHASE_SWITCH, "GRANTED_THROUGH").unwrap_or("")
 }
 
 #[cfg(not(feature = "store"))]
@@ -70,6 +129,10 @@ mod with_store {
             stub() == Some("owned")
         }
 
+        pub fn original_version() -> Option<String> {
+            None
+        }
+
         pub fn busy() -> bool {
             false
         }
@@ -115,9 +178,16 @@ mod with_store {
             Self { asked: false }
         }
 
-        /// The TIFF and the negative wait for the purchase.
+        /// The TIFF and the negative wait for the purchase. A download of
+        /// `GRANTED_THROUGH`, or of any version before it, already has them.
         pub fn locked(&self) -> bool {
-            !backend::owned()
+            if backend::owned() {
+                return false;
+            }
+            match backend::original_version() {
+                Some(version) => !super::version_covers(&version, super::granted_through()),
+                None => true,
+            }
         }
 
         /// Put the question on screen.
@@ -226,5 +296,46 @@ mod tests {
         assert!(!unlock.open());
         unlock.ask();
         assert!(unlock.open());
+    }
+
+    #[cfg(any(feature = "store", test))]
+    #[test]
+    fn a_later_version_is_not_covered_and_the_named_one_is() {
+        assert!(version_covers("0.18.11", "0.99.12"));
+        assert!(version_covers("0.99.12", "0.99.12"));
+        assert!(version_covers("0.99.2", "0.99.12"));
+        assert!(version_covers("0.9", "0.9.0"));
+        assert!(!version_covers("0.99.13", "0.99.12"));
+        assert!(!version_covers("0.100.0", "0.99.12"));
+        assert!(!version_covers("1", "0.99.12"));
+        assert!(!version_covers("0.99.12-extra", "0.99.12"));
+        assert!(!version_covers("", "0.99.12"));
+        assert!(!version_covers("0.99.12", ""));
+    }
+
+    /// While the purchase is off, the version being built keeps the files.
+    /// When it is on, that version is a newer one than the last free one,
+    /// and 0.18.11, which went out free, still keeps them.
+    #[test]
+    fn the_switch_names_who_keeps_the_files() {
+        let text =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dist/macos-purchase.sh"))
+                .unwrap();
+        let through = switch_value(&text, "GRANTED_THROUGH").expect("GRANTED_THROUGH");
+        assert!(version_parts(through).is_some(), "{through}");
+        assert!(version_covers("0.18.11", through), "{through}");
+        assert!(version_covers(through, through), "{through}");
+        let current = env!("CARGO_PKG_VERSION");
+        match switch_value(&text, "PURCHASE") {
+            Some("0") => assert!(
+                version_covers(current, through),
+                "while the purchase is off, {current} keeps the files; GRANTED_THROUGH is {through}"
+            ),
+            Some("1") => assert!(
+                !version_covers(current, through),
+                "the version that sells is not given away: {current} through {through}"
+            ),
+            other => panic!("PURCHASE must be 0 or 1, it is {other:?}"),
+        }
     }
 }

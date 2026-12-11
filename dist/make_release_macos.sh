@@ -9,16 +9,20 @@
 # The two programs link only the frameworks that ship with macOS.
 # cameras/ and look/ sit in Contents/Resources. MacOS holds the two programs.
 # mimizan-compare is built with them and packed beside the app. The Store
-# package is the window alone, so the --store build does not compile it.
+# package is the window alone, so that build does not compile it.
 #
-# Usage:  dist/make_release_macos.sh [--skip-build] [--store]
+# Usage:  dist/make_release_macos.sh [--skip-build] [--app-store | --store]
 #
-# --store builds the window for the Mac App Store instead (the workflow
-# macos-store.yml, then dist/sign_macos_appstore.sh): the `store` feature,
-# which sells the TIFF and the negative through the App Store, for
-# macOS 12, where its StoreKit begins. That build is no download and no
-# zip is made of it. Without the flag nothing is sold and nothing is
-# locked, and the script refuses a window that carries the purchase.
+# --app-store builds the window the workflow uploads
+# (macos-store.yml, then dist/sign_macos_appstore.sh). Whether that
+# window sells anything is dist/macos-purchase.sh. While PURCHASE=0 it
+# links no StoreKit. While PURCHASE=1 it is the `store` feature, for
+# macOS 12, where its StoreKit begins. Either way this build is no
+# download and no zip is made of it.
+# --store builds that purchase on its own, for a check. The signer
+# refuses to package it while the purchase is off. Without either flag
+# nothing is sold and nothing is locked, and the script refuses a window
+# that carries the purchase.
 
 set -euo pipefail
 
@@ -35,26 +39,48 @@ fi
 
 BUILD=1
 STORE=0
+APP_STORE=0
 for arg in "$@"; do
     case "$arg" in
         --skip-build) BUILD=0 ;;
         --store) STORE=1 ;;
+        --app-store) APP_STORE=1 ;;
         *) echo "ERROR: unknown argument $arg"; exit 2 ;;
     esac
 done
 
+if [[ "$APP_STORE" == 1 && "$STORE" == 1 ]]; then
+    echo "ERROR: --app-store reads dist/macos-purchase.sh; do not pass --store as well" >&2
+    exit 2
+fi
+if [[ "$APP_STORE" == 1 ]]; then
+    # shellcheck source=dist/macos-purchase.sh
+    source "$PROJECT_DIR/dist/macos-purchase.sh"
+    case "${PURCHASE:-}" in
+        0) STORE=0 ;;
+        1) STORE=1 ;;
+        *) echo "ERROR: PURCHASE must be 0 or 1 in dist/macos-purchase.sh" >&2; exit 1 ;;
+    esac
+    [[ -n "${GRANTED_THROUGH:-}" ]] || { echo "ERROR: GRANTED_THROUGH is empty in dist/macos-purchase.sh" >&2; exit 1; }
+    echo "==> Mac App Store purchase: $PURCHASE (through $GRANTED_THROUGH keep the files when it is on)"
+fi
+
 if [[ "$BUILD" == 1 ]]; then
     if [[ "$STORE" == 1 ]]; then
-        echo "==> cargo build --profile dist, the Mac App Store window"
+        echo "==> cargo build --profile dist, the Mac App Store window with the purchase"
         (cd "$PROJECT_DIR" && MACOSX_DEPLOYMENT_TARGET=12.0 \
             cargo build --profile dist -p mimizan-cli -p mimizan-gui --features mimizan-gui/store)
+    elif [[ "$APP_STORE" == 1 ]]; then
+        echo "==> cargo build --profile dist, the Mac App Store window"
+        (cd "$PROJECT_DIR" && MACOSX_DEPLOYMENT_TARGET=12.0 \
+            cargo build --profile dist -p mimizan-cli -p mimizan-gui)
     else
         echo "==> cargo build --profile dist"
         (cd "$PROJECT_DIR" && cargo build --profile dist -p mimizan-cli -p mimizan-gui -p mimizan-compare)
     fi
 fi
 bins=("$CLI" "$GUI")
-if [[ "$STORE" == 0 ]]; then
+if [[ "$STORE" == 0 && "$APP_STORE" == 0 ]]; then
     bins+=("$COMPARE")
 fi
 for b in "${bins[@]}"; do
@@ -83,7 +109,7 @@ if grep -qiE '"rmse[a-z_]*":\s*(null|"?NaN"?)' <<<"$SMOKE"; then
     echo "ERROR: measure synth reported NaN"; exit 1
 fi
 
-if [[ "$STORE" == 1 ]]; then
+if [[ "$STORE" == 1 || "$APP_STORE" == 1 ]]; then
     echo "==> the Mac App Store window is built; dist/sign_macos_appstore.sh makes its package"
     exit 0
 fi

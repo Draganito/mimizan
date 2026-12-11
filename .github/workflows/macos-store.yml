@@ -1,9 +1,11 @@
 # Signs the desktop darkroom for the Mac App Store. The unsigned zip from
 # the release workflow is a separate build and is not sandboxed.
 #
-# This build alone sells: the JPEG at full size is free, the TIFF and the
-# negative are the non-consumable ch.bojovic.mimizanlab.fullres, the one
-# the iPhone sells. The zip, Linux and Windows are built without it.
+# Whether this package sells anything is dist/macos-purchase.sh. While
+# PURCHASE=0 the window links no StoreKit and locks nothing. While
+# PURCHASE=1 the TIFF and the negative are the non-consumable
+# ch.bojovic.mimizanlab.fullres, the one the iPhone sells. The zip, Linux
+# and Windows are built without it either way.
 #
 # Repository secrets:
 #   MAC_DISTRIBUTION_P12            Apple Distribution certificate, base64 PKCS#12
@@ -41,10 +43,11 @@ jobs:
         with:
           shared-key: dist
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # The window with the App Store purchase (the `store` feature). The
-      # release workflow builds the download without it.
+      # The window for this package. dist/macos-purchase.sh says whether
+      # it carries the purchase. The release workflow builds the download
+      # without this flag.
       - name: Build
-        run: bash dist/make_release_macos.sh --store
+        run: bash dist/make_release_macos.sh --app-store
       - name: Sign the store package
         env:
           MAC_DISTRIBUTION_P12: ${{ secrets.MAC_DISTRIBUTION_P12 }}

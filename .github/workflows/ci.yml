@@ -28,7 +28,9 @@ jobs:
         run: cargo clippy --release --all-targets -- -D warnings
       - name: Tests
         run: cargo test --release --workspace
-      # The Mac App Store window's lock, with a store that never answers.
+      # The purchase, with a store that never answers, so it stays ready.
+      # The package macos-store.yml uploads leaves it out while
+      # dist/macos-purchase.sh has PURCHASE=0.
       - name: Clippy, the store build
         run: cargo clippy --release -p mimizan-gui --features store --all-targets -- -D warnings
       - name: Tests, the store build
@@ -104,9 +106,10 @@ jobs:
           bash dist/check_macos_links.sh \
             "$RUNNER_TEMP/Mimizan Lab.app/Contents/MacOS/mimizan" \
             "$RUNNER_TEMP/Mimizan Lab.app/Contents/MacOS/mimizan-gui"
-      # Last, because it replaces the window above: the Mac App Store
-      # build. Its purchase is Swift, compiled and linked here and nowhere
-      # else before the store workflow runs.
+      # Last, because it replaces the window above. The purchase is Swift,
+      # compiled and linked here so it stays ready to ship. The package
+      # macos-store.yml uploads leaves it out while dist/macos-purchase.sh
+      # has PURCHASE=0.
       - name: The store build compiles, links and carries the purchase
         env:
           MACOSX_DEPLOYMENT_TARGET: "12.0"

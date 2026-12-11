@@ -49,19 +49,19 @@ I made it for photographs that should look naturally analog. A product shot, or 
 I publish the builds on the [releases page](https://github.com/Draganito/mimizan/releases).
 
 **Debian and Ubuntu**  
-[mimizan_0.99.12-1_amd64.deb](https://github.com/Draganito/mimizan/releases/download/v0.99.12/mimizan_0.99.12-1_amd64.deb)
+[mimizan_0.99.14-1_amd64.deb](https://github.com/Draganito/mimizan/releases/download/v0.99.14/mimizan_0.99.14-1_amd64.deb)
 
 ```bash
-sudo apt install ./mimizan_0.99.12-1_amd64.deb
+sudo apt install ./mimizan_0.99.14-1_amd64.deb
 ```
 
 **Windows, 64-bit Intel and AMD**  
-[mimizan-0.99.12-x86_64-windows.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.12/mimizan-0.99.12-x86_64-windows.zip)  
+[mimizan-0.99.14-x86_64-windows.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.14/mimizan-0.99.14-x86_64-windows.zip)  
 
 Unzip it and start `mimizan-gui.exe`. Leave `cameras` and `look` next to the program. An unsigned download asks SmartScreen for confirmation. A signed build is on the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5). It is this program without the loupe.
 
 **Apple silicon**  
-[mimizan-0.99.12-aarch64-macos.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.12/mimizan-0.99.12-aarch64-macos.zip)  
+[mimizan-0.99.14-aarch64-macos.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.14/mimizan-0.99.14-aarch64-macos.zip)  
 
 Unzip it and open `Mimizan Lab.app`. The first launch is a right-click and Open. If macOS says the app is damaged, it is blocking the unsigned download. Open a terminal next to the unzipped app and run:
 
@@ -69,7 +69,7 @@ Unzip it and open `Mimizan Lab.app`. The first launch is a right-click and Open.
 xattr -cr "Mimizan Lab.app" && codesign --force --deep -s - "Mimizan Lab.app"
 ```
 
-A signed build of the window, without the command and without the loupe, is on TestFlight. It is not on the Mac App Store yet. That build alone has a purchase. The same paper is on the phone: [Mimizan Lab Mobile](https://github.com/Draganito/mimizan-lab-mobile).
+A signed build of the window, without the command and without the loupe, is on the Mac App Store. It asks for nothing. The same paper is on the phone: [Mimizan Lab Mobile](https://github.com/Draganito/mimizan-lab-mobile).
 
 Free software, GPL-3.0-or-later. The Bayer separation rests on published theory, and I added the steps beyond it, among them the white balance before the separation, the coherence of the two copies, and the structure tensor. On Fuji that theory is the reason the tile can be split. The solve, and most of the method, is my own work. For a product that cannot follow the GPL, write to me for a separate license for that work: bojovicd at proton dot me.
 

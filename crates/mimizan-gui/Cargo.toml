@@ -12,11 +12,13 @@ name = "mimizan-gui"
 path = "src/main.rs"
 
 [features]
-# The Mac App Store build alone (.github/workflows/macos-store.yml): the
-# JPEG at full size is free, the TIFF and the negative are one purchase.
-# Every other build, the Mac download on GitHub among them, is built
-# without it and locks nothing. On Linux and Windows the feature compiles
-# with a store that never answers, so the locked window can be tested.
+# The purchase: the JPEG at full size is free, the TIFF and the negative
+# are one purchase. The Mac App Store package sets this only while
+# dist/macos-purchase.sh has PURCHASE=1. Every other build, that package
+# while the purchase is off and the Mac download on GitHub among them,
+# is built without it and locks nothing. On Linux and Windows the feature
+# compiles with a store that never answers, so the locked window can be
+# tested.
 store = ["mimizan-mac/store"]
 
 [dependencies]

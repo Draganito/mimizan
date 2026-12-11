@@ -16,12 +16,16 @@ import StoreKit
 /// The product in App Store Connect: non-consumable, Family Sharing on.
 private let productID = "ch.bojovic.mimizanlab.fullres"
 private let ownedKey = "entitlement_fullres"
+/// The short version the receipt names, kept so the next launch does not
+/// wait on the store to know which download this was.
+private let firstKey = "original_app_version"
 
 private final class Store: @unchecked Sendable {
     static let shared = Store()
 
     private let lock = NSLock()
     private var owned = UserDefaults.standard.bool(forKey: ownedKey)
+    private var firstVersion = UserDefaults.standard.string(forKey: firstKey) ?? ""
     private var busy = false
     private var product: Product?
     private var message = ""
@@ -94,8 +98,14 @@ private final class Store: @unchecked Sendable {
         }
         Task.detached {
             await Store.shared.refresh()
+            await Store.shared.rememberFirstVersion()
             await Store.shared.loadProduct()
         }
+    }
+
+    /// The version first downloaded, empty until the receipt has been read.
+    func firstVersionText() -> String {
+        locked { firstVersion }
     }
 
     /// Bit 0: owned. Bit 1: a purchase or restore is under way.
@@ -137,6 +147,40 @@ private final class Store: @unchecked Sendable {
         if moved {
             UserDefaults.standard.set(owns, forKey: ownedKey)
             NSLog("mimizan store: %@", owns ? "owned" : "not owned")
+            changed()
+        }
+    }
+
+    /// The version the account first downloaded. `AppTransaction` begins
+    /// with macOS 13; on macOS 12 the version stays unread and the
+    /// purchase stands on the entitlement alone.
+    func rememberFirstVersion() async {
+        guard #available(macOS 13.0, *) else {
+            NSLog("mimizan store: the first version is unread before macOS 13")
+            return
+        }
+        let version: String?
+        do {
+            switch try await AppTransaction.shared {
+            case let .verified(transaction):
+                let text = transaction.originalAppVersion
+                version = text.isEmpty ? nil : text
+            case .unverified:
+                NSLog("mimizan store: the app transaction was unverified")
+                version = nil
+            }
+        } catch {
+            NSLog("mimizan store: app transaction: %@", error.localizedDescription)
+            version = nil
+        }
+        guard let version else { return }
+        let moved: Bool = locked {
+            if firstVersion == version { return false }
+            firstVersion = version
+            return true
+        }
+        if moved {
+            UserDefaults.standard.set(version, forKey: firstKey)
             changed()
         }
     }
@@ -262,4 +306,12 @@ public func mimizanStorePurchase() {
 @_cdecl("mimizan_store_restore")
 public func mimizanStoreRestore() {
     Task.detached { await Store.shared.restore() }
+}
+
+@_cdecl("mimizan_store_original_version")
+public func mimizanStoreOriginalVersion(
+    _ buffer: UnsafeMutablePointer<CChar>?,
+    _ capacity: Int
+) -> Int {
+    copy(Store.shared.firstVersionText(), buffer, capacity)
 }
