@@ -31,9 +31,9 @@ demosaic: one photosite goes in and three colour values come out. They are
 written as a linear DNG, and the darkroom of the Bayer paper prints that
 DNG as it prints any other linear DNG, without a second separation. On the
 24 Kodak pictures, sampled through the X-Trans tile as they stand, the
-demosaic leads RawTherapee's Markesteijn on every picture, by 5.6 dB,
-Iridient X-Transformer 4.5 on every picture, by 5.2 dB, Adobe DNG
-Converter 18.7 on every picture, by 6.3 dB, and Capture One 16.9.2 on
+demosaic leads RawTherapee's Markesteijn on every picture, by 5.7 dB,
+Iridient X-Transformer 4.5 on every picture, by 5.3 dB, Adobe DNG
+Converter 18.7 on every picture, by 6.4 dB, and Capture One 16.9.2 on
 every picture, by 6.5 dB (§6.2).
 The whole method, including every
 constant of the path that ships, is given here so that it can be
@@ -981,10 +981,11 @@ This text does not recompute them. Per-picture scores of the seven methods
 the page draws are on the page, for the Kodak set. The McMaster pictures
 are not shown, and that part of the page gives their means only.
 
-The page, and with it the tables of §6.2 and §6.3 and the leads in the
-abstract, were measured with the separation of 0.99.14. They have not
-been measured again with 0.99.15. What the same bench gives for the Kodak
-set with 0.99.15 is in §6.4, with what was measured on camera frames.
+Mimizan's rows, its pictures on the page and the leads were measured
+with the separation of 0.99.15. The other programs were not run again:
+their rows are as they were measured, from the same samples. What the
+separation of 0.99.14 gave is in §6.4, with what was measured on camera
+frames.
 
 ### 6.1 Benchmark
 
@@ -1098,7 +1099,7 @@ definition.
 
 | Method | CPSNR | R | G | B | leads |
 |---|---|---|---|---|---|
-| Mimizan | 39.81 | 39.19 | 42.30 | 38.82 | 24/24 |
+| Mimizan | 39.85 | 39.22 | 42.33 | 38.87 | 24/24 |
 | Iridient v3 More Detailed | 34.58 | 33.72 | 36.40 | 34.17 | 0/24 |
 | 3-pass | 34.17 | 33.58 | 36.60 | 33.52 | 0/24 |
 | 1-pass (medium) | 33.78 | 33.20 | 36.05 | 33.18 | 0/24 |
@@ -1108,11 +1109,11 @@ definition.
 | 3-pass, false colour suppression 3 | 32.28 | 34.09 | 35.77 | 29.74 | 0/24 |
 | same-colour average | 27.81 | 27.14 | 29.55 | 27.18 | 0/24 |
 
-Ahead of the 3-pass on all 24 pictures, by 5.6 dB, and ahead of
-Iridient's v3 More Detailed on all 24, by 5.2 dB. v3 More Detailed sits
+Ahead of the 3-pass on all 24 pictures, by 5.7 dB, and ahead of
+Iridient's v3 More Detailed on all 24, by 5.3 dB. v3 More Detailed sits
 0.41 dB over the 3-pass and is above it on 13 pictures. v3 Smoother sits
 0.71 dB under the 3-pass and is above it on 6. Ahead of Adobe DNG
-Converter on all 24, by 6.3 dB. Adobe DNG Converter sits 0.68 dB under the
+Converter on all 24, by 6.4 dB. Adobe DNG Converter sits 0.68 dB under the
 3-pass and is above it on 5 pictures. Ahead of Capture One on all 24, by
 6.5 dB. Capture One sits 0.81 dB under the 3-pass and is above it on 4
 pictures. The 1-pass mean sits
@@ -1141,7 +1142,7 @@ The number is the mean over the 18 pictures.
 
 | Method | CPSNR | R | G | B |
 |---|---|---|---|---|
-| Mimizan | 36.82 | 36.79 | 40.44 | 35.08 |
+| Mimizan | 36.87 | 36.85 | 40.48 | 35.11 |
 | Iridient v3 More Detailed | 33.25 | 33.52 | 37.30 | 31.27 |
 | Iridient v3 Smoother | 33.13 | 33.04 | 37.53 | 31.33 |
 | Adobe DNG Converter 18.7 | 33.00 | 33.32 | 35.10 | 31.71 |
@@ -1155,7 +1156,7 @@ Mimizan is 4.7 dB ahead of the 3-pass on the mean, and 3.6 dB ahead of
 Iridient's v3 More Detailed, above both Iridient processes on all 18
 pictures. v3 More Detailed sits 1.11 dB over the 3-pass and is above it on
 14 pictures, v3 Smoother 0.99 dB over it and above it on 12. Iridient was
-measured through the same X-T1 RAF as in §6.1. Mimizan is 3.8 dB ahead
+measured through the same X-T1 RAF as in §6.1. Mimizan is 3.9 dB ahead
 of Adobe DNG Converter and above it on all 18 pictures. Adobe DNG
 Converter sits 0.86 dB over the 3-pass and is above it on 10 pictures.
 Mimizan is 5.5 dB ahead of Capture One and above it on all 18 pictures.
@@ -1173,19 +1174,25 @@ are not drawn.
 
 ### 6.4 Since 0.99.15
 
-The same bench on the Kodak set, the pictures as they stand, with the
-separation of 0.99.15 (`xtrans-kodak`):
+The page and the tables of §6.2 and §6.3 were first measured with the
+separation of 0.99.14. The same bench (`xtrans-kodak`), the same samples,
+before and after:
 
-| Method | CPSNR | R | G | B | leads |
+| Set | Method | CPSNR | R | G | B |
 |---|---|---|---|---|---|
-| Mimizan, 0.99.15 | 39.85 | 39.22 | 42.33 | 38.87 | 24/24 |
-| Mimizan, 0.99.14 | 39.81 | 39.19 | 42.30 | 38.82 | 24/24 |
+| Kodak | Mimizan, 0.99.15 | 39.85 | 39.22 | 42.33 | 38.87 |
+| Kodak | Mimizan, 0.99.14 | 39.81 | 39.19 | 42.30 | 38.82 |
+| McMaster | Mimizan, 0.99.15 | 36.87 | 36.85 | 40.48 | 35.11 |
+| McMaster | Mimizan, 0.99.14 | 36.82 | 36.79 | 40.44 | 35.08 |
 
-`leads` is against the three Markesteijn settings and the same-colour
-average, which that run measures beside it. Twelve pictures are higher
-than they were and eleven lower, between $-0.30$ dB on kodim01 and
-$+0.49$ dB on kodim12. The other programs of §6.1 and the McMaster set
-were not run again.
+Of the Kodak pictures twelve are higher than they were and twelve lower,
+between $-0.30$ dB on kodim01 and $+0.50$ dB on kodim12. Of the McMaster
+pictures the lowest is $-0.05$ dB on mcm16 and the highest $+0.27$ dB on
+mcm15. With either version Mimizan is the highest on every picture of
+both sets. The 3-pass comes back the same to the last digit from one run
+to the next. The 3-pass with suppression 3 does not: a picture moves by
+up to 0.008 dB between two runs of RawTherapee, and its rows are those of
+the first measurement.
 
 The change was not made for these pictures. It was made for camera
 frames under noise, and what follows are the note's figures, measured on
