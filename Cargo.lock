@@ -1983,10 +1983,8 @@ dependencies = [
 
 [[package]]
 name = "mimizan-lab-xtrans"
-version = "0.4.6"
-source = "git+https://github.com/Draganito/mimizan-lab-xtrans?rev=be67e4c53a862f860ef8acb0f8a4f6a3523cb6c0#be67e4c53a862f860ef8acb0f8a4f6a3523cb6c0"
+version = "0.99.14"
 dependencies = [
- "clap",
  "image",
  "rawler",
  "rayon",

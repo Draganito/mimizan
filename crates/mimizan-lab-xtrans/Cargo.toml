@@ -1,0 +1,28 @@
+[package]
+name = "mimizan-lab-xtrans"
+description = "Fuji X-Trans RAF to linear DNG: luminance and colour separated by their carriers, not interpolated"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+# The Kodak bench that wrote docs/xtrans. Not installed.
+[[bin]]
+name = "xtrans-kodak"
+path = "src/bin/kodak.rs"
+
+[dependencies]
+rawler.workspace = true
+rayon.workspace = true
+rustfft.workspace = true
+# The optional RawTherapee comparison writes 16-bit TIFF. The conversion does not use it.
+image = { workspace = true, features = ["tiff"] }
+# Strips of the comparison TIFF, so a window can read the part on screen.
+tiff = "0.11"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = "warn"
