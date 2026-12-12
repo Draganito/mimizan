@@ -3,7 +3,7 @@
 **The Mimizan X-Trans algorithm — a complete description**
 
 Dragan Bojovic, December 2026. Version of record for the demosaic a Fuji
-X-Trans file is opened with in Mimizan Lab 0.99.14
+X-Trans file is opened with in Mimizan Lab 0.99.15
 (`github.com/Draganito/mimizan`, GPL-3.0-or-later). It is not the Bayer
 separation of [PAPER.md](PAPER.md). Where this text and the code disagree,
 the code and its tests are right and this text has a bug.
@@ -22,7 +22,11 @@ each tied set at once, by least squares under a prior, and the prior is the
 one the mosaic itself makes most probable. Twenty-one such priors are then
 weighed at each pixel by how well each explains the mosaic around it, and a
 second step restores colour at a hard edge of two colours, kept only where
-it leaves the luminance smoother. The three channels that come out are a
+it leaves the luminance smoother. The white balance multiplies the noise of
+the red and the blue photosites with them, and the prior holds that noise
+apart from the green one's, so that a noisy frame is not taken for a
+coloured one. What is slow in the picture is taken from the photosites
+themselves and not from the prior. The three channels that come out are a
 demosaic: one photosite goes in and three colour values come out. They are
 written as a linear DNG, and the darkroom of the Bayer paper prints that
 DNG as it prints any other linear DNG, without a second separation. On the
@@ -53,8 +57,9 @@ What ships solves a different problem, and it is a demosaic. The 6×6 tile
 ties thirty-six frequencies into one set and ties that set to nothing else.
 Luminance and both chrominances of the set are one 36×36 solve under a
 prior on their spectra. The prior — how fast luminance and colour fall with
-frequency, how much colour there is, how much noise, how soft the lens —
-is searched on the mosaic. A bank of priors around the one found is then
+frequency, how much colour there is, how much noise, how much more of it
+on red and blue than on green, how soft the lens — is searched on the
+mosaic. A bank of priors around the one found is then
 weighed pixel by pixel. A second step follows where the picture is two
 colours on a line, which is the case a hard colour edge is, and puts the
 colour back at the mosaic's own resolution there.
@@ -86,11 +91,19 @@ Built here:
 2. the least-squares demultiplexer under a power-law prior, one solve for
    the thirty-six tied frequencies (§4.1–4.3);
 3. the search for that prior on the mosaic, Whittle's likelihood, from
-   four starts (§4.4);
+   four starts, with the shares and the colour's exponent held weakly to
+   where they usually are (§4.4);
 4. the bank of twenty-one priors and the local evidence that weighs them
    (§4.5–4.6);
 5. the second step at a two-colour edge, kept by a roughness test (§4.7);
-6. the separation under the sRGB curve, each channel taken back (§3.4).
+6. the separation under the sRGB curve, each channel taken back (§3.4);
+7. the noise of the red and the blue photosites beside the green ones' in
+   the prior, and what they have beyond green given to $C_2$ and not left
+   in the luminance (§4.2–4.4);
+8. the slow picture held, each colour's photosites averaged and put back
+   as they were measured (§4.9);
+9. the means in light, where a noisy colour between its photosites comes
+   back from the curve too dark (§4.10).
 
 The Markesteijn demosaic is not this method. It is the comparison, run from
 RawTherapee 5.11, and it is also the other reading the darkroom can write
@@ -113,13 +126,25 @@ gives:
    and is rewarded for the smoother rest.
 4. One level per window of the search, instead of one for the frame.
    A frame at ISO 3200 then gets hardly any noise and no lens.
-5. A separate noise at the red, the green and the blue photosites. The
-   search finds the noise more surely, and the picture is 0.1 to 0.5 dB
-   worse, with the noisier photosites left in the luminance as a dotted
-   grain.
+5. A separate noise at the red, the green and the blue photosites, and
+   nothing more. The search finds the noise more surely, and the picture
+   is 0.1 to 0.5 dB worse, with the noisier photosites left in the
+   luminance as a dotted grain. It was taken out, and it is back since
+   0.99.15 with what it lacked: the noise red and blue have beyond green
+   goes to $C_2$ (§4.3).
+6. One noise for the three colours, with the noise no higher than the
+   luminance's own power at $0.25$ c/px. That shipped through 0.99.14. A
+   dark frame at ISO 12800 with most of it out of focus has two hundred
+   times that noise. The search stood at that wall and at two more, both
+   exponents at $1$, and what could not be noise was a colour as white as
+   noise is. Of the 8.0 % of the luminance that the mosaic of that frame
+   has as colour in blocks of 24 px, the picture kept 1.4 (§4.4, §4.9).
 
 Kept, and each is a section below: the joint solve (3 in that note), the
-second step (5), the tone curve (6), the search from four starts (7). The
+second step (5), the tone curve (6), the search from four starts (7), and
+what the note numbers 11 to 14: the walls of the search (§4.4), the noise
+of each colour (§4.2–4.3), the slow picture held (§4.9) and the means in
+light (§4.10). The
 arithmetic was later rearranged so that a set's system is factored once per
 prior and not once per tile (10 in that note). On 26 million photosites
 that note records 170 s brought to 36 s. The picture is the same except at
@@ -297,6 +322,10 @@ That note's own figures, not recomputed here: about 1 dB on linear camera
 pictures, 2 to 5 dB on the Kodak pictures. A square-root curve was tried
 and is still in `Curve::Root`; it is not the path that ships.
 
+The curve has a price. A mean taken under a bent curve is not the curve's
+value at the mean, and a value comes back from the curve the darker the
+less it scatters. §4.10 is what is done about that.
+
 ---
 
 ## 4. The demultiplexer
@@ -334,14 +363,20 @@ gets the mean of the two powers.
 
 The chrominance powers are this $P_C$, times the lens and the direction,
 times a share: `chroma[0]` for $C_1$ and `chroma[1]` for $C_2$. The white
-noise is one number, added on the diagonal, in units of the luminance
-power at $0.25$ c/px.
+noise is one number $\nu$, `noise`, in units of the luminance power at
+$0.25$ c/px. It is the noise of the green photosites. The red and the
+blue photosites have $w_R\,\nu$ and $w_B\,\nu$, the two numbers of
+`noise_rb`, as variances. The balance multiplies red and blue, and their
+noise with them. With $w_R = w_B = 1$ the noise is the same on every
+photosite, and that is the prior as it was through 0.99.14.
 
 `Prior::default` is $\alpha = \alpha_C = 3$, $f_0 = 0.01$, both shares
-$0.05$, noise $10^{-4}$, no lens, no direction. The search does not start
-there. It starts from that prior with the lens set to $0.3$, and every
-one of the six numbers is free (§4.4). The default is only the centre the
-search moves from, and the prior of a Markesteijn DNG, which is not this
+$0.05$, noise $10^{-4}$, $w_R = w_B = 1$, no lens, no direction. The
+search does not start there. It starts from that prior with the lens set
+to $0.3$ and with `noise_rb` set to the balance of red and of blue, and
+every one of the six numbers is free, and the power of the balance the
+noise has is a seventh (§4.4). The default is only the centre the search
+moves from, and the prior of a Markesteijn DNG, which is not this
 estimator.
 
 ### 4.2 One set
@@ -363,7 +398,31 @@ $(u_0 + a\, W/6,\ v_0 + b\, H/6)$. On the diagonal,
 $$ G_{ii} = S_L(f_i) + \nu, $$
 
 where $\nu$ is `noise` and $S_L$ is the luminance power of §4.1 at that
-bin. Each chrominance adds the rank of its own copies. The latent bin
+bin.
+
+Noise that is not the same on every colour is not on the diagonal alone.
+Its variance is a pattern of the tile, $\nu$ on green, $w_R\,\nu$ on red
+and $w_B\,\nu$ on blue, and the transform of that pattern ties the
+thirty-six bins as a carrier does. With
+
+$$ s = \frac{w_R + w_B}{2} - 1, \qquad d = \frac{w_R - w_B}{2}, $$
+
+the pattern is $\nu\,\big(1 + (1 - g)\,s - s\,p_g + d\,p_d\big)$ in the
+patterns of §2.2. The constant goes on the diagonal,
+
+$$ G_{ii} \mathrel{+}= \nu\,(1 - g)\,s, $$
+
+and for every carrier of $p_g$ with its coefficient $a_g[l][k]$, every
+carrier of $p_d$ with $a_d[l][k]$, and every bin $j = 6b + a$ of the set,
+
+$$ G_{i' j} \mathrel{+}= -\nu\, s\, a_g[l][k] \quad\text{and}\quad
+   G_{i' j} \mathrel{+}= \nu\, d\, a_d[l][k], \qquad
+   i' = 6\,((b + l) \bmod 6) + ((a + k) \bmod 6). $$
+
+$1 - g$ is taken as the sum of $|a_d|^2$ over the carriers of $p_d$,
+which is the mean of $p_d^2$. With $w_R = w_B = 1$ nothing is added.
+
+Each chrominance adds the rank of its own copies. The latent bin
 $(a, b)$ has chrominance power $S$, the share of §4.1 times the
 chrominance power at the same frequency as bin $6b + a$. A carrier whose
 coefficient is $a[l][k]$, the DFT of §2.3, shifts that latent bin to the
@@ -378,8 +437,8 @@ $$ G_{i' j'} \mathrel{+}= a[l][k]\, \overline{a[l_2][k_2]}\, S, $$
 with $j'$ the mosaic bin of the second carrier. $C_1$ and $C_2$ both go
 into the same $G$, which is how the chrominance of one kind is taken out
 of the copies of the other. $G$ is Hermitian and positive definite for
-$\nu > 0$, and it depends on the prior and on the transform size, not on
-the picture. It is factored once per prior (`Ready`), by the
+$\nu > 0$ and positive $w_R$, $w_B$, and it depends on the prior and on
+the transform size, not on the picture. It is factored once per prior (`Ready`), by the
 lower-triangular Cholesky factor with a positive real diagonal.
 
 ### 4.3 The estimate
@@ -390,7 +449,38 @@ at the latent bin $(a, b)$ is
 
 $$ \hat c = S \sum \overline{a[l][k]}\, y_{i'}, $$
 
-the sum over that kind's carriers, $i'$ and $S$ as in §4.2. Both
+the sum over that kind's carriers, $i'$ and $S$ as in §4.2.
+
+$C_2$ takes one thing more. The luminance is what the colour leaves of
+the mosaic (§4.8), so a photosite's noise is luminance unless the colour
+takes it. With more noise on red and on blue than on green, the luminance
+of a red photosite would have the red one's noise and the luminance of a
+green one the green one's: a grain with the tile's pattern in it. That is
+the dotted grain of §1.2. A colour that is $+n$ on a red photosite and
+$-n$ on a blue one is $C_2$ there, and it puts $n$ into that photosite's
+own channel alone. Of a photosite's noise of variance $w\,\nu$, the share
+$1 - 1/\sqrt{w}$ is given to $C_2$, and what is left has the variance
+$\nu$ on every photosite. The system gives back $1/w$ of the noise for
+each unit of its covariance with what is asked for, so the covariance
+asked for is
+
+$$ e_R = \nu\,\max(w_R - \sqrt{w_R},\ 0), \qquad
+   e_B = \nu\,\max(w_B - \sqrt{w_B},\ 0). $$
+
+A colour with less noise than green gives nothing: to even the grain
+there would be to add noise. With $e_s = (e_R + e_B)/2$ and
+$e_d = (e_R - e_B)/2$, and with $\Sigma_g$ and $\Sigma_d$ the sums
+$\sum \overline{a[l][k]}\, y_{i'}$ over the carriers of $p_g$ and of
+$p_d$ for the latent bin $i$,
+
+$$ \hat c_1 = S_1\, \Sigma_g, \qquad
+   \hat c_2 = (S_2 + e_s)\, \Sigma_d + e_d\,\big((1 - g)\, y_i - \Sigma_g\big). $$
+
+With $w_R = w_B = 1$ both $e$ are $0$ and this is the estimate above
+(`own_noise`). The note's figure for what it brings: 0.6 to 1.3 dB on
+Kodak pictures under the noise of ISO 12800 and ISO 51200.
+
+Both
 chrominances of a set come back in one transform, packed as
 $\hat C_1 + i \hat C_2$, and the conjugate set at $-f$ is filled with
 $\overline{\hat C_1} + i \overline{\hat C_2}$, so each picture is real.
@@ -436,16 +526,62 @@ Otherwise every strided row is counted once, a row and its conjugate
 each. The two rows that are their own conjugates, the index $0$ and half
 the row count when that is an integer, are counted once either way.
 
-Nelder–Mead minimises $-E$. All six coordinates are free, in this order:
-$\alpha$, $\alpha_C$, the log of the $C_1$ share, the log of the $C_2$
-share, the log of the noise, and the lens. $f_0$ stays $0.01$ and is not
-searched. A direction is not searched; the bank puts directions on
-afterwards. The coordinates are clamped to $\alpha, \alpha_C \in [1, 8]$,
-each log-share to $[-14, 5]$, the log-noise to $[-25, 0]$, and the lens
-to $[0, 4]$. The lens coordinate is folded by its absolute value before
-that clamp, so a negative step is a wider lens. The initial simplex is
-the start and one point stepped along each coordinate, by $0.6$, $0.6$,
-$1$, $1$, $2$ and $0.35$ in the order above.
+Nelder–Mead minimises $-E$ and two weak holds, given below. Six
+coordinates are free, in this order: $\alpha$, $\alpha_C$, the log of the
+$C_1$ share, the log of the $C_2$ share, the log of the noise, and the
+lens. $f_0$ stays $0.01$ and is not searched. A direction is not
+searched; the bank puts directions on afterwards. The coordinates are
+clamped to $\alpha, \alpha_C \in [1, 8]$, each log-share to $[-14, 5]$,
+the log-noise to $[-25, 8]$, and the lens to $[0, 4]$. The lens
+coordinate is folded by its absolute value before that clamp, so a
+negative step is a wider lens.
+
+Where the balance is not $1, 1, 1$ there is a seventh coordinate, the
+power $\kappa$ of the balance the noise has, clamped to $[0, 2]$:
+
+$$ w_R = b_R^{\,\kappa}, \qquad w_B = b_B^{\,\kappa}, $$
+
+with $b_R$ and $b_B$ the balance of red and of blue (§3.2). Photon noise
+has $\kappa = 1$: a photosite that got half the light and is doubled has
+twice the variance at the same level. Noise that does not depend on the
+light has $2$. Where what the prior calls noise is the picture's own
+finest detail, the mosaic is most probable with $0$, which is one noise
+for all. The search starts at $\kappa = 1$. The Kodak benchmark has no
+balance and no seventh coordinate.
+
+The initial simplex is the start and one point stepped along each
+coordinate, by $0.6$, $0.6$, $1$, $1$, $2$, $0.35$ and $0.5$ in the
+order above.
+
+What is minimised is
+
+$$ -E \;+\; 3 \times 10^{-4}\,\big((\ln c_1 + 3.8)^2 + (\ln c_2 + 2.2)^2\big)
+   \;+\; 3 \times 10^{-4}\,(\alpha_C - \alpha + 0.7)^2, $$
+
+with $c_1$ and $c_2$ the two shares and every value as it is after its
+clamp (`SHARES_USUAL`, `SHARES_HOLD`, `EXPONENTS_USUAL`,
+`EXPONENTS_HOLD`). Under heavy noise the mosaic says next to nothing
+about the shares or about the colour's exponent. The note records ends a
+thousandth apart in $E$ with shares of $0.2$ and of $0.0001$, and on the
+dark frame of §1.2 two of the four starts ending with the colour's
+exponent at $1.00$ and $1.16$ beside a luminance near $4$, $0.001$ below
+the end that was taken. Both laws are $1$ at $0.25$ c/px and the shares
+are taken there, so a colour that falls with $f^1$ beside a luminance
+that falls with $f^4$ has no slow colour at all. The two holds decide
+where the mosaic does not. $-3.8$ and $-2.2$ are near the shares of a
+studio frame at ISO 200 ($-3.7$, $-2.1$) and of the medians over 55
+frames of 37 cameras ($-3.3$, $-2.0$); $-0.7$ is the median of
+$\alpha_C - \alpha$ over the same frames, all of them between $-1.5$ and
+$+0.9$. At this weight a share ten times off the usual costs $0.0016$.
+Of the 55 frames 45 kept both shares within a factor of $1.4$ under the
+hold, and 49 within a factor of $2$.
+
+The wall of the noise was $0$, the luminance's own power at $0.25$ c/px.
+The note records that the frames measured from ISO 4000 on have a
+log-noise of $0.6$ to $2.0$ and the dark frame of §1.2 has $5.4$, and
+that Kodak pictures far out of focus under the noise of ISO 12800 end at
+$8$ with the same picture as with $12$ allowed (35.33 and 35.33 dB, 34.31
+and 34.30 dB). $8$ is where no camera frame has reached it.
 
 The centroid $c$ is the mean of every vertex but the worst $w$. The
 reflection is $2c - w$ and the expansion is $3c - 2w$. The expansion
@@ -455,15 +591,18 @@ When the reflection is only better than the second worst, it still
 replaces the worst. Otherwise a contraction is tried, $c + \tfrac12(c - w)$
 when the reflection beats the worst and $c + \tfrac12(w - c)$ when it
 does not, and it is kept when it beats both. If it does not, every vertex
-but the best is moved halfway to the best. A run stops at 220 iterations
+but the best is moved halfway to the best. A run stops at 400 iterations
 or when, after the vertices are ordered, the worst sits within
-$2 \times 10^{-6}$ of the best.
+$2 \times 10^{-6}$ of the best. It was 220. The note's count: of the 48
+starts of twelve frames 23 had not settled after 220, 6 after 400 and
+none after 700, and the end taken after 400 was the end after 700 on all
+twelve.
 
 One start is not enough. The note records that little noise behind no lens
 explains a noisy mosaic nearly as well as the noise does, and that a
 search from one start ended there on some frames. Four starts are run, and
-the most probable end is kept: the start itself, plus $6$ on the log-noise,
-plus $0.5$ on the lens, and plus both. The note's own figure for why the
+the end with the least of the sum above is kept: the start itself, plus
+$6$ on the log-noise, plus $0.5$ on the lens, and plus both. The note's own figure for why the
 worse end is rejected: on a mosaic with heavy noise it measures 0.5 dB
 below the other, because a prior that denies the noise lets the colour
 take part of it out of the luminance.
@@ -657,7 +796,148 @@ and $C_2$ are rebuilt from those linear channels by the definitions of
 §2.2 (`mapped`), and the linear channels, divided by the balance and
 scaled to $0 \ldots 65535$, are what the DNG holds. A measured photosite
 comes back: in the curved picture its channel is the curved mosaic, and
-the inverse curve undoes that.
+the inverse curve undoes that. Where the frame's noise differs between
+the colours, the channels between their photosites are lifted before
+they are written (§4.10). The measured photosite is not touched by that.
+
+### 4.9 What is slow in the picture
+
+The demultiplexer assumes a luminance and a colour of mean zero, and it
+gives back as much of a colour as its prior makes probable. Under a prior
+that says the frame has no colour to speak of, the slow colour goes with
+the rest, and what is not taken for colour stays in the luminance as the
+tile's dots. The photosites measure the slow colour themselves, so it is
+taken from them and not from the prior (`separate_held`).
+
+For each colour $c$, with $p_c$ its sampling function of §2.2 and
+$\mathcal{G}$ the Gaussian of $\sigma = 24$ px (`SLOW`; the kernel and the
+borders are those of §4.6),
+
+$$ \bar m_c = \frac{\mathcal{G} * (m\, p_c)}{\mathcal{G} * p_c}, $$
+
+the mean of that colour's photosites around every pixel, under the curve.
+What goes through §4.5 and §4.6 is the rest,
+
+$$ m' = m - \bar m_{c(x, y)}, $$
+
+each photosite less the mean of its own colour. The three means are then
+put back as colour,
+
+$$ \hat C_1 = \hat C_1' + \bar m_G - \frac{\bar m_R + \bar m_B}{2}, \qquad
+   \hat C_2 = \hat C_2' + \frac{\bar m_R - \bar m_B}{2}, $$
+
+and the luminance is that of §4.8 on the mosaic $m$ itself. The second
+step (§4.7) follows on $m$ and on this chrominance. The prior is still
+searched on the mosaic and not on the rest.
+
+The means go out whole, luminance and colour. With the colour alone held
+the level leaks: a prior with much noise takes a share of the level for
+noise, and what red and blue have of that over green goes to $C_2$
+(§4.3). The note's figure on a Kodak picture out of focus under the noise
+of ISO 12800: red and blue 1.6 and 2.6 % of the luminance too dark.
+
+What the width does, by the note: at 12, 24 and 48 px a grey zone plate
+measures 38.8, 47.5 and 52.9 dB and a tinted one 32.4, 32.9 and 32.9 dB.
+With nothing held the grey plate measures 89.8 dB, the search finding
+that it has no colour, and the tinted one 21.2 dB. The means take what
+luminance a picture has at the carriers. Narrower, they take more of the
+photosites' noise as well. On the dark frame of §1.2 the hold alone, with
+the prior still at its walls, gives back 7.6 of the 8.0 %.
+
+### 4.10 The means in light
+
+The separation runs under the sRGB curve, and a mean under a bent curve
+is not the curve's value at the mean. Taken back to light, a value comes
+out the darker the less it scatters, by half the second derivative of
+the way back times the variance it lacks. A photosite scatters with its
+own noise, and its mean in light is the light's. A colour between its
+photosites scatters with the grain the separation has left there, which
+is less than the noise of a red or a blue photosite. It comes back
+darker than its photosites say, red and blue more than green, and the
+picture is green, its shadows most. That does not depend on the prior.
+The note's figures for the separation as it was through 0.99.14: on a
+studio card at ISO 51200 red stands 26 % short of its photosites where
+the card has 0.9 % of white and 4 % short at 8 % of white, on the same
+card at ISO 12800 9 % and 1.5 %, and at ISO 200 no colour is more than
+0.3 % off at any level.
+
+The noise of a high ISO is the light's own, and its variance in light
+goes with the light. What a colour lacks of it between its photosites is
+then one number $A_c$ for the frame, a variance in light for each unit
+of light, and the frame says what it is (`hold_means`). The step is
+taken in light, after $s^{-1}$, on the three channels $X_R$, $X_G$,
+$X_B$ and on the mosaic in light $s^{-1}(m)$, which is the balanced
+mosaic of §3.2.
+
+What a value at the light $\ell$ gains by such a variance is
+
+$$ \gamma(\ell) = \beta\, \rho^2\, \max(\ell, 0), \qquad
+   \beta = \frac{\tfrac12\big(s^{-1}(v - h) + s^{-1}(v + h)\big) - \ell}{h^2}, \qquad
+   \rho = \frac{2h}{s^{-1}(v + h) - s^{-1}(v - h)}, $$
+
+with $v = s(\ell)$ and $h = 0.02$. $\beta$ is half the second derivative
+of the way back and $\rho$ is the slope of the curve, which takes a
+variance in light under the curve. Under the sRGB curve, above its
+straight foot, a colour is then short by nearly the same light at every
+level, and the note finds the frames so: on the dark frame of §1.2 red
+is short by 1.5 to $1.9 \times 10^{-4}$ of white from 0.5 to 2.9 % of
+white.
+
+The frame is cut into blocks of 48 px, eight tiles, from its origin; a
+remainder at the right and at the bottom is not looked at. For a colour
+$c$ and a block, with the sums over the block,
+
+- the shortfall is the mean of the mosaic in light over the photosites
+  of $c$, less the mean of $X_c$ over all its pixels;
+- the gain is the sum of $\gamma(X_c)$ over the pixels that are not
+  photosites of $c$, divided by $48^2$;
+- the scatter is the variance of the mosaic in light over the photosites
+  of $c$, not below $0$, divided by their mean. A block is left out of the
+  scatter when that mean is not positive, or when one of those photosites
+  reaches $0.9$ (`BURNT`) of the brightest photosite of $c$ in the
+  frame: burnt photosites do not scatter.
+
+Blocks whose gain is not positive are dropped. $A_c$ is the number the
+blocks are off by the least, each counted as it is and not by its
+square: the blocks are ordered by shortfall over gain, and the number is
+that quotient of the first block at which the gains summed so far reach
+half of their total, a median weighed by the gain. Least squares was
+tried. A block with an edge in it counts there by the square of what the
+edge puts between the photosites of one colour and all pixels, and the
+number came out above the noise itself.
+
+What a colour lacks between its photosites is variance its photosites
+have. It cannot be more than they have, and not less than nothing. What
+they have is the scatter above where it is least: of the blocks with a
+scatter, ordered, the one at a twentieth of their count (`FLATTEST`), or
+$0$ where no block has one. $A_c$ is clamped between $0$ and that. Then
+at every pixel that is not a photosite of $c$,
+
+$$ X_c \mathrel{+}= A_c\, \gamma(X_c). $$
+
+A photosite's own colour stays as measured.
+
+The step is taken only where the search found the noise to differ
+between the colours, $w_R \ne 1$ or $w_B \ne 1$ in the prior found. A
+sharp picture without noise lacks variance between its photosites as
+well, the detail that is not found there, and that does not go with the
+light and is not all over the frame. The note's figure: lifted by it the
+Kodak pictures lose 0.02 dB. The Kodak benchmark has no balance, so its
+prior has one noise and it is not lifted.
+
+The search finds such a difference in frames with hardly any noise as
+well, and that is what the clamp is for. On three such frames the note
+records that the blocks say 3.1, 2.6 and $10.4 \times 10^{-4}$ for red
+where the red photosites have 0.8, 0.8 and $0.7 \times 10^{-4}$. Under
+noise the clamp is not reached: red has 7.2 of $11.0 \times 10^{-4}$ on
+the dark frame of §1.2, 95 of 107 on the card at ISO 51200 and 4.6 of
+7.0 on a frame at ISO 4000. A number below nothing, green's
+$-3.4 \times 10^{-4}$ on that card, becomes nothing.
+
+What is left, by the note: on the card at ISO 51200 red is 7 % short at
+0.9 % of white and 0.2 % at 8 % of white, and at ISO 12800 3 % and
+0.3 %. A burnt area does not scatter and is lifted with the rest, by
+$0.29$ of the number, which is 0.3 % of white at ISO 51200.
 
 ---
 
@@ -686,7 +966,9 @@ about five seconds, file to TIFF. The darkroom plans
 300 bytes of that conversion per photosite, which is 7.8 GB at
 26 million photosites; the peaks measured were 7.2 to 7.8 GB. Files are
 converted one at a time. Those are
-capacity figures, not scores.
+capacity figures, not scores. They were measured with 0.99.14. With
+0.99.15 a 24-megapixel file that took 40 seconds takes 48 to 49 on that
+machine, a fifth more, and its peak is not higher.
 
 ---
 
@@ -699,14 +981,21 @@ This text does not recompute them. Per-picture scores of the seven methods
 the page draws are on the page, for the Kodak set. The McMaster pictures
 are not shown, and that part of the page gives their means only.
 
+The page, and with it the tables of §6.2 and §6.3 and the leads in the
+abstract, were measured with the separation of 0.99.14. They have not
+been measured again with 0.99.15. What the same bench gives for the Kodak
+set with 0.99.15 is in §6.4, with what was measured on camera frames.
+
 ### 6.1 Benchmark
 
 Kodak set, 24 pictures. 8-bit sRGB, linearised, sampled through the `FUJI`
 tile, quantised to 16 bit with white at $65535$. The same samples go to
 this demosaic and, as a CFA DNG, to RawTherapee 5.11. The balance is
 $1, 1, 1$. The separation is the path of §3–4: the sRGB curve, the searched
-prior, the bank, the second step, then back to linear light. Nothing is
-treated as burnt out. CPSNR, and the PSNR of red, green and blue, are in
+prior, the bank, the second step, then back to linear light. Since
+0.99.15 the slow picture is held as well (§4.9). With a balance of
+$1, 1, 1$ the noise is one for all three colours and nothing is lifted
+(§4.4, §4.10). Nothing is treated as burnt out. CPSNR, and the PSNR of red, green and blue, are in
 dB on sRGB-encoded values $0 \ldots 255$, and 16 px of the picture's edge
 are left out. The frame of §3.1 already drops a few pixels, and the inset
 is what remains of those 16 inside the frame.
@@ -882,6 +1171,64 @@ Converter, Capture One, the 3-pass and the 3-pass with suppression 3. The
 1-pass and the same-colour average are part of the same measurement and
 are not drawn.
 
+### 6.4 Since 0.99.15
+
+The same bench on the Kodak set, the pictures as they stand, with the
+separation of 0.99.15 (`xtrans-kodak`):
+
+| Method | CPSNR | R | G | B | leads |
+|---|---|---|---|---|---|
+| Mimizan, 0.99.15 | 39.85 | 39.22 | 42.33 | 38.87 | 24/24 |
+| Mimizan, 0.99.14 | 39.81 | 39.19 | 42.30 | 38.82 | 24/24 |
+
+`leads` is against the three Markesteijn settings and the same-colour
+average, which that run measures beside it. Twelve pictures are higher
+than they were and eleven lower, between $-0.30$ dB on kodim01 and
+$+0.49$ dB on kodim12. The other programs of §6.1 and the McMaster set
+were not run again.
+
+The change was not made for these pictures. It was made for camera
+frames under noise, and what follows are the note's figures, measured on
+the mosaic with no original to compare with. Each colour's mean over a
+block of 24 px is taken from its own photosites for the mosaic and from
+all pixels for the picture. The colour in the blocks is the sum of
+$|C_1| + |C_2|$ of those means over the sum of their luminance. The
+colour finer than the blocks is the same sum per pixel, of what $C_1$
+and $C_2$ differ by from their block's mean.
+
+| Frame | Measure | 0.99.14 | 0.99.15 | Mosaic |
+|---|---|---|---|---|
+| X-T2, ISO 12800, dark, most of it out of focus | colour in the blocks | 1.4 % | 7.6 % | 8.0 % |
+| X-T2, studio card, ISO 51200 | colour finer than the blocks | 16.6 % | 8.6 % | |
+| X-T2, studio card, ISO 51200 | red short of its photosites at 0.9 % of white | 26 % | 7 % | |
+
+The first frame is the one the search stood at its walls on (§1.2). On
+the card the colour finer than the blocks is noise that was taken for
+colour. A card of the same series at ISO 200 ends with $\kappa = 0$, and
+its colour finer than the blocks is 4.4 % before and after.
+
+What it costs and brings where there is an original: the Kodak pictures
+behind a lens of $\sigma = 0.75$ px, with noise whose variance goes with
+the light as it was measured on an X-T2, and that camera's balance. The
+figures are means over the set and were measured before the clamp of
+§4.10 was added. The CPSNR is in the note; the colour's error and the
+walls are of the same runs. The colour's error is the root mean square
+error of $C_1$ and $C_2$ over the mean luminance.
+
+| Picture and noise | CPSNR, 0.99.14 | 0.99.15 | Colour's error, 0.99.14 | 0.99.15 |
+|---|---|---|---|---|
+| sharp, ISO 12800 | 35.36 | 35.47 | 7.2 % | 6.9 % |
+| sharp, ISO 51200 | 26.72 | 26.13 | 19.5 % | 16.0 % |
+| sharp and dark, ISO 12800 | 35.05 | 34.75 | 13.2 % | 11.4 % |
+| dark and blurred but for a disc, ISO 12800 | 35.61 | 34.91 | 13.0 % | 8.3 % |
+| the same at 0.3 of the contrast | 33.38 | 35.12 | 17.7 % | 7.4 % |
+| no noise | 53.36 | 53.35 | | |
+
+The CPSNR falls in three of the five rows with noise, by 0.3 to 0.7 dB,
+and the colour's error falls in all five. In the fourth row the prior of
+0.99.14 stood at a wall on 22 of the 24 pictures, in the fifth on all,
+and in the second on 16. With 0.99.15 it is 2, 1 and none.
+
 ---
 
 ## 7. Implementation notes
@@ -903,6 +1250,10 @@ are not drawn.
   when both set-counts are multiples of the stride.
 - The second step's trust and the roughness weight are ordinary multiplies
   of the chrominance. They do not re-enter the 36×36 solve.
+- The three means of §4.9 are six Gaussians of $\sigma = 24$ px on the
+  frame, and §4.10 is a few passes over the frame for each colour.
+  Neither enters the 36×36 solve. The noise of red and blue does: it is in $G$,
+  so it is factored with the rest, once per prior.
 - The darkroom writes the DNG once, beside the RAF, and opens the DNG
   after that. A later open does not run this estimator again unless the
   other reading is asked for, which writes the same DNG over again.
@@ -931,9 +1282,33 @@ are not drawn.
   One's figures are with its fixed grain subtracted (§6.1).
 - The Kodak and McMaster figures are re-mosaicked charts. They have no
   lens of their own. No camera chart is in this paper.
-- Two cameras have been tried as files, an X-Pro3 and
-  an X-E3. A RAF that rawler reads and whose tile is an X-Trans tile should
-  convert; that has not been a census of Fuji bodies.
+- Two cameras were tried as files when this was first written, an X-Pro3
+  and an X-E3. For 0.99.15 the search and the separation were run on 49
+  files of 35 cameras, 36 of them samples of raw.pixls.us and 13 of
+  test charts. A RAF
+  that rawler reads and whose tile is an X-Trans tile should convert;
+  that has not been a census of Fuji bodies.
+- The two holds of §4.4 are habits of the frames they were measured on,
+  not a law. A frame whose colour is far from the usual and which is
+  noisy enough for the mosaic to say little about it is pulled toward
+  the usual.
+- $\kappa$ ends at $2$, as high as it is searched, on 14 of those 49
+  files and at $0$ on 10. The 14 have a noise below $0.09$, where the
+  five frames from ISO 4000 on have $1.8$ to $214$ and end between $1.1$
+  and $1.4$. On a frame with hardly any noise, what the prior calls
+  noise is partly the picture's finest detail, and $\kappa$ there is not
+  a measurement of the sensor.
+- The lift of §4.10 is one number for a colour and a frame. It assumes
+  the missing variance goes with the light, which is so for photon noise
+  and not for detail. The clamp keeps detail from being lifted as noise
+  where a frame has a flat twentieth. A frame without one, and with
+  hardly any noise, keeps the number its detail gives, up to what its
+  photosites differ by there. On the card at ISO 51200 the clamp leaves
+  green 1.6 % above its photosites at 0.9 % of white, for 1.3 % without.
+- On Kodak pictures under heavy noise, three of the five cases measure
+  0.3 to 0.7 dB lower than with 0.99.14 (§6.4). On one camera frame of the 49,
+  with a third of its luminance as fine colour, the picture's mean
+  colour is 0.4 % of the luminance off the mosaic's, for 0.2 % before.
 - Highlights above the ceiling are either cut, or kept without the prior
   having seen them (§3.3). There is no highlight reconstruction beyond
   that.
@@ -993,17 +1368,28 @@ input:  X-Trans RAF, 6×6 tile, black levels, white level, as-shot WB
 5.  curve := sRGB                                                   §3.4
     prior is fit on curve(cut)
     separation sees curve(m) if highlights are kept, else curve(cut)
-6.  start := Prior::default with lens 0.3
+6.  start := Prior::default with lens 0.3,
+             noise_rb := (balance of red, balance of blue)
     prior := fit_prior(seen, tile, XParams::default, start,
-                       stride 8, all six free)                      §4.4
+                       stride 8, all six free, and the power of the
+                       balance in the noise where there is a balance;
+                       the two holds; 400 rounds, four starts)      §4.4
 7.  bank := the found prior, ×{1/16, 1/4, 4, 16} colour,
             eight directions at 4× colour,
             eight line priors                                       §4.5
-8.  (C1, C2) := separate_bank(seen, tile, bank, Selection::default) §4.6
-9.  refine once, Refine::default                                    §4.7
+8.  means := each colour's photosites under a Gaussian of 24 px     §4.9
+    rest := seen − the mean of each photosite's own colour
+    (C1, C2) := separate_bank(rest, tile, bank, Selection::default) §4.6
+    C1 += mean_G − (mean_R + mean_B)/2;  C2 += (mean_R − mean_B)/2
+    L := seen − C1·pg − C2·pd                                       §4.8
+9.  refine once, Refine::default, on seen                           §4.7
 10. channels := rgb(); each channel := sRGB⁻¹(channel)
     L, C1, C2 := the definitions of §2.2 on those channels          §4.8
-11. written := clamp(channel / balance × 65535, 0, 65535)
+11. if the prior's noise_rb is not (1, 1):
+    each channel, where it is not its own photosite,
+    += A_c · γ(channel), A_c from the blocks of 48 px,
+    clamped to 0 … the scatter of the colour's own photosites       §4.10
+12. written := clamp(channel / balance × 65535, 0, 65535)
     DNG, 16 bit × 3, lossless, as-shot neutral and matrices in the tags
 ```
 
@@ -1016,5 +1402,6 @@ when `lmmse` is set, which the bank sets for every prior.
 
 The Kodak benchmark is steps 5–10 with the balance omitted, the ceiling
 omitted, and the mosaic already equal to the linear picture quantised to
-16 bit. The page that draws the pixel-sharp condition is
+16 bit. With no balance, `noise_rb` stays $(1, 1)$: the search has its
+six coordinates and step 11 is not taken. The page that draws the pixel-sharp condition is
 [here](https://draganito.github.io/mimizan/xtrans/pixel/).

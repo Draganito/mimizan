@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.99.14"
+version = "0.99.15"
 edition = "2021"
 rust-version = "1.88"
 license = "GPL-3.0-or-later"

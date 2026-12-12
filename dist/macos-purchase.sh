@@ -13,4 +13,4 @@
 # Cargo.toml, so a version that went out free is not forgotten.
 # The receipt is read on macOS 13 and later.
 PURCHASE=0
-GRANTED_THROUGH=0.99.14
+GRANTED_THROUGH=0.99.15
