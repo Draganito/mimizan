@@ -28,15 +28,36 @@ jobs:
         run: cargo clippy --release --all-targets -- -D warnings
       - name: Tests
         run: cargo test --release --workspace
+      # The programs of a store package: built without the default
+      # features, so without the demosaics of others (`ports`).
+      - name: Clippy, without the demosaics of others
+        run: cargo clippy --release -p mimizan-cli -p mimizan-gui --no-default-features --all-targets -- -D warnings
+      - name: Tests, without the demosaics of others
+        run: cargo test --release -p mimizan-cli -p mimizan-gui --no-default-features
       # The purchase, with a store that never answers, so it stays ready.
       # The package macos-store.yml uploads leaves it out while
-      # dist/macos-purchase.sh has PURCHASE=0.
+      # dist/macos-purchase.sh has PURCHASE=0. A window that sells is
+      # built without `ports`, and with them it does not compile.
       - name: Clippy, the store build
-        run: cargo clippy --release -p mimizan-gui --features store --all-targets -- -D warnings
+        run: cargo clippy --release -p mimizan-gui --no-default-features --features store --all-targets -- -D warnings
       - name: Tests, the store build
-        run: cargo test --release -p mimizan-gui --features store
+        run: cargo test --release -p mimizan-gui --no-default-features --features store
+      - name: The purchase and the demosaics of others do not build together
+        run: |
+          if cargo check --release -p mimizan-gui --features store; then
+            echo "ERROR: the window built with both the purchase and the demosaics of others"
+            exit 1
+          fi
       - name: Synthetic bench (smoke)
         run: cargo run --release -p mimizan-cli -- measure synth --size 512
+      # The built programs are looked at: the download's window has the
+      # six, and the programs of a store package have none.
+      - name: The demosaics of others are in the download and in no store package
+        run: |
+          cargo build --release -p mimizan-cli -p mimizan-gui
+          bash dist/check_ports.sh with target/release/mimizan-gui
+          cargo build --release -p mimizan-cli -p mimizan-gui --no-default-features
+          bash dist/check_ports.sh without target/release/mimizan target/release/mimizan-gui
 
   windows:
     runs-on: windows-latest
@@ -62,6 +83,18 @@ jobs:
           & dist/check_windows_exe.ps1 -Path target/release/mimizan.exe -Kind console
           & dist/check_windows_exe.ps1 -Path target/release/mimizan-gui.exe -Kind gui
           & dist/check_windows_exe.ps1 -Path target/release/mimizan-compare.exe -Kind gui
+          & dist/check_ports.ps1 -Path target/release/mimizan-gui.exe -Ports with
+      # Last, because it replaces the two programs above. The Store
+      # package is built this way (dist/make_msix.ps1).
+      - name: The Store programs hold none of the demosaics of others
+        shell: pwsh
+        run: |
+          cargo clippy --release -p mimizan-cli -p mimizan-gui --no-default-features --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release -p mimizan-cli -p mimizan-gui --no-default-features
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & dist/check_ports.ps1 -Path target/release/mimizan.exe -Ports without
+          & dist/check_ports.ps1 -Path target/release/mimizan-gui.exe -Ports without
 
   macos:
     # Hosted macOS runners are Apple silicon. The job refuses an Intel machine.
@@ -94,6 +127,7 @@ jobs:
             echo "ERROR: the window built without the store feature links StoreKit"
             exit 1
           fi
+          bash dist/check_ports.sh with target/release/mimizan-gui
       - name: App bundle starts the window
         run: |
           version=$(target/release/mimizan --version | awk '{print $2}')
@@ -106,16 +140,25 @@ jobs:
           bash dist/check_macos_links.sh \
             "$RUNNER_TEMP/Mimizan Lab.app/Contents/MacOS/mimizan" \
             "$RUNNER_TEMP/Mimizan Lab.app/Contents/MacOS/mimizan-gui"
-      # Last, because it replaces the window above. The purchase is Swift,
+      # After the bundle, because it replaces the window above. The Mac App
+      # Store package is this window while dist/macos-purchase.sh has
+      # PURCHASE=0: no purchase, and none of the demosaics of others.
+      - name: The store window holds none of the demosaics of others
+        run: |
+          cargo clippy --release -p mimizan-cli -p mimizan-gui --no-default-features --all-targets -- -D warnings
+          cargo build --release -p mimizan-cli -p mimizan-gui --no-default-features
+          bash dist/check_ports.sh without target/release/mimizan target/release/mimizan-gui
+      # Last, because it replaces that window. The purchase is Swift,
       # compiled and linked here so it stays ready to ship. The package
       # macos-store.yml uploads leaves it out while dist/macos-purchase.sh
-      # has PURCHASE=0.
+      # has PURCHASE=0. It is built without `ports`, as every store window.
       - name: The store build compiles, links and carries the purchase
         env:
           MACOSX_DEPLOYMENT_TARGET: "12.0"
         run: |
-          cargo clippy --release -p mimizan-gui --features store --all-targets -- -D warnings
-          cargo build --release -p mimizan-gui --features store
+          cargo clippy --release -p mimizan-gui --no-default-features --features store --all-targets -- -D warnings
+          cargo build --release -p mimizan-gui --no-default-features --features store
           bash dist/check_macos_links.sh target/release/mimizan-gui
           otool -L target/release/mimizan-gui | grep -c 'StoreKit\.framework'
           nm target/release/mimizan-gui | grep -c '_mimizan_store_purchase'
+          bash dist/check_ports.sh without target/release/mimizan-gui

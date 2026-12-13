@@ -59,6 +59,9 @@ else
     [[ "$PURCHASE" == 0 ]] || { echo "ERROR: the purchase is on and $GUI was built without it. Build with dist/make_release_macos.sh --app-store" >&2; exit 1; }
 fi
 [[ -f "$ENTITLEMENTS" ]] || { echo "ERROR: $ENTITLEMENTS missing" >&2; exit 1; }
+# The demosaics of others are not in a store package. A window left over
+# from the download's build is refused.
+"$PROJECT_DIR/dist/check_ports.sh" without "$CLI" "$GUI"
 
 VERSION=$("$CLI" --version | awk '{print $2}')
 [[ -n "$VERSION" ]] || { echo "ERROR: could not read version" >&2; exit 1; }

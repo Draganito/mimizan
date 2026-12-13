@@ -7,7 +7,9 @@
 #   dist/mimizan-<version>-x86_64-linux.tar.gz       the same as a plain tarball
 #
 # mimizan-compare is the loupe. It is built and packed with the download.
-# The Store packages are made elsewhere and do not carry it.
+# The Store packages are made elsewhere and do not carry it. They are
+# built without the demosaics of others (the `ports` feature), which the
+# download has.
 #
 # Usage:  dist/make_release.sh [--skip-build]
 #
@@ -29,6 +31,9 @@ for b in "$CLI" "$GUI" "$COMPARE"; do
     [[ -x "$b" ]] || { echo "ERROR: $b missing"; exit 1; }
     echo "==> binary: $b ($(du -h "$b" | cut -f1))"
 done
+# The download carries the demosaics of others. A window built for a
+# store package does not, and is not packed here.
+"$PROJECT_DIR/dist/check_ports.sh" with "$GUI"
 
 VERSION=$("$CLI" --version | awk '{print $2}')
 [[ -n "$VERSION" ]] || { echo "ERROR: could not read version"; exit 1; }

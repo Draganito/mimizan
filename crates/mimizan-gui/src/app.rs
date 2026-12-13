@@ -904,18 +904,32 @@ fn opening_memory(
             } else if bayer_demosaic {
                 let develop =
                     mimizan_core::pipeline::develop_memory(w, h, mimizan_core::decode::SensorKind::Rgb);
-                if lmmse {
-                    develop.saturating_add(mimizan_cli::lmmse::working_bytes(w, h))
-                } else if dht {
-                    develop.saturating_add(mimizan_cli::dht::working_bytes(w, h))
-                } else {
-                    develop
-                }
+                develop.saturating_add(bayer_working_bytes(lmmse, dht, w, h))
             } else {
                 develop_memory_of_size(w, h)
             }
         })
         .or(current)
+}
+
+/// Bytes a Bayer demosaic holds while it works, on top of the
+/// development: the working planes of LMMSE and of DHT. The others
+/// hold none.
+#[cfg(feature = "ports")]
+fn bayer_working_bytes(lmmse: bool, dht: bool, w: usize, h: usize) -> u64 {
+    if lmmse {
+        mimizan_cli::lmmse::working_bytes(w, h)
+    } else if dht {
+        mimizan_cli::dht::working_bytes(w, h)
+    } else {
+        0
+    }
+}
+
+/// A build without the demosaics of others runs none of them.
+#[cfg(not(feature = "ports"))]
+fn bayer_working_bytes(_lmmse: bool, _dht: bool, _w: usize, _h: usize) -> u64 {
+    0
 }
 
 /// AMaZE, RCD, LMMSE, DCB and DHT are one choice. A settings file that
@@ -1394,12 +1408,16 @@ impl App {
         let persisted = loaded.settings;
         let unread_settings = loaded.unread;
         let strip_height = persisted.strip_height.unwrap_or(STRIP_HEIGHT).clamp(STRIP_MIN_H, STRIP_MAX_H);
+        // The demosaics of others are in the downloads and not in a store
+        // package. Without them a setting that asks for one is read as
+        // off: a Bayer file is the separation, X-Trans the program's own.
+        let ported = cfg!(feature = "ports");
         let (bayer_amaze, bayer_rcd, bayer_lmmse, bayer_dcb, bayer_dht) = one_bayer_demosaic(
-            persisted.bayer_amaze.unwrap_or(false),
-            persisted.bayer_rcd.unwrap_or(false),
-            persisted.bayer_lmmse.unwrap_or(false),
-            persisted.bayer_dcb.unwrap_or(false),
-            persisted.bayer_dht.unwrap_or(false),
+            ported && persisted.bayer_amaze.unwrap_or(false),
+            ported && persisted.bayer_rcd.unwrap_or(false),
+            ported && persisted.bayer_lmmse.unwrap_or(false),
+            ported && persisted.bayer_dcb.unwrap_or(false),
+            ported && persisted.bayer_dht.unwrap_or(false),
         );
         // The separation is the one set of bands. A saved demosaic is the
         // one reading that is not that separation.
@@ -1430,7 +1448,7 @@ impl App {
             bayer_dcb,
             bayer_dht,
             pixel_sharp,
-            xtrans_markesteijn: persisted.xtrans_markesteijn.unwrap_or(false),
+            xtrans_markesteijn: ported && persisted.xtrans_markesteijn.unwrap_or(false),
             xtrans_passes: if persisted.xtrans_passes == Some(1) { 1 } else { 3 },
             xtrans_suppression: persisted.xtrans_suppression.unwrap_or(0).min(5),
             xtrans_pending: false,
@@ -5054,7 +5072,17 @@ impl App {
         let Some(s) = self.session.clone() else {
             ui.label("Open a RAW file or drop it here.");
             ui.add_space(8.0);
-            ui.label(RichText::new("Bayer sensors: Nikon Z f (NEF) and other rawler-supported cameras, in either process, the monochrome negative or the three-colour plate. Monochrome sensors (DNG without CFA) pass through without separation, and so does a linear DNG, which has its three channels already. A Fuji X-Trans RAF is written out as that kind of DNG the first time it is opened. The demosaic is this program's own, and Markesteijn is the other reading, in Development: 1-pass or 3-pass, and on the 3-pass a false-colour suppression from 0 to 5. Switching writes that same DNG again, once the control is released. A Bayer file opens on the separation, the bands measured for a pixel-sharp picture, every pixel a sum of photosites. That is the only separation. *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic* and *DHT demosaic* are there so a Bayer file can be set beside the separation, and if you would rather take a demosaicer's path. One of them can be on, and they stay off until one is turned on. Nothing is written beside the RAW.").weak());
+            // The sentences on the demosaics of others are in the build
+            // that has them.
+            let mut text = String::from("Bayer sensors: Nikon Z f (NEF) and other rawler-supported cameras, in either process, the monochrome negative or the three-colour plate. Monochrome sensors (DNG without CFA) pass through without separation, and so does a linear DNG, which has its three channels already. A Fuji X-Trans RAF is written out as that kind of DNG the first time it is opened.");
+            #[cfg(feature = "ports")]
+            text.push_str(" The demosaic is this program's own, and Markesteijn is the other reading, in Development: 1-pass or 3-pass, and on the 3-pass a false-colour suppression from 0 to 5. Switching writes that same DNG again, once the control is released.");
+            #[cfg(not(feature = "ports"))]
+            text.push_str(" The demosaic is this program's own.");
+            text.push_str(" A Bayer file opens on the separation, the bands measured for a pixel-sharp picture, every pixel a sum of photosites. That is the only separation.");
+            #[cfg(feature = "ports")]
+            text.push_str(" *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic* and *DHT demosaic* are there so a Bayer file can be set beside the separation, and if you would rather take a demosaicer's path. One of them can be on, and they stay off until one is turned on. Nothing is written beside the RAW.");
+            ui.label(RichText::new(text).weak());
             return;
         };
         let n = &s.negative;
@@ -5214,49 +5242,25 @@ impl App {
                     );
                     return;
                 }
-                if self.xtrans_ours || self.xtrans_mosaic {
-                    self.xtrans_box(ui, &s);
-                }
-                if !s.is_channels() || s.from_amaze || s.from_rcd || s.from_lmmse || s.from_dcb || s.from_dht {
-                    self.bayer_demosaic_box(ui, &s);
+                // The choice of another demosaic. A store package has none
+                // to choose, and shows neither box.
+                #[cfg(feature = "ports")]
+                {
+                    if self.xtrans_ours || self.xtrans_mosaic {
+                        self.xtrans_box(ui, &s);
+                    }
+                    if !s.is_channels()
+                        || s.from_amaze
+                        || s.from_rcd
+                        || s.from_lmmse
+                        || s.from_dcb
+                        || s.from_dht
+                    {
+                        self.bayer_demosaic_box(ui, &s);
+                    }
                 }
                 ui.label(RichText::new("Changes here recompute the picture.").weak());
-                ui.label(
-                    RichText::new(if s.from_amaze {
-                        "AMaZE demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
-                    } else if s.from_rcd {
-                        "RCD demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
-                    } else if s.from_lmmse {
-                        "LMMSE demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
-                    } else if s.from_dcb {
-                        "DCB demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
-                    } else if s.from_dht {
-                        "DHT demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
-                    } else if self.xtrans_mosaic && self.xtrans_markesteijn {
-                        "Markesteijn demosaic: the other reading of this X-Trans mosaic. Nothing is written beside the file."
-                    } else if self.xtrans_mosaic {
-                        "This program's X-Trans demosaic, computed as this file opened. Nothing is written beside it. Markesteijn is the other reading."
-                    } else if self.xtrans_ours && self.xtrans_markesteijn {
-                        "Markesteijn demosaic: the other reading of this X-Trans file. The DNG beside the RAF is written again, and the view stays."
-                    } else if self.xtrans_ours {
-                        "This program's X-Trans demosaic, written out as the DNG beside the RAF. Markesteijn is the other reading."
-                    } else if s.is_channels() {
-                        "The file's three channels: nothing to separate, the mask does not apply."
-                    } else if self.bayer_amaze {
-                        "AMaZE demosaic: three colour values a pixel, computed as this file opens. Nothing is written beside it."
-                    } else if self.bayer_rcd {
-                        "RCD demosaic: three colour values a pixel, computed as this file opens. Nothing is written beside it."
-                    } else if self.bayer_lmmse {
-                        "LMMSE demosaic: three colour values a pixel, computed as this file opens. Nothing is written beside it."
-                    } else if self.bayer_dcb {
-                        "DCB demosaic: three colour values a pixel, computed as this file opens. Nothing is written beside it."
-                    } else if self.bayer_dht {
-                        "DHT demosaic: three colour values a pixel, computed as this file opens. Nothing is written beside it."
-                    } else {
-                        "Separation: every pixel a sum of photosites."
-                    })
-                    .weak(),
-                );
+                ui.label(RichText::new(self.reading_line(&s)).weak());
                 ui.horizontal(|ui| {
                     egui::ComboBox::from_id_salt("white balance")
                         .selected_text(match self.wb_choice {
@@ -5317,9 +5321,64 @@ impl App {
         ui.collapsing("CPU", |ui| self.cpu_section(ui));
     }
 
+    /// What the picture on the stage is: the demosaic that made it, the
+    /// file's own three channels, or the separation.
+    #[cfg(feature = "ports")]
+    fn reading_line(&self, s: &Session) -> &'static str {
+        if s.from_amaze {
+            "AMaZE demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
+        } else if s.from_rcd {
+            "RCD demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
+        } else if s.from_lmmse {
+            "LMMSE demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
+        } else if s.from_dcb {
+            "DCB demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
+        } else if s.from_dht {
+            "DHT demosaic: three colour values a pixel, computed as this file opened. Nothing is written beside it."
+        } else if self.xtrans_mosaic && self.xtrans_markesteijn {
+            "Markesteijn demosaic: the other reading of this X-Trans mosaic. Nothing is written beside the file."
+        } else if self.xtrans_mosaic {
+            "This program's X-Trans demosaic, computed as this file opened. Nothing is written beside it. Markesteijn is the other reading."
+        } else if self.xtrans_ours && self.xtrans_markesteijn {
+            "Markesteijn demosaic: the other reading of this X-Trans file. The DNG beside the RAF is written again, and the view stays."
+        } else if self.xtrans_ours {
+            "This program's X-Trans demosaic, written out as the DNG beside the RAF. Markesteijn is the other reading."
+        } else if s.is_channels() {
+            "The file's three channels: nothing to separate, the mask does not apply."
+        } else if self.bayer_amaze {
+            "AMaZE demosaic: three colour values a pixel, computed as this file opens. Nothing is written beside it."
+        } else if self.bayer_rcd {
+            "RCD demosaic: three colour values a pixel, computed as this file opens. Nothing is written beside it."
+        } else if self.bayer_lmmse {
+            "LMMSE demosaic: three colour values a pixel, computed as this file opens. Nothing is written beside it."
+        } else if self.bayer_dcb {
+            "DCB demosaic: three colour values a pixel, computed as this file opens. Nothing is written beside it."
+        } else if self.bayer_dht {
+            "DHT demosaic: three colour values a pixel, computed as this file opens. Nothing is written beside it."
+        } else {
+            "Separation: every pixel a sum of photosites."
+        }
+    }
+
+    /// The same line in a build without the demosaics of others: X-Trans
+    /// is the program's own demosaic, a Bayer file the separation.
+    #[cfg(not(feature = "ports"))]
+    fn reading_line(&self, s: &Session) -> &'static str {
+        if self.xtrans_mosaic {
+            "This program's X-Trans demosaic, computed as this file opened. Nothing is written beside it."
+        } else if self.xtrans_ours {
+            "This program's X-Trans demosaic, written out as the DNG beside the RAF."
+        } else if s.is_channels() {
+            "The file's three channels: nothing to separate, the mask does not apply."
+        } else {
+            "Separation: every pixel a sum of photosites."
+        }
+    }
+
     /// *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic*
     /// and *DHT demosaic*. One of them is on at a time. All off, the file
     /// is the separation, the pixel-sharp bands. The RAW stays the file.
+    #[cfg(feature = "ports")]
     fn bayer_demosaic_box(&mut self, ui: &mut egui::Ui, s: &Session) {
         let mut amaze = self.bayer_amaze;
         let mut rcd = self.bayer_rcd;
@@ -5427,6 +5486,7 @@ impl App {
     /// RAF is written again, and the view stays where it is. A 1-pass has
     /// no false-colour suppression. The writing waits until the pointer is
     /// up, so dragging the slider is one demosaic.
+    #[cfg(feature = "ports")]
     fn xtrans_box(&mut self, ui: &mut egui::Ui, s: &Session) {
         let mut on = self.xtrans_markesteijn;
         let mut passes = if self.xtrans_passes == 1 { 1u8 } else { 3 };
@@ -10142,15 +10202,26 @@ mod crop_drag_tests {
         assert!(writing > small * 3, "{writing} vs {small}");
         let markesteijn =
             opening_memory(Some((6048, 4032, true)), Some(small), false, false, false, true).unwrap();
-        assert!(markesteijn < writing, "{markesteijn} vs {writing}");
         let amaze =
             opening_memory(Some((6048, 4032, false)), Some(small), true, false, false, false).unwrap();
         assert!(amaze > small, "{amaze} vs {small}");
         assert!(amaze < writing, "{amaze} vs {writing}");
         let lmmse = opening_memory(Some((6048, 4032, false)), Some(small), true, true, false, false).unwrap();
-        assert!(lmmse > amaze, "{lmmse} vs {amaze}");
         let dht = opening_memory(Some((6048, 4032, false)), Some(small), true, false, true, false).unwrap();
-        assert!(dht > amaze, "{dht} vs {amaze}");
+        #[cfg(feature = "ports")]
+        {
+            assert!(markesteijn < writing, "{markesteijn} vs {writing}");
+            assert!(lmmse > amaze, "{lmmse} vs {amaze}");
+            assert!(dht > amaze, "{dht} vs {amaze}");
+        }
+        // A store package has the one X-Trans reading, and no demosaic
+        // whose working planes would count.
+        #[cfg(not(feature = "ports"))]
+        {
+            assert_eq!(markesteijn, writing);
+            assert_eq!(lmmse, amaze);
+            assert_eq!(dht, amaze);
+        }
         assert_eq!(opening_memory(None, Some(small), false, false, false, false), Some(small));
         assert_eq!(opening_memory(None, None, true, true, true, false), None);
         assert_eq!(one_bayer_demosaic(true, true, true, true, true), (true, false, false, false, false));

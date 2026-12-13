@@ -23,6 +23,10 @@
 # refuses to package it while the purchase is off. Without either flag
 # nothing is sold and nothing is locked, and the script refuses a window
 # that carries the purchase.
+#
+# The download has the demosaics of others: AMaZE, RCD, LMMSE, DCB, DHT
+# and Markesteijn (the `ports` feature). A store window is built without
+# them, and dist/check_ports.sh looks at what was built either way.
 
 set -euo pipefail
 
@@ -66,14 +70,17 @@ if [[ "$APP_STORE" == 1 ]]; then
 fi
 
 if [[ "$BUILD" == 1 ]]; then
+    # A store window is built without the default features: the demosaics
+    # of others (`ports`) are in the download and not in a store package.
     if [[ "$STORE" == 1 ]]; then
         echo "==> cargo build --profile dist, the Mac App Store window with the purchase"
         (cd "$PROJECT_DIR" && MACOSX_DEPLOYMENT_TARGET=12.0 \
-            cargo build --profile dist -p mimizan-cli -p mimizan-gui --features mimizan-gui/store)
+            cargo build --profile dist -p mimizan-cli -p mimizan-gui --no-default-features \
+                --features mimizan-gui/store)
     elif [[ "$APP_STORE" == 1 ]]; then
         echo "==> cargo build --profile dist, the Mac App Store window"
         (cd "$PROJECT_DIR" && MACOSX_DEPLOYMENT_TARGET=12.0 \
-            cargo build --profile dist -p mimizan-cli -p mimizan-gui)
+            cargo build --profile dist -p mimizan-cli -p mimizan-gui --no-default-features)
     else
         echo "==> cargo build --profile dist"
         (cd "$PROJECT_DIR" && cargo build --profile dist -p mimizan-cli -p mimizan-gui -p mimizan-compare)
@@ -89,6 +96,15 @@ for b in "${bins[@]}"; do
 done
 
 "$PROJECT_DIR/dist/check_macos_links.sh" "${bins[@]}"
+
+# The demosaics of others are in the download and in no store window.
+# The programs are looked at, so a build left over from the other kind
+# is refused here and not packed.
+if [[ "$STORE" == 1 || "$APP_STORE" == 1 ]]; then
+    "$PROJECT_DIR/dist/check_ports.sh" without "$CLI" "$GUI"
+else
+    "$PROJECT_DIR/dist/check_ports.sh" with "$GUI"
+fi
 
 # The purchase is in the Mac App Store window and in no other. StoreKit
 # among the window's frameworks is the sign of it.

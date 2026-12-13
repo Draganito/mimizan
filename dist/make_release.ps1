@@ -5,6 +5,7 @@
 #     mimizan.exe, mimizan-gui.exe, mimizan-compare.exe, cameras/, look/, README, license
 #   dist/mimizan-<version>-x64.msixupload
 #     the Store package (make_msix.ps1), which does not carry the loupe
+#     and is built again without the demosaics of others
 # The programs carry the Visual C++ runtime. mimizan-gui.exe opens no console.
 #
 # Usage:  dist/make_release.ps1 [-SkipBuild]
@@ -41,6 +42,9 @@ foreach ($binary in @($Cli, $Gui, $Compare)) {
 & "$PSScriptRoot\check_windows_exe.ps1" -Path $Cli -Kind console
 & "$PSScriptRoot\check_windows_exe.ps1" -Path $Gui -Kind gui
 & "$PSScriptRoot\check_windows_exe.ps1" -Path $Compare -Kind gui
+# The download carries the demosaics of others. A window built for the
+# Store package does not, and is not packed here.
+& "$PSScriptRoot\check_ports.ps1" -Path $Gui -Ports with
 
 $versionLine = (& $Cli --version | Out-String).Trim()
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -76,5 +80,8 @@ Remove-Item -LiteralPath $Stage -Recurse -Force
 Write-Host "==> $Zip"
 Get-Item -LiteralPath $Zip | Select-Object FullName, Length
 
-& pwsh -NoProfile -STA -ExecutionPolicy Bypass -File "$PSScriptRoot\make_msix.ps1" -SkipBuild
+# The Store package has programs of its own, built without the demosaics
+# of others. It is made after the zip: its build replaces mimizan.exe and
+# mimizan-gui.exe in target\dist.
+& pwsh -NoProfile -STA -ExecutionPolicy Bypass -File "$PSScriptRoot\make_msix.ps1"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

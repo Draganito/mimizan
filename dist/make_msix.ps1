@@ -12,6 +12,12 @@
 # Store account cannot submit an app without a window. mimizan-compare
 # stays in the download zip and is not copied into this package.
 #
+# The two programs are built for this package, without the demosaics of
+# others: AMaZE, RCD, LMMSE, DCB, DHT and Markesteijn are the `ports`
+# feature, which the download has and this build leaves out. The
+# download's programs are not this package's, and check_ports.ps1 refuses
+# them. -SkipBuild takes what an earlier run of this script built.
+#
 # Usage:  pwsh -STA -File dist/make_msix.ps1 [-SkipBuild]
 
 param(
@@ -90,10 +96,13 @@ function Save-Tile([string]$Source, [string]$Dest, [int]$Width, [int]$Height) {
 }
 
 if (-not $SkipBuild) {
-    Write-Host "==> cargo build --profile dist"
+    # Without the default features: the demosaics of others (`ports`) are
+    # in the download and not in this package. The two programs replace
+    # the download's in target\dist, so the zip is made before this runs.
+    Write-Host "==> cargo build --profile dist, the Store programs"
     Push-Location $ProjectDir
     try {
-        cargo build --profile dist -p mimizan-cli -p mimizan-gui
+        cargo build --profile dist -p mimizan-cli -p mimizan-gui --no-default-features
         if ($LASTEXITCODE -ne 0) { throw "ERROR: cargo build failed" }
     } finally {
         Pop-Location
@@ -106,6 +115,10 @@ foreach ($binary in @($Cli, $Gui)) {
 }
 & "$PSScriptRoot\check_windows_exe.ps1" -Path $Cli -Kind console
 & "$PSScriptRoot\check_windows_exe.ps1" -Path $Gui -Kind gui
+# The programs are looked at, so -SkipBuild on the download's programs is
+# refused here and not packed.
+& "$PSScriptRoot\check_ports.ps1" -Path $Cli -Ports without
+& "$PSScriptRoot\check_ports.ps1" -Path $Gui -Ports without
 
 $versionLine = (& $Cli --version | Out-String).Trim()
 if ($LASTEXITCODE -ne 0) { throw "ERROR: mimizan --version failed" }

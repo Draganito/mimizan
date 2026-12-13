@@ -12,19 +12,28 @@ name = "mimizan-gui"
 path = "src/main.rs"
 
 [features]
+default = ["ports"]
+# The demosaics of others in the window: AMaZE, RCD, LMMSE, DCB and DHT
+# for a Bayer file, Markesteijn for X-Trans (mimizan-cli's `ports`). The
+# downloads carry them. The Microsoft Store and the Mac App Store packages
+# are built with --no-default-features: their window offers none of the
+# six and holds none of their code. A setting that asks for one is read
+# as off there.
+ports = ["mimizan-cli/ports"]
 # The purchase: the JPEG at full size is free, the TIFF and the negative
 # are one purchase. The Mac App Store package sets this only while
 # dist/macos-purchase.sh has PURCHASE=1. Every other build, that package
 # while the purchase is off and the Mac download on GitHub among them,
 # is built without it and locks nothing. On Linux and Windows the feature
 # compiles with a store that never answers, so the locked window can be
-# tested.
+# tested. A window that sells is never built with `ports` (main.rs).
 store = ["mimizan-mac/store"]
 
 [dependencies]
 mimizan-core = { path = "../mimizan-core" }
-# AMaZE, RCD, LMMSE, DCB and DHT, computed as a Bayer file opens.
-mimizan-cli = { path = "../mimizan-cli" }
+# An X-Trans mosaic opened in memory. With `ports`, AMaZE, RCD, LMMSE, DCB
+# and DHT as well, computed as a Bayer file opens.
+mimizan-cli = { path = "../mimizan-cli", default-features = false }
 # The X-Trans conversion. The desktop writes its DNG and then opens that
 # file on the ordinary linear path. Pinned to the measured program.
 mimizan-lab-xtrans.workspace = true

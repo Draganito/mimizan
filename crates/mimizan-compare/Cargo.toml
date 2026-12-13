@@ -13,7 +13,10 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
-mimizan-cli = { path = "../mimizan-cli" }
+# The loupe sets a file beside the demosaics of others, so it has them
+# (`ports`, a default feature). It is in the downloads and in no store
+# package.
+mimizan-cli = { path = "../mimizan-cli", features = ["ports"] }
 mimizan-core = { path = "../mimizan-core" }
 mimizan-lab-xtrans.workspace = true
 rawler.workspace = true

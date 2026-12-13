@@ -10,6 +10,15 @@
 // list the Windows volumes. Nothing else may use it.
 #![deny(unsafe_code)]
 
+// The demosaics of others are translations of code under the GPL, and
+// its authors have not agreed to a store's terms. A window that sells
+// holds none of them.
+#[cfg(all(feature = "store", feature = "ports"))]
+compile_error!(
+    "the `store` feature is the purchase and is built without `ports`: \
+     cargo build -p mimizan-gui --no-default-features --features store"
+);
+
 use std::sync::Arc;
 
 mod app;

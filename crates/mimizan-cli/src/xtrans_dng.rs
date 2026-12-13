@@ -20,6 +20,8 @@ pub enum Reading {
     /// This program's own demosaic.
     Own,
     /// The other reading. `passes` is 1 or 3. `suppression` is 0 to 5.
+    /// A build without the `ports` feature has no such reading.
+    #[cfg(feature = "ports")]
     Markesteijn { passes: u8, suppression: u8 },
 }
 
@@ -57,6 +59,7 @@ fn demosaic(path: &Path, reading: Reading, say: &dyn Fn(&str)) -> Result<RawFram
                 })?;
             (developed.frame.width, developed.frame.height, developed.data, developed.balance)
         }
+        #[cfg(feature = "ports")]
         Reading::Markesteijn { passes, suppression } => {
             say("demosaicing with Markesteijn");
             let developed = crate::markesteijn::develop_image(&img, passes, suppression)?;

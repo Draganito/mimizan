@@ -11,6 +11,15 @@ authors.workspace = true
 name = "mimizan"
 path = "src/main.rs"
 
+[features]
+default = ["ports"]
+# The demosaics of others: AMaZE, RCD, LMMSE, DCB and DHT for a Bayer file,
+# Markesteijn for X-Trans. They are translations of code from RawTherapee
+# and LibRaw and stay under the license of that code. The downloads carry
+# them. The Microsoft Store and the Mac App Store packages are built
+# without this feature, and then none of the six is compiled.
+ports = []
+
 [dependencies]
 mimizan-core = { path = "../mimizan-core" }
 rawler.workspace = true

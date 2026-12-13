@@ -30,7 +30,7 @@ The basic principle already existed in theory from researchers like [Alleysson, 
 
 On Fuji the same picture is the reason. On each tile a luminance and two colours are tied together, and the program pulls them apart. The filter from that theory is the Bayer path. Here the tile is solved under a prior the mosaic itself chooses, so a colour the sensor did not measure is estimated. Other demosaicers fill those colours in from their neighbours. The darkroom stays.
 
-Five demosaicers are in the program for a Bayer file, AMaZE, RCD, LMMSE, DCB and DHT, so you can set a file beside the separation. They are not the measurement.
+Five demosaicers are in the program for a Bayer file, AMaZE, RCD, LMMSE, DCB and DHT, so you can set a file beside the separation. They are not the measurement. They are in the downloads below, and Markesteijn for a Fuji file with them. The two store builds come without the six.
 
 The measurements are on the [Fuji page](https://draganito.github.io/mimizan/xtrans/pixel/), the [Bayer page](https://draganito.github.io/mimizan/bayer/pixel/), and in the papers: [Bayer](docs/PAPER.md), [X-Trans](docs/PAPER-XTRANS.md). The Bayer pages count sixteen demosaicers from outside the program, and Adobe DNG Converter. The five inside it were not used. A grey spoke disc, for looking at false colour in the Bayer separation, is on its [own page](https://draganito.github.io/mimizan/disc/). On Fuji the comparison is Markesteijn, in RawTherapee, Iridient X-Transformer, Adobe DNG Converter and Capture One.
 
@@ -58,7 +58,7 @@ sudo apt install ./mimizan_0.99.15-1_amd64.deb
 **Windows, 64-bit Intel and AMD**  
 [mimizan-0.99.15-x86_64-windows.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.15/mimizan-0.99.15-x86_64-windows.zip)  
 
-Unzip it and start `mimizan-gui.exe`. Leave `cameras` and `look` next to the program. An unsigned download asks SmartScreen for confirmation. A signed build is on the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5). It is this program without the loupe.
+Unzip it and start `mimizan-gui.exe`. Leave `cameras` and `look` next to the program. An unsigned download asks SmartScreen for confirmation. A signed build is on the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5). It is this program without the loupe and without those six demosaicers.
 
 **Apple silicon**  
 [mimizan-0.99.15-aarch64-macos.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.15/mimizan-0.99.15-aarch64-macos.zip)  
@@ -69,7 +69,7 @@ Unzip it and open `Mimizan Lab.app`. The first launch is a right-click and Open.
 xattr -cr "Mimizan Lab.app" && codesign --force --deep -s - "Mimizan Lab.app"
 ```
 
-A signed build of the window, without the command and without the loupe, is on the Mac App Store. It asks for nothing. The same paper is on the phone: [Mimizan Lab Mobile](https://github.com/Draganito/mimizan-lab-mobile).
+A signed build of the window, without the command, without the loupe and without those six demosaicers, is on the Mac App Store. It asks for nothing. The same paper is on the phone: [Mimizan Lab Mobile](https://github.com/Draganito/mimizan-lab-mobile).
 
 Free software, GPL-3.0-or-later. The Bayer separation rests on published theory, and I added the steps beyond it, among them the white balance before the separation, the coherence of the two copies, and the structure tensor. On Fuji that theory is the reason the tile can be split. The solve, and most of the method, is my own work. For a product that cannot follow the GPL, write to me for a separate license for that work: bojovicd at proton dot me.
 

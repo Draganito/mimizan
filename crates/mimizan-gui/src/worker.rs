@@ -630,13 +630,6 @@ fn open(
     rewrite: bool,
     status: &dyn Fn(String),
 ) -> Result<Session> {
-    let BayerDemosaic {
-        amaze: bayer_amaze,
-        rcd: bayer_rcd,
-        lmmse: bayer_lmmse,
-        dcb: bayer_dcb,
-        dht: bayer_dht,
-    } = bayer;
     // An X-Trans RAF is opened as the DNG beside it. The first time, that
     // DNG is written here. A later open of the same DNG writes it again
     // when the reading asked for is not the one the file holds, from the
@@ -687,6 +680,7 @@ fn open(
     }
     let asked = match reading {
         crate::fuji::Reading::Own => mimizan_cli::xtrans_dng::Reading::Own,
+        #[cfg(feature = "ports")]
         crate::fuji::Reading::Markesteijn { passes, suppression } => {
             mimizan_cli::xtrans_dng::Reading::Markesteijn { passes, suppression }
         }
@@ -699,6 +693,7 @@ fn open(
             crate::fuji::Reading::Own => {
                 "X-Trans mosaic, this program's demosaic. Nothing is written beside the file.".to_owned()
             }
+            #[cfg(feature = "ports")]
             crate::fuji::Reading::Markesteijn { .. } => {
                 "X-Trans mosaic, Markesteijn. Nothing is written beside the file.".to_owned()
             }
@@ -706,127 +701,7 @@ fn open(
     }
     let decode_ms = t.elapsed().as_millis();
     check_memory(path, &frame, status)?;
-    // AMaZE, RCD, LMMSE, DCB or DHT, when that checkbox is on: the three
-    // channels are computed here and the file that was asked for stays
-    // the file. The development that follows is the one a linear DNG
-    // gets. AMaZE runs when it was asked for, otherwise RCD, otherwise
-    // LMMSE, otherwise DCB, otherwise DHT.
-    let mut from_amaze = false;
-    let mut from_rcd = false;
-    let mut from_lmmse = false;
-    let mut from_dcb = false;
-    let mut from_dht = false;
-    let frame = if matches!(frame.kind, SensorKind::Bayer(_))
-        && (bayer_amaze || bayer_rcd || bayer_lmmse || bayer_dcb || bayer_dht)
-    {
-        let mut need = mimizan_core::pipeline::develop_memory(frame.width, frame.height, SensorKind::Rgb);
-        if bayer_lmmse && !bayer_amaze && !bayer_rcd {
-            need = need.saturating_add(mimizan_cli::lmmse::working_bytes(frame.width, frame.height));
-        } else if bayer_dht && !bayer_amaze && !bayer_rcd && !bayer_lmmse && !bayer_dcb {
-            need = need.saturating_add(mimizan_cli::dht::working_bytes(frame.width, frame.height));
-        }
-        check_hold(path, frame.width, frame.height, need, status)?;
-        if bayer_amaze {
-            status("demosaicing with AMaZE".into());
-            match mimizan_cli::amaze::rgb_frame(&frame) {
-                Ok(opened) => {
-                    let pixels = opened.frame.width.saturating_mul(opened.frame.height).max(1);
-                    open_note = Some(format!(
-                        "AMaZE in {:.0} s, {:.3}% burnt out and kept",
-                        opened.seconds,
-                        100.0 * opened.burnt as f64 / pixels as f64
-                    ));
-                    from_amaze = true;
-                    opened.frame
-                }
-                Err(reason) => {
-                    open_note = Some(format!(
-                        "AMaZE was not used ({reason}); this file is on the measured separation"
-                    ));
-                    frame
-                }
-            }
-        } else if bayer_rcd {
-            status("demosaicing with RCD".into());
-            match mimizan_cli::rcd::rgb_frame(&frame) {
-                Ok(opened) => {
-                    let pixels = opened.frame.width.saturating_mul(opened.frame.height).max(1);
-                    open_note = Some(format!(
-                        "RCD in {:.0} s, {:.3}% burnt out and kept",
-                        opened.seconds,
-                        100.0 * opened.burnt as f64 / pixels as f64
-                    ));
-                    from_rcd = true;
-                    opened.frame
-                }
-                Err(reason) => {
-                    open_note =
-                        Some(format!("RCD was not used ({reason}); this file is on the measured separation"));
-                    frame
-                }
-            }
-        } else if bayer_lmmse {
-            status("demosaicing with LMMSE".into());
-            match mimizan_cli::lmmse::rgb_frame(&frame) {
-                Ok(opened) => {
-                    let pixels = opened.frame.width.saturating_mul(opened.frame.height).max(1);
-                    open_note = Some(format!(
-                        "LMMSE in {:.0} s, {:.3}% burnt out and kept",
-                        opened.seconds,
-                        100.0 * opened.burnt as f64 / pixels as f64
-                    ));
-                    from_lmmse = true;
-                    opened.frame
-                }
-                Err(reason) => {
-                    open_note = Some(format!(
-                        "LMMSE was not used ({reason}); this file is on the measured separation"
-                    ));
-                    frame
-                }
-            }
-        } else if bayer_dcb {
-            status("demosaicing with DCB".into());
-            match mimizan_cli::dcb::rgb_frame(&frame) {
-                Ok(opened) => {
-                    let pixels = opened.frame.width.saturating_mul(opened.frame.height).max(1);
-                    open_note = Some(format!(
-                        "DCB in {:.0} s, {:.3}% burnt out and kept",
-                        opened.seconds,
-                        100.0 * opened.burnt as f64 / pixels as f64
-                    ));
-                    from_dcb = true;
-                    opened.frame
-                }
-                Err(reason) => {
-                    open_note =
-                        Some(format!("DCB was not used ({reason}); this file is on the measured separation"));
-                    frame
-                }
-            }
-        } else {
-            status("demosaicing with DHT".into());
-            match mimizan_cli::dht::rgb_frame(&frame) {
-                Ok(opened) => {
-                    let pixels = opened.frame.width.saturating_mul(opened.frame.height).max(1);
-                    open_note = Some(format!(
-                        "DHT in {:.0} s, {:.3}% burnt out and kept",
-                        opened.seconds,
-                        100.0 * opened.burnt as f64 / pixels as f64
-                    ));
-                    from_dht = true;
-                    opened.frame
-                }
-                Err(reason) => {
-                    open_note =
-                        Some(format!("DHT was not used ({reason}); this file is on the measured separation"));
-                    frame
-                }
-            }
-        }
-    } else {
-        frame
-    };
+    let (frame, made) = bayer_demosaic(path, frame, bayer, &mut open_note, status)?;
     let frame = Arc::new(frame);
 
     // The camera file only supplies suggested weights and the USM amount;
@@ -851,12 +726,158 @@ fn open(
     let mut session =
         develop_frame(path.to_path_buf(), frame, decode_ms, camera_file, camera_file_path, develop, status)?;
     session.note = open_note;
-    session.from_amaze = from_amaze;
-    session.from_rcd = from_rcd;
-    session.from_lmmse = from_lmmse;
-    session.from_dcb = from_dcb;
-    session.from_dht = from_dht;
+    session.from_amaze = made.amaze;
+    session.from_rcd = made.rcd;
+    session.from_lmmse = made.lmmse;
+    session.from_dcb = made.dcb;
+    session.from_dht = made.dht;
     Ok(session)
+}
+
+/// AMaZE, RCD, LMMSE, DCB or DHT, when that checkbox is on: the three
+/// channels are computed here and the file that was asked for stays
+/// the file. The development that follows is the one a linear DNG
+/// gets. AMaZE runs when it was asked for, otherwise RCD, otherwise
+/// LMMSE, otherwise DCB, otherwise DHT. Beside the frame comes the
+/// demosaic that made it, and none when the frame is still the mosaic.
+#[cfg(feature = "ports")]
+fn bayer_demosaic(
+    path: &Path,
+    frame: mimizan_core::decode::RawFrame,
+    asked: BayerDemosaic,
+    open_note: &mut Option<String>,
+    status: &dyn Fn(String),
+) -> Result<(mimizan_core::decode::RawFrame, BayerDemosaic)> {
+    let BayerDemosaic {
+        amaze: bayer_amaze,
+        rcd: bayer_rcd,
+        lmmse: bayer_lmmse,
+        dcb: bayer_dcb,
+        dht: bayer_dht,
+    } = asked;
+    let mut made = BayerDemosaic::OFF;
+    if !matches!(frame.kind, SensorKind::Bayer(_))
+        || !(bayer_amaze || bayer_rcd || bayer_lmmse || bayer_dcb || bayer_dht)
+    {
+        return Ok((frame, made));
+    }
+    let mut need = mimizan_core::pipeline::develop_memory(frame.width, frame.height, SensorKind::Rgb);
+    if bayer_lmmse && !bayer_amaze && !bayer_rcd {
+        need = need.saturating_add(mimizan_cli::lmmse::working_bytes(frame.width, frame.height));
+    } else if bayer_dht && !bayer_amaze && !bayer_rcd && !bayer_lmmse && !bayer_dcb {
+        need = need.saturating_add(mimizan_cli::dht::working_bytes(frame.width, frame.height));
+    }
+    check_hold(path, frame.width, frame.height, need, status)?;
+    let frame = if bayer_amaze {
+        status("demosaicing with AMaZE".into());
+        match mimizan_cli::amaze::rgb_frame(&frame) {
+            Ok(opened) => {
+                let pixels = opened.frame.width.saturating_mul(opened.frame.height).max(1);
+                *open_note = Some(format!(
+                    "AMaZE in {:.0} s, {:.3}% burnt out and kept",
+                    opened.seconds,
+                    100.0 * opened.burnt as f64 / pixels as f64
+                ));
+                made.amaze = true;
+                opened.frame
+            }
+            Err(reason) => {
+                *open_note =
+                    Some(format!("AMaZE was not used ({reason}); this file is on the measured separation"));
+                frame
+            }
+        }
+    } else if bayer_rcd {
+        status("demosaicing with RCD".into());
+        match mimizan_cli::rcd::rgb_frame(&frame) {
+            Ok(opened) => {
+                let pixels = opened.frame.width.saturating_mul(opened.frame.height).max(1);
+                *open_note = Some(format!(
+                    "RCD in {:.0} s, {:.3}% burnt out and kept",
+                    opened.seconds,
+                    100.0 * opened.burnt as f64 / pixels as f64
+                ));
+                made.rcd = true;
+                opened.frame
+            }
+            Err(reason) => {
+                *open_note =
+                    Some(format!("RCD was not used ({reason}); this file is on the measured separation"));
+                frame
+            }
+        }
+    } else if bayer_lmmse {
+        status("demosaicing with LMMSE".into());
+        match mimizan_cli::lmmse::rgb_frame(&frame) {
+            Ok(opened) => {
+                let pixels = opened.frame.width.saturating_mul(opened.frame.height).max(1);
+                *open_note = Some(format!(
+                    "LMMSE in {:.0} s, {:.3}% burnt out and kept",
+                    opened.seconds,
+                    100.0 * opened.burnt as f64 / pixels as f64
+                ));
+                made.lmmse = true;
+                opened.frame
+            }
+            Err(reason) => {
+                *open_note =
+                    Some(format!("LMMSE was not used ({reason}); this file is on the measured separation"));
+                frame
+            }
+        }
+    } else if bayer_dcb {
+        status("demosaicing with DCB".into());
+        match mimizan_cli::dcb::rgb_frame(&frame) {
+            Ok(opened) => {
+                let pixels = opened.frame.width.saturating_mul(opened.frame.height).max(1);
+                *open_note = Some(format!(
+                    "DCB in {:.0} s, {:.3}% burnt out and kept",
+                    opened.seconds,
+                    100.0 * opened.burnt as f64 / pixels as f64
+                ));
+                made.dcb = true;
+                opened.frame
+            }
+            Err(reason) => {
+                *open_note =
+                    Some(format!("DCB was not used ({reason}); this file is on the measured separation"));
+                frame
+            }
+        }
+    } else {
+        status("demosaicing with DHT".into());
+        match mimizan_cli::dht::rgb_frame(&frame) {
+            Ok(opened) => {
+                let pixels = opened.frame.width.saturating_mul(opened.frame.height).max(1);
+                *open_note = Some(format!(
+                    "DHT in {:.0} s, {:.3}% burnt out and kept",
+                    opened.seconds,
+                    100.0 * opened.burnt as f64 / pixels as f64
+                ));
+                made.dht = true;
+                opened.frame
+            }
+            Err(reason) => {
+                *open_note =
+                    Some(format!("DHT was not used ({reason}); this file is on the measured separation"));
+                frame
+            }
+        }
+    };
+    Ok((frame, made))
+}
+
+/// A build without the demosaics of others: a Bayer file is the
+/// separation, whatever was asked.
+#[cfg(not(feature = "ports"))]
+fn bayer_demosaic(
+    _path: &Path,
+    frame: mimizan_core::decode::RawFrame,
+    _asked: BayerDemosaic,
+    _open_note: &mut Option<String>,
+    _status: &dyn Fn(String),
+) -> Result<(mimizan_core::decode::RawFrame, BayerDemosaic)> {
+    Ok((frame, BayerDemosaic::OFF))
 }
 
 /// The memory was checked by the caller, which still has the job to send
@@ -2527,5 +2548,31 @@ mod tests {
             .find_map(|r| r.detail.as_ref().map(|d| d.gray.clone()))
             .expect("the next picture");
         assert_eq!(again, fresh);
+    }
+
+    /// A Bayer file opened with a demosaic asked for. The download runs
+    /// it, and the picture is three channels. A store package holds none
+    /// of the demosaics of others, and the same file is the separation
+    /// there, with nothing said about a demosaic.
+    #[test]
+    fn a_bayer_file_is_demosaiced_only_by_a_build_that_has_the_demosaic() {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/bayer/pixel/raw/kodim01.dng");
+        let asked = BayerDemosaic { amaze: true, ..BayerDemosaic::OFF };
+        let session =
+            open(&path, None, Path::new("no-such-cameras"), asked, crate::fuji::Reading::Own, false, &|_| {})
+                .unwrap();
+        assert!(!(session.from_rcd || session.from_lmmse || session.from_dcb || session.from_dht));
+        #[cfg(feature = "ports")]
+        {
+            assert!(session.from_amaze);
+            assert!(matches!(session.frame.kind, SensorKind::Rgb));
+            assert!(session.note.as_deref().is_some_and(|note| note.starts_with("AMaZE in ")));
+        }
+        #[cfg(not(feature = "ports"))]
+        {
+            assert!(!session.from_amaze);
+            assert!(matches!(session.frame.kind, SensorKind::Bayer(BayerPhase::RGGB)));
+            assert!(session.note.is_none());
+        }
     }
 }

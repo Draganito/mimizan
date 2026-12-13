@@ -9,18 +9,27 @@
 //! still sits beside it. A Bayer RAF is not this and is left to the
 //! ordinary path. A file of that name which this program did not write
 //! does not stand in for the RAF.
+//!
+//! Markesteijn is one of the demosaics of others, the `ports` feature. A
+//! build without it has the program's own reading and no other. A DNG
+//! that holds Markesteijn is then not the reading asked for, and opening
+//! it writes it again from its RAF, as any change of reading does.
 
 use mimizan_core::decode::Exposure;
 use mimizan_core::thumb::Thumb;
-use mimizan_lab_xtrans::convert::{self, frame_of, Developed};
+use mimizan_lab_xtrans::convert::frame_of;
+#[cfg(feature = "ports")]
+use mimizan_lab_xtrans::convert::{self, Developed};
 use mimizan_lab_xtrans::file::{self, Event, Options, Report};
+#[cfg(feature = "ports")]
 use mimizan_lab_xtrans::xtrans::Prior;
-use rawler::decoders::{Decoder, RawDecodeParams};
-use rawler::rawsource::RawSource;
-use rawler::RawImage;
-use std::io::{BufWriter, Cursor};
+use rawler::decoders::RawDecodeParams;
+#[cfg(feature = "ports")]
+use rawler::{decoders::Decoder, rawsource::RawSource, RawImage};
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+#[cfg(feature = "ports")]
+use std::{io::BufWriter, time::Instant};
 
 /// Where an X-Trans RAF stands.
 pub enum Place {
@@ -76,7 +85,9 @@ pub fn convert_memory(width: usize, height: usize) -> u64 {
 pub enum Reading {
     Own,
     /// `passes` is 1 or 3. `suppression` is 0 to 5, and 0 on a 1-pass:
-    /// that control belongs to the 3-pass.
+    /// that control belongs to the 3-pass. Not in a build without the
+    /// demosaics of others.
+    #[cfg(feature = "ports")]
     Markesteijn {
         passes: u8,
         suppression: u8,
@@ -86,6 +97,7 @@ pub enum Reading {
 impl Reading {
     /// Off is the program's own demosaic. Anything other than a 1-pass is
     /// the 3-pass. A 1-pass is written with suppression 0.
+    #[cfg(feature = "ports")]
     pub fn choose(markesteijn: bool, passes: u8, suppression: u8) -> Self {
         if !markesteijn {
             return Self::Own;
@@ -103,13 +115,24 @@ impl Reading {
         Self::Markesteijn { passes, suppression }
     }
 
+    /// The program's own demosaic, whatever is asked: this build has no
+    /// other reading.
+    #[cfg(not(feature = "ports"))]
+    pub fn choose(_markesteijn: bool, _passes: u8, _suppression: u8) -> Self {
+        Self::Own
+    }
+
     /// The Software tag this reading writes. It still starts as the
-    /// converter's, so the file stays one this program wrote.
+    /// converter's, so the file stays one this program wrote. The
+    /// program's own reading is written by the converter itself, under
+    /// its own tag, so only the other reading asks for this.
+    #[cfg(feature = "ports")]
     pub fn tag(self) -> String {
         match self {
             Self::Own => file::SOFTWARE.to_owned(),
+            #[cfg(feature = "ports")]
             Self::Markesteijn { passes, suppression } => {
-                format!("{} markesteijn {passes} {suppression}", file::SOFTWARE)
+                format!("{}{OTHER_READING}{passes} {suppression}", file::SOFTWARE)
             }
         }
     }
@@ -117,27 +140,44 @@ impl Reading {
 
 /// The reading a Software tag names. `None` when the tag is not this
 /// program's. A tag with no Markesteijn suffix is the program's own.
+/// A build without Markesteijn has no name for that reading: the tag of
+/// such a file is `None` there, which no reading asked for equals.
 pub fn reading_in(software: &str) -> Option<Reading> {
     if !software.starts_with(software_prefix()) {
         return None;
     }
-    let Some((_, tail)) = software.rsplit_once(" markesteijn ") else {
-        return Some(Reading::Own);
-    };
+    match other_reading_in(software) {
+        None => Some(Reading::Own),
+        #[cfg(feature = "ports")]
+        Some((passes, suppression)) => Some(Reading::Markesteijn {
+            passes,
+            suppression: suppression.min(mimizan_cli::markesteijn::SUPPRESSION_MAX),
+        }),
+        #[cfg(not(feature = "ports"))]
+        Some(_) => None,
+    }
+}
+
+/// The passes and the suppression the suffix of a Software tag names,
+/// as the other reading writes them. `None` without that suffix, and for
+/// a suffix that is not a 1-pass or a 3-pass with one number after it.
+fn other_reading_in(software: &str) -> Option<(u8, u8)> {
+    let (_, tail) = software.rsplit_once(OTHER_READING)?;
     let mut parts = tail.split_whitespace();
     let passes = parts.next().and_then(|s| s.parse::<u8>().ok());
     let suppression = parts.next().and_then(|s| s.parse::<u8>().ok());
     if parts.next().is_some() {
-        return Some(Reading::Own);
+        return None;
     }
     match (passes, suppression) {
-        (Some(passes @ (1 | 3)), Some(suppression)) => Some(Reading::Markesteijn {
-            passes,
-            suppression: suppression.min(mimizan_cli::markesteijn::SUPPRESSION_MAX),
-        }),
-        _ => Some(Reading::Own),
+        (Some(passes @ (1 | 3)), Some(suppression)) => Some((passes, suppression)),
+        _ => None,
     }
 }
+
+/// What the other reading puts after the converter's name in the
+/// Software tag, before the passes and the suppression.
+const OTHER_READING: &str = " markesteijn ";
 
 /// `path` is a DNG this program wrote, and it holds `ask`.
 pub fn file_has(path: &Path, ask: Reading) -> bool {
@@ -179,6 +219,7 @@ pub const RAF_GONE: &str = "The RAF is no longer beside the file.";
 pub fn reading_memory(width: usize, height: usize, reading: Reading) -> u64 {
     match reading {
         Reading::Own => convert_memory(width, height),
+        #[cfg(feature = "ports")]
         Reading::Markesteijn { .. } => {
             let px = (width as u64).saturating_mul(height as u64);
             mimizan_cli::markesteijn::working_bytes(width, height).saturating_add(px.saturating_mul(10))
@@ -442,12 +483,14 @@ pub fn write_reading(
             let report = file::convert(raf, to, &plate_options(), &|event| status(words(&event)))?;
             Ok(written_note(&report))
         }
+        #[cfg(feature = "ports")]
         Reading::Markesteijn { passes, suppression } => {
             write_markesteijn(raf, to, passes, suppression, status)
         }
     }
 }
 
+#[cfg(feature = "ports")]
 fn write_markesteijn(
     raf: &Path,
     to: &Path,
@@ -483,10 +526,12 @@ fn write_markesteijn(
     Ok(note)
 }
 
+#[cfg(feature = "ports")]
 fn reading_tag(passes: u8, suppression: u8) -> String {
     Reading::Markesteijn { passes, suppression }.tag()
 }
 
+#[cfg(feature = "ports")]
 fn markesteijn_note(passes: u8, suppression: u8, seconds: f64) -> String {
     let method = if passes == mimizan_cli::markesteijn::PASS_MEDIUM { "1-pass" } else { "3-pass" };
     if suppression == 0 {
@@ -496,6 +541,7 @@ fn markesteijn_note(passes: u8, suppression: u8, seconds: f64) -> String {
     }
 }
 
+#[cfg(feature = "ports")]
 fn dng_write(
     out: &mut BufWriter<std::fs::File>,
     source: &RawSource,
@@ -511,6 +557,7 @@ fn dng_write(
 /// DNG holds. The mosaic is in black-subtracted counts. The picture is
 /// scaled by the file's white minus its black into the same sixteen-bit
 /// range, and the balance is the tag, not a factor on the samples.
+#[cfg(feature = "ports")]
 fn develop_markesteijn(
     img: &RawImage,
     passes: u8,
@@ -685,6 +732,36 @@ mod tests {
     }
 
     #[test]
+    fn a_tag_names_the_other_reading_by_its_suffix() {
+        let prefix = software_prefix();
+        assert_eq!(other_reading_in(file::SOFTWARE), None);
+        assert_eq!(other_reading_in(&format!("{}{OTHER_READING}3 4", file::SOFTWARE)), Some((3, 4)));
+        assert_eq!(other_reading_in(&format!("{prefix}{}1 0", OTHER_READING.trim_start())), Some((1, 0)));
+        assert_eq!(other_reading_in(&format!("{}{OTHER_READING}2 0", file::SOFTWARE)), None);
+        assert_eq!(other_reading_in(&format!("{}{OTHER_READING}3", file::SOFTWARE)), None);
+        assert_eq!(other_reading_in(&format!("{}{OTHER_READING}3 0 1", file::SOFTWARE)), None);
+        assert_eq!(reading_in(file::SOFTWARE), Some(Reading::Own));
+        assert!(reading_in("Adobe DNG Converter").is_none());
+    }
+
+    /// The window of a store package. A DNG that holds Markesteijn is
+    /// still this program's file, and it is not the reading asked for,
+    /// so an open writes it again from its RAF. Asking for Markesteijn
+    /// is asking for the program's own.
+    #[cfg(not(feature = "ports"))]
+    #[test]
+    fn a_build_without_markesteijn_has_the_one_reading() {
+        assert_eq!(Reading::choose(true, 3, 4), Reading::Own);
+        assert_eq!(Reading::choose(false, 1, 0), Reading::Own);
+        let theirs = format!("{}{OTHER_READING}3 4", file::SOFTWARE);
+        assert_eq!(reading_in(&theirs), None);
+        assert_eq!(dng_beside(true, Some(&theirs)), Beside::Ours);
+        assert_eq!(reading_in(file::SOFTWARE), Some(Reading::Own));
+        assert_eq!(reading_memory(1000, 1000, Reading::Own), convert_memory(1000, 1000));
+    }
+
+    #[cfg(feature = "ports")]
+    #[test]
     fn a_markesteijn_tag_names_the_pass_and_comes_back_as_that_reading() {
         let best = Reading::choose(true, 3, 4);
         assert_eq!(reading_in(&best.tag()), Some(best));
@@ -713,6 +790,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(feature = "ports")]
     #[test]
     fn the_tile_is_the_sensor_origin_and_the_count_scale_is_the_file_range() {
         let sensor = mimizan_lab_xtrans::xtrans::XTile::from_name(mimizan_lab_xtrans::xtrans::FUJI).unwrap();
