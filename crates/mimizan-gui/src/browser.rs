@@ -904,6 +904,9 @@ pub struct Persisted {
     pub xtrans_passes: Option<u8>,
     /// False-colour steps, 0 to 5. `None` means none.
     pub xtrans_suppression: Option<u8>,
+    /// The program's own X-Trans demosaic works on the graphics card
+    /// where one answers. `None` means on the processor.
+    pub xtrans_card: Option<bool>,
     /// Moves of the paper strip that changed the grade or the exposure.
     /// The sentence in the strip stays while this is under three. A new
     /// install has none of them.

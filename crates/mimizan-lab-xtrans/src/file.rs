@@ -23,6 +23,9 @@ pub struct Options {
     pub uncompressed: bool,
     /// Write over a DNG that is already there.
     pub force: bool,
+    /// Separate on the graphics card where one answers
+    /// ([`Settings::card`]).
+    pub card: bool,
 }
 
 /// What [`convert`] tells while it works, in this order.
@@ -59,6 +62,9 @@ pub struct Report {
     pub sums: [f64; 3],
     /// Seconds for the search of the prior, the first and the second step.
     pub seconds: [f64; 3],
+    /// The graphics card the first step was done on, if it was
+    /// ([`Options::card`]).
+    pub card: Option<String>,
     /// Seconds for the whole file, reading and writing included.
     pub total: f64,
 }
@@ -100,7 +106,7 @@ pub fn convert(raf: &Path, to: &Path, options: &Options, tell: &dyn Fn(Event)) -
         (img.clean_make.clone(), img.clean_model.clone(), (img.width, img.height));
     tell(Event::Decoded { make: &make, model: &model, width: img.width, height: img.height });
 
-    let settings = Settings { keep_highlights: options.keep_highlights };
+    let settings = Settings { keep_highlights: options.keep_highlights, card: options.card };
     let dev = convert::develop_watched(&img, &settings, &|what| tell(Event::Doing(what)), &|share| {
         tell(Event::Separated(share));
     })?;
@@ -115,6 +121,7 @@ pub fn convert(raf: &Path, to: &Path, options: &Options, tell: &dyn Fn(Event)) -
         below: dev.below,
         sums: dev.sums,
         seconds: dev.seconds,
+        card: dev.card.clone(),
         total: 0.0,
     };
 

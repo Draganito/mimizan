@@ -24,8 +24,10 @@ ports = []
 mimizan-core = { path = "../mimizan-core" }
 rawler.workspace = true
 rayon.workspace = true
-# The white of a developed frame, and the X-Trans path.
-mimizan-lab-xtrans.workspace = true
+# The white of a developed frame, and the X-Trans path, with its first
+# step on the graphics card for whoever asks for it (`--gpu`, and the
+# window's box): Metal, DirectX 12 or Vulkan, which the system has.
+mimizan-lab-xtrans = { workspace = true, features = ["gpu"] }
 clap.workspace = true
 anyhow.workspace = true
 image.workspace = true

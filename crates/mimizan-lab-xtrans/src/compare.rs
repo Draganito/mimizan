@@ -447,7 +447,8 @@ fn comparison_dng(raf: &Path, dng_path: &Path, tell: &dyn Fn(&str)) -> Result<Ge
         .map_err(|e| format!("cannot be decoded: {e}"))?;
     let geo = geo_of(&img, orientation)?;
     tell("separating luminance and colour");
-    let dev = convert::develop_watched(&img, &Settings { keep_highlights: true }, tell, &|_| {})?;
+    let dev =
+        convert::develop_watched(&img, &Settings { keep_highlights: true, card: false }, tell, &|_| {})?;
     tell("writing the comparison DNG");
     let file = File::create(dng_path).map_err(|e| format!("{}: {e}", dng_path.display()))?;
     dng::write(&mut BufWriter::new(file), &source, decoder.as_ref(), img, dev, true, file::SOFTWARE)?;

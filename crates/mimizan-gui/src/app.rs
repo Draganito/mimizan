@@ -39,7 +39,7 @@ use mimizan_core::separate::MaskMode;
 use mimizan_core::straighten;
 use mimizan_core::tone::Tone;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::SystemTime;
 
 /// Which side of the sheet the user typed. The other follows the picture,
@@ -1057,6 +1057,13 @@ pub struct App {
     /// demosaic is running, so a drag, and the clicks during a run, become
     /// one demosaic on the frame both are clear.
     xtrans_pending: bool,
+    /// The program's own X-Trans demosaic works on the graphics card
+    /// where one answers. Off, on the processor.
+    xtrans_card: bool,
+    /// The graphics card, or why none answers. The system is asked the
+    /// first time the box is on, and not before: a window that never
+    /// uses the card never opens it.
+    card_answer: Option<Arc<OnceLock<Result<String, String>>>>,
     /// The file on the stage is a DNG this program wrote from an X-Trans RAF.
     /// Set when a file opens, not read again each frame.
     xtrans_ours: bool,
@@ -1422,6 +1429,10 @@ impl App {
         // The separation is the one set of bands. A saved demosaic is the
         // one reading that is not that separation.
         let pixel_sharp = !(bayer_amaze || bayer_rcd || bayer_lmmse || bayer_dcb || bayer_dht);
+        // Where the program's own X-Trans demosaic works is one choice for
+        // every file this window opens.
+        let xtrans_card = persisted.xtrans_card.unwrap_or(false);
+        mimizan_cli::xtrans_dng::use_card(xtrans_card);
         let mut app = Self {
             heavy: Heavy::spawn(cc.egui_ctx.clone()),
             preview: Preview::spawn(cc.egui_ctx.clone()),
@@ -1452,6 +1463,8 @@ impl App {
             xtrans_passes: if persisted.xtrans_passes == Some(1) { 1 } else { 3 },
             xtrans_suppression: persisted.xtrans_suppression.unwrap_or(0).min(5),
             xtrans_pending: false,
+            xtrans_card,
+            card_answer: None,
             xtrans_ours: false,
             xtrans_mosaic: false,
             grade_moves: persisted.grade_moves,
@@ -1644,6 +1657,7 @@ impl App {
             xtrans_markesteijn: Some(self.xtrans_markesteijn),
             xtrans_passes: Some(self.xtrans_passes),
             xtrans_suppression: Some(self.xtrans_suppression),
+            xtrans_card: Some(self.xtrans_card),
             grade_moves: self.grade_moves,
             plate_filters: Some(self.plate_last.filters),
             plate_space: Some(self.plate_last.space),
@@ -5083,6 +5097,10 @@ impl App {
             #[cfg(feature = "ports")]
             text.push_str(" *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic* and *DHT demosaic* are there so a Bayer file can be set beside the separation, and if you would rather take a demosaicer's path. One of them can be on, and they stay off until one is turned on. Nothing is written beside the RAW.");
             ui.label(RichText::new(text).weak());
+            // An X-Trans file is demosaiced as it is first opened: the
+            // box is here before there is a file.
+            ui.add_space(8.0);
+            self.card_box(ui);
             return;
         };
         let n = &s.negative;
@@ -5241,6 +5259,9 @@ impl App {
                         .weak(),
                     );
                     return;
+                }
+                if self.xtrans_ours || self.xtrans_mosaic {
+                    self.card_box(ui);
                 }
                 // The choice of another demosaic. A store package has none
                 // to choose, and shows neither box.
@@ -5479,6 +5500,49 @@ impl App {
         if amaze_changed || rcd_changed || lmmse_changed || dcb_changed || dht_changed || was_demosaic {
             self.open_anew(s.path.clone());
         }
+    }
+
+    /// *X-Trans on the graphics card*: where the program's own demosaic
+    /// of the next X-Trans file does most of its arithmetic. It is the
+    /// same demosaic, so the file on the stage is not read again. The
+    /// line under the box names the card, or says why the processor does
+    /// the work.
+    fn card_box(&mut self, ui: &mut egui::Ui) {
+        let mut on = self.xtrans_card;
+        let changed = ui
+            .checkbox(&mut on, "X-Trans on the graphics card")
+            .on_hover_text(
+                "This program's X-Trans demosaic does most of its arithmetic on the graphics card: \
+                 Metal on a Mac, DirectX 12 on Windows, Vulkan on Linux. It is the same demosaic, \
+                 in less time on most cards. The card works in single precision, so some values \
+                 of the picture come out a step of sixteen bits beside the processor's. Where no \
+                 card answers, or the card gives up on the way, the processor does the work and \
+                 the picture is its own. It applies to the next X-Trans file that is opened.",
+            )
+            .changed();
+        if changed {
+            self.xtrans_card = on;
+            mimizan_cli::xtrans_dng::use_card(on);
+            self.persist();
+        }
+        if !self.xtrans_card {
+            return;
+        }
+        let answer = self.card_answer.get_or_insert_with(|| {
+            let answer = Arc::new(OnceLock::new());
+            let (told, ctx) = (Arc::clone(&answer), self.ctx.clone());
+            std::thread::spawn(move || {
+                let _ = told.set(mimizan_cli::xtrans_dng::card());
+                ctx.request_repaint();
+            });
+            answer
+        });
+        let line = match answer.get() {
+            None => "Asking the system for its graphics card.".to_owned(),
+            Some(Ok(name)) => name.clone(),
+            Some(Err(why)) => format!("No graphics card answers: {why}. The processor does the work."),
+        };
+        ui.label(RichText::new(line).weak());
     }
 
     /// *Markesteijn demosaic*, the other reading of an X-Trans file this

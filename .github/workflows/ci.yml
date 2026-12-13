@@ -26,8 +26,24 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --release --all-targets -- -D warnings
+      # The X-Trans demosaic's first step also runs on a graphics card
+      # (crates/mimizan-lab-xtrans/src/xtrans/gpu.rs). The runner has no
+      # card: Mesa's Vulkan on the processor runs the same shaders, and
+      # MIMIZAN_TEST_CARD makes a test fail where nothing answers.
+      - name: Vulkan on the processor
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers
       - name: Tests
+        env:
+          MIMIZAN_TEST_CARD: "1"
         run: cargo test --release --workspace
+      # The programs carry the graphics card's path. The crate builds
+      # without it, and then the processor is all there is.
+      - name: The X-Trans crate without the graphics card
+        run: |
+          cargo clippy --release -p mimizan-lab-xtrans --all-targets -- -D warnings
+          cargo test --release -p mimizan-lab-xtrans
       # The programs of a store package: built without the default
       # features, so without the demosaics of others (`ports`).
       - name: Clippy, without the demosaics of others
@@ -71,7 +87,13 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Clippy
         run: cargo clippy --release --all-targets -- -D warnings
+      # The runner has no graphics card. DirectX 12 on the processor
+      # (WARP) compiles and runs the shaders the X-Trans demosaic gives
+      # a card, and MIMIZAN_TEST_CARD makes a test fail where nothing
+      # answers.
       - name: Tests
+        env:
+          MIMIZAN_TEST_CARD: "1"
         run: cargo test --release --workspace
       - name: Synthetic bench (smoke)
         run: cargo run --release -p mimizan-cli -- measure synth --size 512
@@ -113,8 +135,19 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Clippy
         run: cargo clippy --release --all-targets -- -D warnings
+      # The X-Trans demosaic's first step on the runner's graphics card,
+      # through Metal. MIMIZAN_TEST_CARD makes a test fail where no card
+      # answers.
       - name: Tests
+        env:
+          MIMIZAN_TEST_CARD: "1"
         run: cargo test --release --workspace
+      # The 21 priors of a frame on twelve tiles: the picture beside the
+      # processor's, and what the card and the processor each took.
+      - name: The graphics card beside the processor
+        env:
+          MIMIZAN_TEST_CARD: "1"
+        run: cargo test --release -p mimizan-lab-xtrans --features gpu --lib -- --ignored the_cards_time --nocapture
       - name: Synthetic bench (smoke)
         run: cargo run --release -p mimizan-cli -- measure synth --size 512
       - name: Window

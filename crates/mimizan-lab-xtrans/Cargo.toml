@@ -12,6 +12,12 @@ authors.workspace = true
 name = "xtrans-kodak"
 path = "src/bin/kodak.rs"
 
+[features]
+# The first step on the graphics card (src/xtrans/gpu.rs): Metal on macOS,
+# DirectX 12 on Windows, Vulkan on Linux. Without it, and wherever the
+# card does not answer, the processor does the same work.
+gpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck"]
+
 [dependencies]
 rawler.workspace = true
 rayon.workspace = true
@@ -20,6 +26,9 @@ rustfft.workspace = true
 image = { workspace = true, features = ["tiff"] }
 # Strips of the comparison TIFF, so a window can read the part on screen.
 tiff = "0.11"
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "metal", "dx12", "vulkan"], optional = true }
+pollster = { version = "1", optional = true }
+bytemuck = { version = "1", optional = true }
 
 [lints.rust]
 unsafe_code = "forbid"

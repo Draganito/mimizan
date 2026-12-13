@@ -13,6 +13,7 @@ use std::collections::HashSet;
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Which demosaic an X-Trans mosaic is read with. A Bayer file ignores it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +24,30 @@ pub enum Reading {
     /// A build without the `ports` feature has no such reading.
     #[cfg(feature = "ports")]
     Markesteijn { passes: u8, suppression: u8 },
+}
+
+/// The program's own demosaic does most of its arithmetic on the graphics
+/// card where one answers. The window's box and the command's `--gpu`:
+/// one choice for the program, off until it is made.
+static CARD: AtomicBool = AtomicBool::new(false);
+
+/// Ask the program's own demosaic to work on the graphics card, or not
+/// to. Where no card answers, or the card gives up, the processor does
+/// the work, and the status line says so.
+pub fn use_card(on: bool) {
+    CARD.store(on, Ordering::Relaxed);
+}
+
+/// What [`use_card`] was last given.
+pub fn card_wanted() -> bool {
+    CARD.load(Ordering::Relaxed)
+}
+
+/// The graphics card the demosaic would work on, with the interface it
+/// is spoken to through, or why there is none. The first call asks the
+/// system and takes a moment.
+pub fn card() -> Result<String, String> {
+    convert::card()
 }
 
 /// Bytes the program's own demosaic holds per photosite. The same figure
@@ -53,10 +78,10 @@ fn demosaic(path: &Path, reading: Reading, say: &dyn Fn(&str)) -> Result<RawFram
         decode::guarded(|| read_image(&source)).map_err(|e| e.to_string())?;
     let (width, height, data, balance) = match reading {
         Reading::Own => {
-            let developed =
-                convert::develop_watched(&img, &Settings { keep_highlights: true }, say, &|share| {
-                    say(&format!("separating luminance and colour, {:.0}%", share.clamp(0.0, 1.0) * 100.0));
-                })?;
+            let settings = Settings { keep_highlights: true, card: card_wanted() };
+            let developed = convert::develop_watched(&img, &settings, say, &|share| {
+                say(&format!("separating luminance and colour, {:.0}%", share.clamp(0.0, 1.0) * 100.0));
+            })?;
             (developed.frame.width, developed.frame.height, developed.data, developed.balance)
         }
         #[cfg(feature = "ports")]

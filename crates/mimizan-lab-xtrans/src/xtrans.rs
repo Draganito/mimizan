@@ -173,6 +173,9 @@ use std::cell::RefCell;
 use std::f64::consts::PI;
 use std::sync::Arc;
 
+#[cfg(feature = "gpu")]
+pub mod gpu;
+
 type C64 = Complex<f64>;
 
 /// Colour of one photosite.
@@ -1849,6 +1852,20 @@ pub fn separate_held(
     sel: &Selection,
     done: &dyn Fn(f64),
 ) -> XSeparation {
+    separate_held_by(m, tile, |rest| {
+        let XSeparation { c1, c2, .. } = separate_bank_watched(rest, tile, p, priors, sel, done);
+        (c1, c2)
+    })
+}
+
+/// [`separate_held`] with the two chrominances of what is left of the
+/// mosaic, once the means are out, worked out by `chroma`: the processor
+/// ([`separate_bank_watched`]) or the graphics card.
+pub fn separate_held_by(
+    m: &Plane,
+    tile: &XTile,
+    chroma: impl FnOnce(&Plane) -> (Plane, Plane),
+) -> XSeparation {
     let [r, g, b] = colour_means(m, tile);
     let w = m.width;
     let mut rest = m.clone();
@@ -1858,7 +1875,7 @@ pub fn separate_held(
             *v -= means[tile.color_at(x as isize, y as isize) as usize][x];
         }
     });
-    let XSeparation { mut c1, mut c2, .. } = separate_bank_watched(&rest, tile, p, priors, sel, done);
+    let (mut c1, mut c2) = chroma(&rest);
     drop(rest);
     c1.data.par_iter_mut().enumerate().for_each(|(i, v)| *v += g.data[i] - (r.data[i] + b.data[i]) / 2.0);
     c2.data.par_iter_mut().enumerate().for_each(|(i, v)| *v += (r.data[i] - b.data[i]) / 2.0);
@@ -2881,7 +2898,7 @@ mod tests {
     }
 
     /// A mosaic of noise with some colour in it, and its tile.
-    fn noisy_mosaic(w: usize, h: usize, seed: u64) -> (Plane, XTile) {
+    pub(super) fn noisy_mosaic(w: usize, h: usize, seed: u64) -> (Plane, XTile) {
         let mut rng = crate::rng::Rng::new(seed);
         let mut rgb = Rgb::new(w, h);
         for y in 0..h {

@@ -17,6 +17,27 @@ pub struct Settings {
     /// channels that still hold something above that level stay for the
     /// raw developer's highlight recovery.
     pub keep_highlights: bool,
+    /// Do the first step's arithmetic on the graphics card ([`card`]),
+    /// which is most of the time a file takes. The card works in single
+    /// precision where the processor works in double: on a 26 MP frame
+    /// three values in a thousand came out one step of sixteen bits
+    /// beside the processor's, and eight values more than one, by four
+    /// at most. Where no card answers, or the card gives up on the way,
+    /// the processor does the step and the picture is its own.
+    pub card: bool,
+}
+
+/// The graphics card [`Settings::card`] would work on, or why there is
+/// none to work on. The first call asks the system and takes a moment.
+pub fn card() -> Result<String, String> {
+    #[cfg(feature = "gpu")]
+    {
+        xtrans::gpu::available()
+    }
+    #[cfg(not(feature = "gpu"))]
+    {
+        Err("this build does not use the graphics card".into())
+    }
 }
 
 /// The part of the file that is developed, and the tile at its corner.
@@ -103,6 +124,9 @@ pub struct Developed {
     pub sums: [f64; 3],
     /// Seconds for the search of the prior, the first and the second step.
     pub seconds: [f64; 3],
+    /// The graphics card the first step was done on, if it was
+    /// ([`Settings::card`]).
+    pub card: Option<String>,
 }
 
 /// The priors the first step weighs against each other: the one found,
@@ -154,6 +178,57 @@ pub fn bank(prior: Prior) -> Vec<Prior> {
     priors.extend(towards(colour(4.0)));
     priors.extend(towards(lines));
     priors
+}
+
+/// The first step, and the graphics card it was done on if `card` asked
+/// for one and one did it. A card that gives up says why, and the
+/// processor starts the step anew.
+fn first_step(
+    m: &Plane,
+    tile: &XTile,
+    p: &XParams,
+    priors: &[Prior],
+    card: bool,
+    say: &dyn Fn(&str),
+    separated: &dyn Fn(f64),
+) -> (xtrans::XSeparation, Option<String>) {
+    let sel = Selection::default();
+    #[cfg(feature = "gpu")]
+    if card {
+        match xtrans::gpu::available() {
+            Ok(name) => {
+                say(&format!("separating luminance and colour on {name}"));
+                let mut on = Some(name);
+                let sep = xtrans::separate_held_by(m, tile, |rest| {
+                    match xtrans::gpu::chroma_bank(rest, tile, p, priors, &sel, separated) {
+                        Ok((chroma, _)) => chroma,
+                        Err(e) => {
+                            on = None;
+                            say(&format!(
+                                "the graphics card gave up ({}); separating on the processor",
+                                brief(&e)
+                            ));
+                            let sep = xtrans::separate_bank_watched(rest, tile, p, priors, &sel, separated);
+                            (sep.c1, sep.c2)
+                        }
+                    }
+                });
+                return (sep, on);
+            }
+            Err(e) => say(&format!("no graphics card ({}); separating on the processor", brief(&e))),
+        }
+    }
+    #[cfg(not(feature = "gpu"))]
+    let _ = card;
+    say("separating luminance and colour");
+    (xtrans::separate_held(m, tile, p, priors, &sel, separated), None)
+}
+
+/// The first line of what a card said, without its end: a driver's
+/// message runs over many.
+#[cfg(feature = "gpu")]
+fn brief(e: &str) -> &str {
+    e.lines().next().unwrap_or(e).trim_end_matches(['.', ':', ' '])
 }
 
 /// The picture of an X-Trans mosaic. `say` is told what is being done.
@@ -254,9 +329,8 @@ pub fn develop_watched(
     };
     let search = t.elapsed().as_secs_f64();
 
-    say("separating luminance and colour");
     let t = Instant::now();
-    let sep = xtrans::separate_held(&m, &tile, &p, &bank(prior), &Selection::default(), separated);
+    let (sep, card) = first_step(&m, &tile, &p, &bank(prior), settings.card, say, separated);
     let first = t.elapsed().as_secs_f64();
 
     say("sharpening the colour at its edges");
@@ -309,6 +383,7 @@ pub fn develop_watched(
         burnt,
         sums,
         seconds: [search, first, second],
+        card,
     })
 }
 

@@ -227,11 +227,13 @@ pub fn reading_memory(width: usize, height: usize, reading: Reading) -> u64 {
     }
 }
 
-/// One line for the log after the DNG has been written.
+/// One line for the log after the DNG has been written. It names the
+/// graphics card when the card did the separation.
 pub fn written_note(r: &Report) -> String {
     format!(
-        "DNG written in {:.0} s, prior f^{:.2} and f^{:.2}, {:.3}% burnt out and kept",
+        "DNG written in {:.0} s{}, prior f^{:.2} and f^{:.2}, {:.3}% burnt out and kept",
         r.total,
+        r.card.as_deref().map(|card| format!(" on {card}")).unwrap_or_default(),
         r.prior.alpha,
         r.prior.alpha_c,
         100.0 * r.burnt_share()
@@ -240,7 +242,7 @@ pub fn written_note(r: &Report) -> String {
 
 /// The DNG the plate is printed from: the highlights stay in the file.
 pub fn plate_options() -> Options {
-    Options { keep_highlights: true, ..Options::default() }
+    Options { keep_highlights: true, card: mimizan_cli::xtrans_dng::card_wanted(), ..Options::default() }
 }
 
 /// What the toolbar says while [`file::convert`] works.
@@ -578,6 +580,7 @@ fn develop_markesteijn(
         burnt: plate.burnt,
         sums: [0.0; 3],
         seconds: [0.0; 3],
+        card: None,
     })
 }
 
@@ -700,7 +703,7 @@ mod tests {
 
     #[test]
     fn the_note_names_the_prior_and_the_burnt_share() {
-        let note = written_note(&Report {
+        let report = Report {
             make: String::new(),
             model: String::new(),
             photosites: (10, 10),
@@ -711,9 +714,18 @@ mod tests {
             below: 0,
             sums: [0.0; 3],
             seconds: [0.0; 3],
+            card: None,
             total: 43.2,
-        });
-        assert_eq!(note, "DNG written in 43 s, prior f^1.25 and f^2.50, 5.000% burnt out and kept");
+        };
+        assert_eq!(
+            written_note(&report),
+            "DNG written in 43 s, prior f^1.25 and f^2.50, 5.000% burnt out and kept"
+        );
+        let on_card = Report { card: Some("Apple M2 (metal)".into()), ..report };
+        assert_eq!(
+            written_note(&on_card),
+            "DNG written in 43 s on Apple M2 (metal), prior f^1.25 and f^2.50, 5.000% burnt out and kept"
+        );
     }
 
     #[test]

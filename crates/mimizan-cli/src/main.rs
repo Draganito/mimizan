@@ -26,6 +26,11 @@ struct Cli {
     /// Log level filter (e.g. info, debug, mimizan_core=trace)
     #[arg(long, global = true, default_value = "info")]
     log: String,
+    /// Demosaic an X-Trans mosaic on the graphics card (Metal, DirectX 12 or Vulkan). Some
+    /// values of the picture come out a step of sixteen bits beside the processor's. Where
+    /// no card answers, the processor does the work
+    #[arg(long, global = true)]
+    gpu: bool,
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -263,6 +268,7 @@ fn main() -> Result<()> {
     let filter = tracing_subscriber::EnvFilter::try_new(&cli.log)
         .with_context(|| format!("--log '{}' is not a valid filter", cli.log))?;
     tracing_subscriber::fmt().with_env_filter(filter).with_target(false).with_writer(std::io::stderr).init();
+    mimizan_cli::xtrans_dng::use_card(cli.gpu);
     match cli.cmd {
         Cmd::Info { raw, json } => cmd::info(&raw, json),
         Cmd::Dump { raw, out, repair_defects, preview, preview_scale } => {

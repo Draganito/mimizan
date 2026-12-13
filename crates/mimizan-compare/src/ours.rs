@@ -233,7 +233,7 @@ pub(crate) fn develop_xtrans(raw: &Path, meta: &PlateMeta, file: &Path, out: &Ou
     let img = load_image(raw, Depth::Pixels)?;
     let dev = mimizan_lab_xtrans::convert::develop_watched(
         &img,
-        &mimizan_lab_xtrans::convert::Settings { keep_highlights: true },
+        &mimizan_lab_xtrans::convert::Settings { keep_highlights: true, card: false },
         &|s| out.status(s),
         &|share| {
             out.status(format!("separating luminance and colour, {:.0}%", share.clamp(0.0, 1.0) * 100.0));
