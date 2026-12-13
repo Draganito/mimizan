@@ -698,7 +698,9 @@ fn solve_hermitian(g: &mut [C64], b: &mut [C64], n: usize) {
 }
 
 /// The Cholesky factor of a Hermitian positive definite `G` (`n × n`,
-/// row-major) in its lower triangle, in place.
+/// row-major) in its lower triangle, in place. What [`cholesky_blocks`]
+/// is held to.
+#[cfg(test)]
 fn cholesky(g: &mut [C64], n: usize) {
     for j in 0..n {
         let mut d = g[j * n + j].re;
@@ -713,6 +715,136 @@ fn cholesky(g: &mut [C64], n: usize) {
                 v -= g[i * n + k] * g[j * n + k].conj();
             }
             g[i * n + j] = v / d;
+        }
+    }
+}
+
+/// The bins of a set that its system ties to one another.
+///
+/// A set's 36 bins are not all tied. Its covariance has an entry between
+/// two bins where a chrominance reaches both, which is where they differ
+/// by the difference of two carriers of one kind, and where the noise's
+/// pattern reaches from one to the other, by one carrier ([`set_matrix`]).
+/// On the X-Trans tile the carriers of `C1` are even steps of a sixth in
+/// both directions and those of `C2` odd ones in both: the bins fall into
+/// four blocks of nine by whether their place in the set is even or odd
+/// along x and along y, and where red and blue photosites do not have the
+/// same noise, into two of eighteen.
+///
+/// Between two blocks the covariance is zero and so is its factor, and a
+/// block is factored and solved by itself: the same numbers in the same
+/// order, less the sums over what is nothing. Two blocks of eighteen are
+/// a quarter of the factoring and half of the solving.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Blocks {
+    /// The bins of each block, in rising order.
+    bins: Vec<Vec<usize>>,
+    /// Per bin its block, and its place in it.
+    at: [(usize, usize); 36],
+}
+
+impl Blocks {
+    /// The blocks of a set under `prior`, whose carriers are `nz`. Bins
+    /// are counted as tied wherever [`set_matrix`] may write, whatever it
+    /// writes there.
+    fn of(nz: &CarrierLists, prior: &Prior) -> Blocks {
+        let mut head: [usize; 36] = std::array::from_fn(|i| i);
+        fn top(head: &mut [usize; 36], mut i: usize) -> usize {
+            while head[i] != i {
+                head[i] = head[head[i]];
+                i = head[i];
+            }
+            i
+        }
+        let mut tie = |i: usize, j: usize| {
+            let (a, b) = (top(&mut head, i), top(&mut head, j));
+            head[a.max(b)] = a.min(b);
+        };
+        let reached = |b: usize, a: usize, k: usize, l: usize| ((b + l) % 6) * 6 + (a + k) % 6;
+        for list in nz {
+            for b in 0..6 {
+                for a in 0..6 {
+                    if let Some(&(k0, l0, _)) = list.first() {
+                        for &(k, l, _) in list {
+                            tie(reached(b, a, k0, l0), reached(b, a, k, l));
+                        }
+                    }
+                }
+            }
+        }
+        let [wr, wb] = prior.noise_rb;
+        if wr != 1.0 || wb != 1.0 {
+            let (s, d) = ((wr + wb) / 2.0 - 1.0, (wr - wb) / 2.0);
+            for (list, weight) in [(&nz[0], -s), (&nz[1], d)] {
+                // A weight of nothing writes nothing but zeros.
+                if weight == 0.0 {
+                    continue;
+                }
+                for &(k, l, _) in list {
+                    for b in 0..6 {
+                        for a in 0..6 {
+                            tie(b * 6 + a, reached(b, a, k, l));
+                        }
+                    }
+                }
+            }
+        }
+        let mut bins: Vec<Vec<usize>> = Vec::new();
+        let mut at = [(0, 0); 36];
+        let mut block_of_top = [usize::MAX; 36];
+        for (i, place) in at.iter_mut().enumerate() {
+            let t = top(&mut head, i);
+            if block_of_top[t] == usize::MAX {
+                block_of_top[t] = bins.len();
+                bins.push(Vec::new());
+            }
+            let block = block_of_top[t];
+            *place = (block, bins[block].len());
+            bins[block].push(i);
+        }
+        Blocks { bins, at }
+    }
+
+    /// All 36 bins as one block.
+    #[cfg(test)]
+    fn whole() -> Blocks {
+        Blocks { bins: vec![(0..36).collect()], at: std::array::from_fn(|i| (0, i)) }
+    }
+
+    /// Entries of the lower triangles of all blocks: what a set's factor
+    /// holds.
+    fn packed(&self) -> usize {
+        self.bins.iter().map(|b| b.len() * (b.len() + 1) / 2).sum()
+    }
+
+    /// The bins of `i`'s block that come before it.
+    fn before(&self, i: usize) -> &[usize] {
+        let (block, place) = self.at[i];
+        &self.bins[block][..place]
+    }
+}
+
+/// [`cholesky`] of a 36×36 `G` that has entries within `blocks` only:
+/// the factor block by block, in the places and with the values the
+/// whole would have. What lies between two blocks is left as it is,
+/// which is zero.
+fn cholesky_blocks(g: &mut [C64], blocks: &Blocks) {
+    const N: usize = 36;
+    for block in &blocks.bins {
+        for (place, &j) in block.iter().enumerate() {
+            let mut d = g[j * N + j].re;
+            for &k in &block[..place] {
+                d -= g[j * N + k].norm_sqr();
+            }
+            let d = d.max(1e-300).sqrt();
+            g[j * N + j] = C64::new(d, 0.0);
+            for &i in &block[place + 1..] {
+                let mut v = g[i * N + j];
+                for &k in &block[..place] {
+                    v -= g[i * N + k] * g[j * N + k].conj();
+                }
+                g[i * N + j] = v / d;
+            }
         }
     }
 }
@@ -874,7 +1006,8 @@ fn own_noise(prior: &Prior, nz: &CarrierLists) -> [f64; 3] {
     [s, d, d * red_blue]
 }
 
-/// Entries of the lower triangle of a 36×36 matrix.
+/// Entries of the lower triangle of a 36×36 matrix: the most a set's
+/// factor holds, when all its bins are one block.
 const PACKED: usize = 36 * 37 / 2;
 
 /// A prior made ready for every tile of one size and one place in the
@@ -889,8 +1022,10 @@ struct Ready {
     tw: usize,
     th: usize,
     nz: CarrierLists,
-    /// Per set held, the lower triangle of the Cholesky factor of its
-    /// covariance, row by row.
+    /// The bins of a set that are tied to one another under the prior.
+    blocks: Blocks,
+    /// Per set held, the Cholesky factor of its covariance: block after
+    /// block the lower triangle, row by row ([`Blocks::packed`] entries).
     factors: Vec<C64>,
     /// Per set held, the powers of `C1` and of `C2` at its 36 bins.
     powers: Vec<[[f64; 36]; 2]>,
@@ -922,6 +1057,7 @@ impl Ready {
         let mut ready = Ready {
             tw,
             th,
+            blocks: Blocks::of(&nz, prior),
             nz,
             from,
             factors: vec![C64::new(0.0, 0.0); sets * PACKED],
@@ -936,13 +1072,22 @@ impl Ready {
 
     /// The same for another prior, in the room the last one had.
     fn set(&mut self, prior: &Prior) {
+        let blocks = Blocks::of(&self.nz, prior);
+        self.set_in(prior, blocks);
+    }
+
+    /// [`Ready::set`] with the bins tied as `blocks` has them, which may
+    /// tie more of them than the prior does.
+    fn set_in(&mut self, prior: &Prior, blocks: Blocks) {
         let (tw, th) = (self.tw, self.th);
         let (qw, qh) = (tw / 6, th / 6);
         self.own = own_noise(prior, &self.nz);
-        let nz = &self.nz;
-        let logdet: f64 = self
-            .factors
-            .par_chunks_mut(qw * PACKED)
+        self.blocks = blocks;
+        let (nz, blocks) = (&self.nz, &self.blocks);
+        let per = blocks.packed();
+        let sets = qw * (qh / 2 + 1);
+        let logdet: f64 = self.factors[..sets * per]
+            .par_chunks_mut(qw * per)
             .zip(self.powers.par_chunks_mut(qw))
             .enumerate()
             .map(|(v0, (frow, prow))| {
@@ -950,13 +1095,19 @@ impl Ready {
                 let mut logdet = 0.0;
                 for u0 in 0..qw {
                     prow[u0] = set_matrix(tw, th, nz, prior, u0, v0, &mut g);
-                    cholesky(&mut g, 36);
-                    let packed = &mut frow[u0 * PACKED..(u0 + 1) * PACKED];
-                    let mut at = 0;
+                    cholesky_blocks(&mut g, blocks);
+                    let mut packed = frow[u0 * per..(u0 + 1) * per].iter_mut();
+                    for block in &blocks.bins {
+                        for (place, &i) in block.iter().enumerate() {
+                            // The bins first: a zip that runs out of
+                            // them must not have taken an entry.
+                            for (&k, to) in block[..=place].iter().zip(packed.by_ref()) {
+                                *to = g[i * 36 + k];
+                            }
+                        }
+                    }
                     for i in 0..36 {
-                        packed[at..at + i + 1].copy_from_slice(&g[i * 36..i * 36 + i + 1]);
                         logdet += 2.0 * g[i * 36 + i].re.ln();
-                        at += i + 1;
                     }
                 }
                 // The row stands for its mirror as well, unless it is
@@ -1049,6 +1200,7 @@ fn tiles_lmmse(r: &Ready, specs: &[Vec<C64>], work: &mut Work) {
     let (tw, th) = (r.tw, r.th);
     let (qw, qh) = (tw / 6, th / 6);
     let per = work.per;
+    let packed = r.blocks.packed();
     let used = specs.len() * per;
     assert!(used <= work.bufs.len(), "tiles_lmmse: {} tiles", specs.len());
     // A row of sets fills six rows of bins in every buffer: `sixes[v0]`
@@ -1071,7 +1223,7 @@ fn tiles_lmmse(r: &Ready, specs: &[Vec<C64>], work: &mut Work) {
     halves.into_par_iter().enumerate().for_each(|(v0, (mut six, mut mirror))| {
         for u0 in 0..qw {
             let set = v0 * qw + u0;
-            let l = &r.factors[set * PACKED..(set + 1) * PACKED];
+            let l = &r.factors[set * packed..(set + 1) * packed];
             let sc = &r.powers[set];
             for (group, (specs, out)) in specs.chunks(LANES).zip(six.chunks_mut(6 * per * LANES)).enumerate()
             {
@@ -1087,39 +1239,43 @@ fn tiles_lmmse(r: &Ready, specs: &[Vec<C64>], work: &mut Work) {
                         }
                     }
                 }
-                // L·z = y, row by row.
+                // L·z = y, row by row, each block by itself.
                 let mut at = 0;
-                for i in 0..36 {
-                    let row = &l[at..at + i + 1];
-                    let (mut vr, mut vi) = (yr[i], yi[i]);
-                    for (k, c) in row[..i].iter().enumerate() {
-                        let (br, bi) = (&yr[k], &yi[k]);
-                        for t in 0..LANES {
-                            vr[t] -= c.re * br[t] - c.im * bi[t];
-                            vi[t] -= c.re * bi[t] + c.im * br[t];
+                for block in &r.blocks.bins {
+                    for (place, &i) in block.iter().enumerate() {
+                        let row = &l[at..at + place + 1];
+                        let (mut vr, mut vi) = (yr[i], yi[i]);
+                        for (c, &k) in row[..place].iter().zip(block) {
+                            let (br, bi) = (&yr[k], &yi[k]);
+                            for t in 0..LANES {
+                                vr[t] -= c.re * br[t] - c.im * bi[t];
+                                vi[t] -= c.re * bi[t] + c.im * br[t];
+                            }
                         }
-                    }
-                    let d = row[i].re;
-                    for t in 0..LANES {
-                        (yr[i][t], yi[i][t]) = (vr[t] / d, vi[t] / d);
-                    }
-                    at += i + 1;
-                }
-                // Lᴴ·x = z, from the last unknown up.
-                for i in (0..36).rev() {
-                    at -= i + 1;
-                    let row = &l[at..at + i + 1];
-                    let d = row[i].re;
-                    let (mut xr, mut xi) = (yr[i], yi[i]);
-                    for t in 0..LANES {
-                        (xr[t], xi[t]) = (xr[t] / d, xi[t] / d);
-                    }
-                    (yr[i], yi[i]) = (xr, xi);
-                    for (k, c) in row[..i].iter().enumerate() {
-                        let (br, bi) = (&mut yr[k], &mut yi[k]);
+                        let d = row[place].re;
                         for t in 0..LANES {
-                            br[t] -= c.re * xr[t] + c.im * xi[t];
-                            bi[t] -= c.re * xi[t] - c.im * xr[t];
+                            (yr[i][t], yi[i][t]) = (vr[t] / d, vi[t] / d);
+                        }
+                        at += place + 1;
+                    }
+                }
+                // Lᴴ·x = z, from the last unknown of each block up.
+                for block in r.blocks.bins.iter().rev() {
+                    for (place, &i) in block.iter().enumerate().rev() {
+                        at -= place + 1;
+                        let row = &l[at..at + place + 1];
+                        let d = row[place].re;
+                        let (mut xr, mut xi) = (yr[i], yi[i]);
+                        for t in 0..LANES {
+                            (xr[t], xi[t]) = (xr[t] / d, xi[t] / d);
+                        }
+                        (yr[i], yi[i]) = (xr, xi);
+                        for (c, &k) in row[..place].iter().zip(block) {
+                            let (br, bi) = (&mut yr[k], &mut yi[k]);
+                            for t in 0..LANES {
+                                br[t] -= c.re * xr[t] + c.im * xi[t];
+                                bi[t] -= c.re * xi[t] - c.im * xr[t];
+                            }
                         }
                     }
                 }
@@ -1206,6 +1362,7 @@ fn evidence(samples: &Samples, prior: &Prior, stride: usize) -> f64 {
             _ => Some((v0, 1.0)),
         })
         .collect();
+    let blocks = Blocks::of(&samples.nz, prior);
     let (q, d, n) = rows
         .par_iter()
         .map(|&(v0, times)| {
@@ -1216,7 +1373,7 @@ fn evidence(samples: &Samples, prior: &Prior, stride: usize) -> f64 {
                     continue;
                 }
                 set_matrix(tw, th, &samples.nz, prior, u0, v0, &mut g);
-                cholesky(&mut g, 36);
+                cholesky_blocks(&mut g, &blocks);
                 let logdet: f64 = (0..36).map(|i| 2.0 * g[i * 36 + i].re.ln()).sum();
                 // |L⁻¹y|² in each window.
                 for spec in &samples.specs {
@@ -1224,7 +1381,7 @@ fn evidence(samples: &Samples, prior: &Prior, stride: usize) -> f64 {
                     set_spectrum(spec, tw, th, u0, v0, &mut y);
                     for i in 0..36 {
                         let mut v = y[i];
-                        for k in 0..i {
+                        for &k in blocks.before(i) {
                             v -= g[i * 36 + k] * y[k];
                         }
                         y[i] = v / g[i * 36 + i].re;
@@ -2417,6 +2574,55 @@ mod tests {
         XTile::from_name(FUJI).unwrap()
     }
 
+    /// The bins a set's system ties: four blocks of nine on the X-Trans
+    /// tile, two of eighteen where red and blue differ in their noise,
+    /// and the factor block by block is the factor of the whole, to the
+    /// last bit.
+    #[test]
+    fn a_sets_blocks_factor_as_the_whole() {
+        let nz = carrier_lists(&fuji().pattern());
+        let plain = Prior { noise: 1e-2, lens: 0.5, ..Prior::default() };
+        let (tw, th) = (96, 72);
+        for (prior, sizes) in [
+            (plain, vec![9; 4]),
+            (Prior { noise_rb: [3.7, 3.7], ..plain }, vec![9; 4]),
+            (Prior { noise_rb: [1.9, 2.6], ..plain }, vec![18; 2]),
+            (Prior { noise_rb: [1.9, 2.6], oriented: Some((0.7, 8.0)), ..plain }, vec![18; 2]),
+        ] {
+            let blocks = Blocks::of(&nz, &prior);
+            assert_eq!(blocks.bins.iter().map(Vec::len).collect::<Vec<_>>(), sizes);
+            for (i, &(block, place)) in blocks.at.iter().enumerate() {
+                assert_eq!(blocks.bins[block][place], i);
+                assert_eq!(blocks.before(i), &blocks.bins[block][..place]);
+            }
+            for (u0, v0) in [(0, 0), (3, 5), (15, 6), (7, 11)] {
+                let mut whole = vec![C64::new(0.0, 0.0); 36 * 36];
+                set_matrix(tw, th, &nz, &prior, u0, v0, &mut whole);
+                let mut by_block = whole.clone();
+                // Nothing between two blocks.
+                for i in 0..36 {
+                    for j in 0..36 {
+                        if blocks.at[i].0 != blocks.at[j].0 {
+                            assert_eq!(whole[i * 36 + j], C64::new(0.0, 0.0), "{i} and {j} are tied");
+                        }
+                    }
+                }
+                cholesky(&mut whole, 36);
+                cholesky_blocks(&mut by_block, &blocks);
+                for i in 0..36 {
+                    for j in 0..=i {
+                        let (a, b) = (whole[i * 36 + j], by_block[i * 36 + j]);
+                        assert!(
+                            a.re.to_bits() == b.re.to_bits() && a.im.to_bits() == b.im.to_bits()
+                                || a == b && a.norm() == 0.0,
+                            "{i},{j}: {a} and {b}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     /// The carriers the module's header names, with their amplitudes, and
     /// no others; the model `L + C1·pg + C2·pd` gives back every photosite.
     #[test]
@@ -2739,6 +2945,40 @@ mod tests {
                     assert_eq!(bare.chroma(i), work.chroma(i));
                 }
             }
+        }
+    }
+
+    /// A prior's estimate with each block of a set solved by itself is,
+    /// to the last bit, the estimate with the 36 bins solved as one.
+    #[test]
+    fn the_blocks_estimate_is_the_wholes() {
+        let (m, t) = noisy_mosaic(150, 110, 11);
+        let plain = Prior { noise: 1e-2, lens: 0.5, ..Prior::default() };
+        let (tw, th) = (96, 72);
+        let (ox, oy) = (18isize, -12isize);
+        let at: Vec<(isize, isize)> = (0..6).map(|i| (ox + 30 * (i % 3), oy + 18 * i)).collect();
+        let mut ready = Ready::new(&plain, &t.shifted(ox, oy), tw, th);
+        let specs = spectra(&m, &ready.fft, &at);
+        let mut by_block = Work::new(at.len(), true, tw, th);
+        let mut whole = Work::new(at.len(), true, tw, th);
+        let bits = |w: &Work| -> Vec<[u64; 2]> {
+            w.bufs.iter().flatten().map(|c| [(c.re + 0.0).to_bits(), (c.im + 0.0).to_bits()]).collect()
+        };
+        for (prior, blocks) in [
+            (plain, 4),
+            (Prior { noise_rb: [3.0, 3.0], ..plain }, 4),
+            (Prior { noise_rb: [1.9, 2.6], oriented: Some((0.7, 8.0)), ..plain }, 2),
+        ] {
+            ready.set(&prior);
+            assert_eq!(ready.blocks.bins.len(), blocks);
+            tiles_lmmse(&ready, &specs, &mut by_block);
+            let logdet = ready.logdet;
+            ready.set_in(&prior, Blocks::whole());
+            tiles_lmmse(&ready, &specs, &mut whole);
+            assert_eq!(logdet.to_bits(), ready.logdet.to_bits());
+            assert!(whole.bufs.iter().flatten().all(|c| c.re.is_finite() && c.im.is_finite()));
+            assert!(whole.bufs.iter().flatten().any(|c| c.norm() > 1e-3));
+            assert!(bits(&by_block) == bits(&whole), "{} blocks", blocks);
         }
     }
 
