@@ -485,8 +485,27 @@ pub fn chroma_bank(
             // A card that is lost stays lost: who asks next opens it anew.
             *CARD.lock().unwrap_or_else(|p| p.into_inner()) = None;
             leave(why.left());
+            // Letting go of a card waits, without an end, until the card
+            // is through all it was given. One that did not answer in time
+            // may never be, and the processor is not kept waiting for it.
+            put_away(card);
             Err(why.said())
         }
+    }
+}
+
+/// Let go of `what` on a thread of its own, so that whoever calls does
+/// not wait for it. Where no thread is to be had, `what` is not let go
+/// of at all: it stays until the program ends.
+fn put_away<T: Send + 'static>(what: T) {
+    let held = Arc::new(Mutex::new(Some(what)));
+    let theirs = Arc::clone(&held);
+    let spawned = std::thread::Builder::new().name("card put away".into()).spawn(move || {
+        let what = theirs.lock().unwrap_or_else(|p| p.into_inner()).take();
+        drop(what);
+    });
+    if spawned.is_err() {
+        std::mem::forget(held.lock().unwrap_or_else(|p| p.into_inner()).take());
     }
 }
 
@@ -1156,6 +1175,32 @@ mod tests {
     use super::super::tests::noisy_mosaic;
     use super::super::{separate_bank_watched, XSeparation};
     use super::*;
+
+    /// Something that is let go of only when it is allowed to be, as a
+    /// card whose driver does not come back.
+    struct Stuck {
+        allowed: std::sync::mpsc::Receiver<()>,
+        gone: std::sync::mpsc::Sender<()>,
+    }
+
+    impl Drop for Stuck {
+        fn drop(&mut self) {
+            let _ = self.allowed.recv();
+            let _ = self.gone.send(());
+        }
+    }
+
+    /// Who puts a card away does not wait until it is let go of.
+    #[test]
+    fn putting_away_does_not_wait_for_what_is_put_away() {
+        let (allow, allowed) = std::sync::mpsc::channel();
+        let (gone, is_gone) = std::sync::mpsc::channel();
+        put_away(Stuck { allowed, gone });
+        // Back here, and it is still held: nothing allowed it to go.
+        assert!(is_gone.recv_timeout(Duration::from_millis(200)).is_err());
+        allow.send(()).unwrap();
+        is_gone.recv_timeout(Duration::from_secs(20)).expect("let go of once allowed");
+    }
 
     /// A card for the tests, a renderer on the processor among them.
     /// Without one the test has nothing to say, unless `MIMIZAN_TEST_CARD`
