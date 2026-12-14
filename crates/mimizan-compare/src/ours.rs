@@ -1,13 +1,15 @@
 //! The left pane: the separation, this program's demosaics, and the
 //! camera matrix both panes share.
 
-use crate::algos::{Algo, Sensor};
+use crate::algos::{Algo, Sensor, XTRANS_ON_CARD};
+use crate::folder::CARD_NAME;
 use crate::frame::Place;
 use crate::job::{run, Out, Running};
 use crate::plate::{display_byte, encode_plate, project, read_plate_samples, write_display, Crop, PlateMeta};
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Mutex, PoisonError};
 
 /// EXIF orientation, the same choice the negative uses: the raw IFD, and
 /// the EXIF value when that IFD says the frame is not turned.
@@ -228,13 +230,40 @@ pub(crate) fn develop_bayer(raw: &Path, meta: &PlateMeta, file: &Path, algo: Alg
     write_display(file, width, height, &rgb)
 }
 
-pub(crate) fn develop_xtrans(raw: &Path, meta: &PlateMeta, file: &Path, out: &Out) -> Result<()> {
+/// The left pane's picture: its file, the graphics card it was made on
+/// where it was made on one, and why it was not where one was asked for.
+pub(crate) struct Left {
+    pub(crate) file: PathBuf,
+    pub(crate) card: Option<String>,
+    pub(crate) refused: Option<String>,
+}
+
+/// This program's X-Trans demosaic, then the same matrix the rivals take.
+///
+/// With `card` the graphics card is asked for the first step. Where it
+/// does the step, the picture is written as [`XTRANS_ON_CARD`] and the
+/// card's name beside it. Where it does not, the processor has done the
+/// step, the picture is the processor's and is written as the
+/// processor's, and what the demosaic said of the card is handed on.
+pub(crate) fn develop_xtrans(
+    raw: &Path,
+    meta: &PlateMeta,
+    work: &Path,
+    card: bool,
+    out: &Out,
+) -> Result<Left> {
     out.status("Developing the X-Trans demosaic…");
     let img = load_image(raw, Depth::Pixels)?;
+    let said = Mutex::new(None);
     let dev = mimizan_lab_xtrans::convert::develop_watched(
         &img,
-        &mimizan_lab_xtrans::convert::Settings { keep_highlights: true, card: false },
-        &|s| out.status(s),
+        &mimizan_lab_xtrans::convert::Settings { keep_highlights: true, card },
+        &|s| {
+            if let Some(why) = refusal(s) {
+                *said.lock().unwrap_or_else(PoisonError::into_inner) = Some(why.to_owned());
+            }
+            out.status(s);
+        },
         &|share| {
             out.status(format!("separating luminance and colour, {:.0}%", share.clamp(0.0, 1.0) * 100.0));
         },
@@ -243,7 +272,36 @@ pub(crate) fn develop_xtrans(raw: &Path, meta: &PlateMeta, file: &Path, out: &Ou
     let whole = Crop { x: dev.frame.x, y: dev.frame.y, w: dev.frame.width, h: dev.frame.height };
     let data = cut(&dev.data, whole, meta.crop)?;
     let rgb = encode_balanced(&data, meta.crop.w, meta.crop.h, dev.balance, meta.rows);
-    write_display(file, meta.crop.w, meta.crop.h, &rgb)
+    let key = if dev.card.is_some() { XTRANS_ON_CARD } else { Algo::Xtrans.key() };
+    let file = work.join(format!("{key}.tif"));
+    write_display(&file, meta.crop.w, meta.crop.h, &rgb)?;
+    if let Some(name) = &dev.card {
+        // Without it the pane says graphics card and no more.
+        let _ = mimizan_core::outfile::write_bytes(&work.join(CARD_NAME), name.as_bytes());
+    }
+    let refused = (card && dev.card.is_none()).then(|| {
+        let said = said.into_inner().unwrap_or_else(PoisonError::into_inner);
+        said.unwrap_or_else(|| "the demosaic did not say why".to_owned())
+    });
+    Ok(Left { file, card: dev.card, refused })
+}
+
+/// Why the graphics card did not do the first step, out of the line the
+/// demosaic says when the processor takes the step over.
+fn refusal(said: &str) -> Option<&str> {
+    let why = said.strip_prefix("not on the graphics card (")?;
+    Some(why.strip_suffix("); separating on the processor").unwrap_or(why))
+}
+
+/// The graphics card `xtrans-card.tif` of this folder was made on: the
+/// name written beside it, one line of it and no more than a pane's
+/// title holds.
+pub(crate) fn card_of(work: &Path) -> String {
+    std::fs::read_to_string(work.join(CARD_NAME))
+        .ok()
+        .and_then(|text| text.lines().next().map(|line| line.trim().chars().take(120).collect::<String>()))
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "graphics card".to_owned())
 }
 
 /// This program's Markesteijn, then the same matrix the RawTherapee picture takes.
@@ -356,6 +414,38 @@ mod tests {
         std::fs::write(dir.join("mimizan"), b"").unwrap();
         assert_eq!(mimizan_beside(&dir), Some(dir.join("mimizan")), "next to it comes first");
         assert_eq!(find_cameras(Path::new("mimizan")), None, "a command on the path looks for its own");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Why the card did not do the step is read out of the line the
+    /// demosaic says of it, which its own test holds to this form.
+    #[test]
+    fn why_the_card_did_not_do_the_step_is_read_from_what_the_demosaic_says() {
+        assert_eq!(
+            refusal("not on the graphics card (it was slower than the processor 35 s ago); separating on the processor"),
+            Some("it was slower than the processor 35 s ago")
+        );
+        assert_eq!(
+            refusal("not on the graphics card (Radeon (Vulkan): a test (of ours) stopped it); separating on the processor"),
+            Some("Radeon (Vulkan): a test (of ours) stopped it")
+        );
+        assert_eq!(refusal("not on the graphics card (it failed"), Some("it failed"));
+        assert_eq!(refusal("separating luminance and colour on Radeon (Vulkan)"), None);
+        assert_eq!(refusal("separating luminance and colour"), None);
+    }
+
+    /// The card's name is the first line written beside its picture, and
+    /// a folder without that file still says whose picture it is.
+    #[test]
+    fn the_card_of_a_folder_is_the_name_written_beside_its_picture() {
+        let dir = scratch("cardname");
+        assert_eq!(card_of(&dir), "graphics card");
+        std::fs::write(dir.join(CARD_NAME), "AMD Radeon Graphics (RADV RENOIR) (Vulkan)\nmore\n").unwrap();
+        assert_eq!(card_of(&dir), "AMD Radeon Graphics (RADV RENOIR) (Vulkan)");
+        std::fs::write(dir.join(CARD_NAME), "  \n").unwrap();
+        assert_eq!(card_of(&dir), "graphics card");
+        std::fs::write(dir.join(CARD_NAME), "é".repeat(500)).unwrap();
+        assert_eq!(card_of(&dir).chars().count(), 120);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

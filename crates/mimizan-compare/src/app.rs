@@ -4,7 +4,7 @@ use crate::algos::{Algo, Kind, Rival, Sensor, ALGOS, RIVALS};
 use crate::dialog::{dialog_directory, file_dialog, tool_dialog, tool_directory};
 use crate::difference::Measured;
 use crate::folder::Again;
-use crate::job::{develop_all, panic_text, Job, Note, Out, Panes};
+use crate::job::{develop_all, panic_text, Asked, Job, Note, Out, Panes};
 use crate::picture::{fit_mag, paint, pan_keeping, Tiled, View};
 use crate::preview::Preview;
 use crate::tools::{load_tools, save_tools, Tools, WhichTool};
@@ -39,12 +39,21 @@ pub(crate) struct App {
     apart: Vec<Option<Measured>>,
     /// What the job said of the rivals' program.
     remark: Option<String>,
+    /// The graphics card the left pane's picture was made on, if it was.
+    left_card: Option<String>,
+    /// Why the left pane is the processor's picture where *Graphics card*
+    /// asked for the card's.
+    left_remark: Option<String>,
     status: String,
     job: Option<Job>,
     /// The two programs the rivals are developed with, chosen by hand.
     tools: Tools,
     tool_dialog: FileDialog,
     asking: Option<WhichTool>,
+    /// `MIMIZAN_SCREENSHOT`: where the window photographs itself once
+    /// the job has ended, and how far it has got with that.
+    shot: Option<PathBuf>,
+    shot_step: u8,
 }
 
 pub(crate) const TITLE: &str = "Mimizan compare";
@@ -68,11 +77,15 @@ impl App {
             errors: (0..n).map(|_| None).collect(),
             apart: vec![None; n],
             remark: None,
+            left_card: None,
+            left_remark: None,
             status: "Open a RAW file, or drop one here.".into(),
             job: None,
             tools: load_tools(),
             tool_dialog: tool_dialog(),
             asking: None,
+            shot: std::env::var_os("MIMIZAN_SCREENSHOT").map(PathBuf::from),
+            shot_step: 0,
         };
         if let Some(file) = file.filter(|f| !f.as_os_str().is_empty()) {
             app.take_file(file);
@@ -137,13 +150,17 @@ impl App {
         self.errors.fill(None);
         self.apart.fill(None);
         self.remark = None;
+        self.left_card = None;
+        self.left_remark = None;
         self.status = "Developing…".into();
         self.shown = Some(raw.clone());
         self.start(raw, again, Panes::Both);
     }
 
-    /// The other Mimizan path, the rivals staying as they are.
-    fn develop_left(&mut self) {
+    /// The other Mimizan path, the rivals staying as they are. `refit`
+    /// shows the new picture whole. Without it the view stays where it
+    /// is, for a picture of the same frame that is looked at closely.
+    fn develop_left(&mut self, refit: bool) {
         if self.working() {
             return;
         }
@@ -152,10 +169,14 @@ impl App {
             self.status = not_a_file(&raw);
             return;
         }
-        self.fitted = false;
+        if refit {
+            self.fitted = false;
+        }
         self.textures[0] = None;
         self.errors[0] = None;
         self.apart.fill(None);
+        self.left_card = None;
+        self.left_remark = None;
         self.status = format!("Developing {}…", self.algo.label());
         self.start(raw, Again::Read, Panes::Left);
     }
@@ -166,13 +187,13 @@ impl App {
         let tools = Arc::new(AtomicUsize::new(0));
         let out = Out { tx, ctx: self.ctx.clone(), stop: Arc::clone(&stop), tools: Arc::clone(&tools) };
         self.job = Some(Job { rx, stop, tools });
-        let algo = self.algo;
+        let asked = Asked { algo: self.algo, panes, again, card: self.tools.card };
         let programs = self.tools.clone();
         thread::spawn(move || {
             // A file is never a reason for the window to stay on
             // "Developing…": what stops the job is shown, and it ends.
             let done = catch_unwind(AssertUnwindSafe(|| {
-                develop_all(&raw, again, algo, panes, &programs, &out);
+                develop_all(&raw, asked, &programs, &out);
             }));
             if let Err(payload) = done {
                 out.missed(0, format!("stopped: {}", panic_text(payload.as_ref())));
@@ -252,6 +273,10 @@ impl App {
                     }
                 }
                 Note::Remark(remark) => self.remark = Some(remark),
+                Note::Left { card, remark } => {
+                    self.left_card = card;
+                    self.left_remark = remark;
+                }
                 Note::Finished => finished = true,
             }
         }
@@ -294,6 +319,7 @@ impl eframe::App for App {
         self.keys(&ctx);
         self.bar(ui, &ctx);
         self.panes(ui);
+        self.photograph(&ctx);
     }
 
     // eframe's renderer decides the signature: OpenGL here, wgpu on Windows.
@@ -444,10 +470,15 @@ impl App {
                             Some(_) => {
                                 self.errors[0] = None;
                                 self.algo = algo;
-                                self.develop_left();
+                                self.develop_left(true);
                             }
                             None => self.algo = algo,
                         }
+                    }
+                    // The box belongs to this path and not to the two
+                    // Markesteijns after it.
+                    if algo == Algo::Xtrans {
+                        self.card_box(ui);
                     }
                 }
                 ui.separator();
@@ -484,6 +515,9 @@ impl App {
             ui.label(&self.status);
             if let Some(err) = &self.errors[0] {
                 ui.colored_label(egui::Color32::from_rgb(190, 70, 60), err);
+            }
+            if let Some(remark) = &self.left_remark {
+                ui.colored_label(egui::Color32::from_rgb(200, 150, 50), remark);
             }
             if let Some(err) = self.errors.get(self.which + 1).and_then(|e| e.as_ref()) {
                 ui.colored_label(egui::Color32::from_rgb(190, 70, 60), err);
@@ -531,12 +565,92 @@ impl App {
             if right_hit.clicked() && !right_hit.double_clicked() {
                 self.which = (self.which + 1) % n;
             }
-            let left_title = self.algo.caption();
+            let left_title = left_caption(self.algo, self.left_card.as_deref());
             paint(ui, left, &left_title, self.textures[0].as_ref(), &self.view);
             let label = self.rivals().get(self.which).map(|r| r.caption()).unwrap_or_default();
             let right_tex = self.textures.get(self.which + 1).and_then(|t| t.as_ref());
             paint(ui, right, &label, right_tex, &self.view);
         });
+    }
+
+    /// `MIMIZAN_SCREENSHOT=window.png`: the window writes a picture of
+    /// itself once the job of the file on the command line has ended,
+    /// and closes, as the darkroom does for its documents. With
+    /// `MIMIZAN_SCREENSHOT_1TO1` a pixel of the panes is a pixel of the
+    /// screen, the middle of the frame in the middle of each pane.
+    fn photograph(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.shot.clone() else { return };
+        match self.shot_step {
+            0 if !self.working() => {
+                if std::env::var_os("MIMIZAN_SCREENSHOT_1TO1").is_some() && self.frame().is_some() {
+                    self.view = View { mag: 1.0 / ctx.pixels_per_point(), pan: egui::Vec2::ZERO };
+                    self.fitted = true;
+                }
+                self.shot_step = 1;
+                ctx.request_repaint();
+            }
+            // One frame more, so that what the job sent last is painted.
+            1 => {
+                self.shot_step = 2;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
+            }
+            2 => {
+                let shot = ctx.input(|i| {
+                    i.events.iter().find_map(|e| match e {
+                        egui::Event::Screenshot { image, .. } => Some(Arc::clone(image)),
+                        _ => None,
+                    })
+                });
+                if let Some(shot) = shot {
+                    let [w, h] = shot.size;
+                    let saved = image::RgbaImage::from_raw(w as u32, h as u32, shot.as_raw().to_vec())
+                        .ok_or_else(|| "the screenshot is not a picture".to_owned())
+                        .and_then(|picture| picture.save(&path).map_err(|e| e.to_string()));
+                    if let Err(e) = saved {
+                        eprintln!("mimizan-compare: {}: {e}", path.display());
+                    }
+                    self.shot_step = 3;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// *Graphics card*: this program's X-Trans demosaic does its first
+    /// step on the graphics card. The card's picture is kept beside the
+    /// processor's, so the box goes from one to the other, and the view
+    /// stays where it is: the two are the same frame.
+    fn card_box(&mut self, ui: &mut egui::Ui) {
+        let mut on = self.tools.card;
+        let fuji = self.sensor != Some(Sensor::Bayer);
+        let changed = ui
+            .add_enabled(!self.working() && fuji, egui::Checkbox::new(&mut on, "Graphics card"))
+            .on_hover_text(
+                "This program's X-Trans demosaic does most of its arithmetic on the graphics card: \
+                 Metal on a Mac, DirectX 12 on Windows, Vulkan on Linux. It is the same demosaic. The \
+                 card works in single precision, so a few values come out a step of sixteen bits \
+                 beside the processor's, which the 8 bits of a pane seldom show. The card's picture \
+                 is kept beside the processor's, and the box goes from one to the other. Where no \
+                 card answers, the card is slower than the processor or gives up on the way, the \
+                 pane is the processor's picture and says so.",
+            )
+            .on_disabled_hover_text(
+                "This program's X-Trans demosaic on the graphics card. It is for a Fuji X-Trans file, \
+                 and is not changed while a development runs.",
+            )
+            .changed();
+        if !changed {
+            return;
+        }
+        self.tools.card = on;
+        let kept = save_tools(&self.tools);
+        if self.algo == Algo::Xtrans && self.sensor == Some(Sensor::Xtrans) {
+            self.develop_left(false);
+        }
+        if let Err(e) = kept {
+            self.status = format!("The choice was not kept: {e:#}");
+        }
     }
 
     fn tool_button(&mut self, ui: &mut egui::Ui, which: WhichTool, label: &str) {
@@ -595,6 +709,15 @@ impl App {
     }
 }
 
+/// The title on the left pane: the path, and the graphics card where the
+/// picture was made on one.
+fn left_caption(algo: Algo, card: Option<&str>) -> String {
+    match card {
+        Some(card) => format!("{} · {card}", algo.caption()),
+        None => algo.caption(),
+    }
+}
+
 fn window_title(shown: Option<&Path>) -> String {
     match shown.and_then(Path::file_name) {
         Some(name) => format!("{TITLE} — {}", name.to_string_lossy()),
@@ -623,6 +746,15 @@ mod tests {
         let dir = scratch("notfile");
         assert_eq!(not_a_file(&dir), format!("Not a file: {}", dir.display()));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_left_pane_names_the_card_its_picture_was_made_on() {
+        assert_eq!(left_caption(Algo::Xtrans, None), "X-Trans · Mimizan");
+        assert_eq!(
+            left_caption(Algo::Xtrans, Some("Apple M2 (Metal)")),
+            "X-Trans · Mimizan · Apple M2 (Metal)"
+        );
     }
 
     #[test]

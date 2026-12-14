@@ -18,6 +18,12 @@ const XTRANS_RIVALS: &[Rival] = &[
     Rival { key: "x1", label: "1-pass", kind: Kind::Xtrans("1-pass (medium)") },
 ];
 
+/// The file of this program's X-Trans demosaic where the graphics card
+/// did its first step. It is kept beside the processor's, `xtrans.tif`:
+/// *Graphics card* then goes from one to the other without developing
+/// either again, and neither is ever shown under the other's name.
+pub(crate) const XTRANS_ON_CARD: &str = "xtrans-card";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Algo {
     Separation,
@@ -213,6 +219,7 @@ mod tests {
         assert_eq!(fuji, ["4-pass", "3-pass", "2-pass", "1-pass"]);
         assert_eq!(XTRANS_RIVALS[1].caption(), "3-pass · Markesteijn");
         let mut keys: Vec<&str> = ALGOS.map(|a| a.key()).to_vec();
+        keys.push(XTRANS_ON_CARD);
         keys.extend(RIVALS.iter().map(|r| r.key));
         keys.extend(XTRANS_RIVALS.iter().map(|r| r.key));
         let n = keys.len();

@@ -18,7 +18,9 @@ anyhow.workspace = true
 # package.
 mimizan-cli = { path = "../mimizan-cli", features = ["ports"] }
 mimizan-core = { path = "../mimizan-core" }
-mimizan-lab-xtrans.workspace = true
+# The X-Trans demosaic of the left pane, with its first step on the
+# graphics card for whoever ticks *Graphics card*.
+mimizan-lab-xtrans = { workspace = true, features = ["gpu"] }
 rawler.workspace = true
 egui.workspace = true
 egui-file-dialog.workspace = true

@@ -1,13 +1,15 @@
 //! One development: the threads that make the panes, what they tell the
 //! window, and the tools they run.
 
-use crate::algos::{Algo, Kind, Rival, Sensor};
+use crate::algos::{Algo, Kind, Rival, Sensor, XTRANS_ON_CARD};
 use crate::difference::{measure, Measured};
-use crate::folder::{cannot_make, clear_leftovers, kept, stamp_of, work_dir, Again, Kept, UNFINISHED};
+use crate::folder::{
+    cannot_make, clear_leftovers, clear_pictures, kept, stamp_of, work_dir, Again, Kept, UNFINISHED,
+};
 use crate::frame::Place;
 use crate::ours::{
-    camera_orientation, develop_bayer, develop_markesteijn, develop_xtrans, ensure_plate, read_plate,
-    sensor_of, show_mimizan, xtrans_meta,
+    camera_orientation, card_of, develop_bayer, develop_markesteijn, develop_xtrans, ensure_plate,
+    read_plate, sensor_of, show_mimizan, xtrans_meta, Left,
 };
 use crate::picture::{load_picture, turn, Picture, Tiled};
 use crate::plate::PlateMeta;
@@ -42,6 +44,13 @@ pub(crate) enum Note {
     },
     /// Something about the rivals' program the window says beside them.
     Remark(String),
+    /// Where the left pane's picture was made, sent before the picture:
+    /// the graphics card it was made on, and what to say where a card
+    /// was asked for and did not make it.
+    Left {
+        card: Option<String>,
+        remark: Option<String>,
+    },
     Finished,
 }
 
@@ -116,7 +125,19 @@ pub(crate) enum Panes {
     Left,
 }
 
-pub(crate) fn develop_all(raw: &Path, again: Again, mut algo: Algo, panes: Panes, tools: &Tools, out: &Out) {
+/// What a job is asked for: the left pane's path, the panes, whether the
+/// folder is written over, and whether the graphics card is asked for
+/// this program's X-Trans demosaic.
+#[derive(Clone, Copy)]
+pub(crate) struct Asked {
+    pub(crate) algo: Algo,
+    pub(crate) panes: Panes,
+    pub(crate) again: Again,
+    pub(crate) card: bool,
+}
+
+pub(crate) fn develop_all(raw: &Path, asked: Asked, tools: &Tools, out: &Out) {
+    let Asked { mut algo, panes, again, card } = asked;
     let work = work_dir(raw);
     if let Err(e) = std::fs::create_dir_all(&work) {
         out.missed(0, cannot_make(&work, &e));
@@ -142,25 +163,39 @@ pub(crate) fn develop_all(raw: &Path, again: Again, mut algo: Algo, panes: Panes
     // beside the new left pane.
     let only_left = panes == Panes::Left && kept != Kept::Nothing;
     clear_leftovers(&work);
+    if kept == Kept::Nothing {
+        clear_pictures(&work);
+    }
     if !only_left && kept != Kept::All {
         let _ = std::fs::write(&marker, format!("{stamp}{UNFINISHED}"));
     }
     let shared = Shared { cv: Condvar::new(), meta: Mutex::new(None) };
     let failed = AtomicBool::new(false);
     let next = AtomicUsize::new(0);
+    // The file the left pane was read from, which the rivals are
+    // measured against.
+    let left = Mutex::new(None);
 
     thread::scope(|scope| {
         scope.spawn(|| {
             let made = guarded(|| {
-                let file = develop_ours(raw, &work, algo, kept, &shared, out)?;
-                show(out, 0, algo.key(), &file, orientation)
+                let ours = develop_ours(raw, &work, algo, kept, card, &shared, out)?;
+                out.send(Note::Left {
+                    card: ours.card,
+                    remark: ours.refused.as_deref().map(not_on_the_card),
+                });
+                show(out, 0, algo.key(), &ours.file, orientation)?;
+                Ok(ours.file)
             });
-            if let Err(e) = made {
-                let error = format!("{e:#}");
-                // The rivals wait for the plate. It will not come.
-                publish(&shared, Err(error.clone()));
-                failed.store(true, Ordering::Relaxed);
-                out.missed(0, error);
+            match made {
+                Ok(file) => *left.lock().unwrap_or_else(PoisonError::into_inner) = Some(file),
+                Err(e) => {
+                    let error = format!("{e:#}");
+                    // The rivals wait for the plate. It will not come.
+                    publish(&shared, Err(error.clone()));
+                    failed.store(true, Ordering::Relaxed);
+                    out.missed(0, error);
+                }
             }
         });
         if only_left {
@@ -198,16 +233,27 @@ pub(crate) fn develop_all(raw: &Path, again: Again, mut algo: Algo, panes: Panes
     if !only_left && !failed.load(Ordering::Relaxed) && !out.stopped() {
         let _ = std::fs::write(&marker, stamp);
     }
-    if !out.stopped() {
-        measure_panes(&work, algo, rivals, orientation, out);
+    let left = left.into_inner().unwrap_or_else(PoisonError::into_inner);
+    if let Some(left) = left.filter(|_| !out.stopped()) {
+        measure_panes(&work, &left, rivals, orientation, out);
     }
 }
 
+/// What the window says where the graphics card was asked for and the
+/// left pane is the processor's picture all the same. `why` is the
+/// demosaic's own reason.
+fn not_on_the_card(why: &str) -> String {
+    // A driver's message runs over many lines and ends as it likes.
+    let why = why.lines().next().unwrap_or(why).trim().trim_end_matches(['.', ':', ' ']);
+    format!("The graphics card did not do the work: {why}. The left pane is the processor's picture.")
+}
+
 /// How far each rival is from the left pane, measured on the pictures the
-/// panes were read from. A pane that is not there is not measured: the
-/// window keeps a number only for a pane it shows.
-fn measure_panes(work: &Path, algo: Algo, rivals: &[Rival], orientation: u8, out: &Out) {
-    let Ok(left) = load_picture(&work.join(format!("{}.tif", algo.key()))) else { return };
+/// panes were read from: `left` is the file the left pane was. A pane
+/// that is not there is not measured: the window keeps a number only for
+/// a pane it shows.
+fn measure_panes(work: &Path, left: &Path, rivals: &[Rival], orientation: u8, out: &Out) {
+    let Ok(left) = load_picture(left) else { return };
     out.status("Measuring how far the panes are apart…");
     let (rgba, width, height) = turn(left.rgba, left.width, left.height, orientation);
     let left = Picture { width, height, rgba };
@@ -240,14 +286,22 @@ fn guarded<T>(work: impl FnOnce() -> Result<T>) -> Result<T> {
 
 /// The left pane's file, developed or found, and the plate published for
 /// the rivals on the way.
+///
+/// `card` asks the graphics card for this program's X-Trans demosaic.
+/// The card's picture is a file of its own beside the processor's
+/// ([`XTRANS_ON_CARD`]): found, it is read; not found, the card develops
+/// it. Where no card would be given the file, or the card gives up on the
+/// way, the pane is the processor's picture, found or developed, and
+/// says why.
 fn develop_ours(
     raw: &Path,
     work: &Path,
     algo: Algo,
     kept: Kept,
+    card: bool,
     shared: &Shared,
     out: &Out,
-) -> Result<PathBuf> {
+) -> Result<Left> {
     let file = work.join(format!("{}.tif", algo.key()));
     let fresh = kept == Kept::All && file.is_file();
     let anew = kept == Kept::Nothing;
@@ -271,6 +325,23 @@ fn develop_ours(
     };
     publish(shared, meta.as_ref().map(PlateMeta::clone).map_err(|e| format!("{e:#}")));
     let meta = meta?;
+    let mut refused = None;
+    if card && algo == Algo::Xtrans {
+        let on_card = work.join(format!("{XTRANS_ON_CARD}.tif"));
+        if kept == Kept::All && on_card.is_file() {
+            out.status("Reading the X-Trans demosaic of the graphics card…");
+            return Ok(Left { file: on_card, card: Some(card_of(work)), refused: None });
+        }
+        if out.stopped() {
+            bail!("stopped before the demosaic");
+        }
+        out.status("Asking the system for its graphics card…");
+        match mimizan_lab_xtrans::convert::card_now() {
+            Ok(_) => return develop_xtrans(raw, &meta, work, true, out),
+            // The processor would do the work. Its picture may be there.
+            Err(why) => refused = Some(why),
+        }
+    }
     if !fresh && algo != Algo::Separation {
         if out.stopped() {
             bail!("stopped before the demosaic");
@@ -279,13 +350,15 @@ fn develop_ours(
             Algo::Amaze | Algo::Rcd | Algo::Lmmse | Algo::Dcb | Algo::Dht => {
                 develop_bayer(raw, &meta, &file, algo, out)?
             }
-            Algo::Xtrans => develop_xtrans(raw, &meta, &file, out)?,
+            Algo::Xtrans => {
+                develop_xtrans(raw, &meta, work, false, out)?;
+            }
             Algo::Markesteijn3 => develop_markesteijn(raw, &meta, &file, 3, out)?,
             Algo::Markesteijn1 => develop_markesteijn(raw, &meta, &file, 1, out)?,
             Algo::Separation => {}
         }
     }
-    Ok(file)
+    Ok(Left { file, card: None, refused })
 }
 
 /// A rival's file, developed by its tool or found.
@@ -511,6 +584,116 @@ mod tests {
             assert_eq!(said, "tool was stopped");
             assert!(began.elapsed() < Duration::from_secs(10));
         }
+    }
+
+    /// What [`Note::Left`] holds: the card, and the remark.
+    type Made = (Option<String>, Option<String>);
+
+    /// What a job said of the left pane, and whether it showed one.
+    fn left_of(rx: &Receiver<Note>) -> (Option<Made>, bool) {
+        let (mut left, mut shown) = (None, false);
+        for note in rx.try_iter() {
+            match note {
+                Note::Left { card, remark } => left = Some((card, remark)),
+                Note::Ready { slot: 0, .. } => shown = true,
+                _ => {}
+            }
+        }
+        (left, shown)
+    }
+
+    /// One X-Trans mosaic through the jobs the window starts, the rivals'
+    /// programs not being there.
+    ///
+    /// A folder nothing is kept of holds no picture of before. A finished
+    /// folder is read, the picture not written again, and a picture of
+    /// another path stays. *Develop again* clears it. With the graphics
+    /// card asked for, the pane is the card's picture or it is the
+    /// processor's and says why, and the processor's is never written
+    /// under the card's name: this frame is one no card takes, its tiles
+    /// having no short transform, so here it is the processor's.
+    #[test]
+    fn a_fuji_file_is_developed_read_again_and_cleared() {
+        let dir = crate::testing::scratch("job");
+        let raw = dir.join("shot.dng");
+        let mosaic = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/xtrans/pixel/raw/kodim01.dng");
+        std::fs::copy(mosaic, &raw).unwrap();
+        let work = work_dir(&raw);
+        let (processors, cards) = (work.join("xtrans.tif"), work.join(format!("{XTRANS_ON_CARD}.tif")));
+        let mut tools = Tools::default();
+        for which in [crate::tools::WhichTool::RawTherapee, crate::tools::WhichTool::Dcraw] {
+            tools.set(which, dir.join("no-such-program"));
+        }
+        let (out, rx) = out_for_a_test();
+        let ask = |panes, again, card| {
+            develop_all(&raw, Asked { algo: Algo::Xtrans, panes, again, card }, &tools, &out);
+            left_of(&rx)
+        };
+
+        // A folder of before: a picture of another path, and of the card.
+        std::fs::create_dir_all(&work).unwrap();
+        for stale in ["mk3.tif", "xtrans-card.tif", "xtrans-card.txt"] {
+            std::fs::write(work.join(stale), b"of another file").unwrap();
+        }
+        let (left, shown) = ask(Panes::Both, Again::Read, false);
+        assert_eq!(left, Some((None, None)));
+        assert!(shown && processors.is_file());
+        assert!(!work.join("mk3.tif").exists() && !cards.exists() && !work.join("xtrans-card.txt").exists());
+        let first = std::fs::read(&processors).unwrap();
+        let written = std::fs::metadata(&processors).unwrap().modified().unwrap();
+
+        // The rivals' programs are not there, so the folder is not
+        // finished. Say it is, and put a picture of another path in it.
+        std::fs::write(work.join("view.txt"), stamp_of(&raw)).unwrap();
+        std::fs::write(work.join("mk3.tif"), b"three passes").unwrap();
+        let (left, shown) = ask(Panes::Left, Again::Read, false);
+        assert_eq!(left, Some((None, None)));
+        assert!(shown);
+        assert_eq!(std::fs::metadata(&processors).unwrap().modified().unwrap(), written, "read, not written");
+        assert_eq!(std::fs::read(work.join("mk3.tif")).unwrap(), b"three passes");
+
+        // The card is asked for. No card takes this frame.
+        let (left, shown) = ask(Panes::Left, Again::Read, true);
+        let (card, remark) = left.expect("the left pane says where it was made");
+        assert_eq!(card, None);
+        let remark = remark.expect("why the card did not do it");
+        assert!(remark.starts_with("The graphics card did not do the work: "), "{remark}");
+        assert!(remark.ends_with(". The left pane is the processor's picture."), "{remark}");
+        assert!(!remark.contains('\n') && !remark.contains(".."), "{remark}");
+        assert!(shown && !cards.exists(), "the processor's picture under the card's name");
+        assert_eq!(std::fs::read(&processors).unwrap(), first, "the processor's picture is its own");
+
+        // A card's picture that is there is read, and named by the file
+        // beside it.
+        std::fs::copy(&processors, &cards).unwrap();
+        std::fs::write(work.join("xtrans-card.txt"), "A card (Vulkan)\n").unwrap();
+        let (left, shown) = ask(Panes::Left, Again::Read, true);
+        assert_eq!(left, Some((Some("A card (Vulkan)".to_owned()), None)));
+        assert!(shown);
+
+        // Develop again: nothing of before stays.
+        let (left, shown) = ask(Panes::Both, Again::Over, false);
+        assert_eq!(left, Some((None, None)));
+        assert!(shown && processors.is_file());
+        assert!(!work.join("mk3.tif").exists() && !cards.exists() && !work.join("xtrans-card.txt").exists());
+        assert_eq!(std::fs::read(&processors).unwrap(), first, "the same file, the same picture");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What is said of the card is one line that ends once, whatever the
+    /// driver's message was.
+    #[test]
+    fn what_is_said_of_the_card_is_one_sentence_of_the_drivers_message() {
+        assert_eq!(
+            not_on_the_card("it was slower than the processor 35 s ago"),
+            "The graphics card did not do the work: it was slower than the processor 35 s ago. \
+             The left pane is the processor's picture."
+        );
+        assert_eq!(
+            not_on_the_card("no graphics card: no adapter found.\n  vulkan: not loaded\n"),
+            "The graphics card did not do the work: no graphics card: no adapter found. \
+             The left pane is the processor's picture."
+        );
     }
 
     /// The window is told that a job is over even when the job's thread

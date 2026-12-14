@@ -73,6 +73,27 @@ pub(crate) fn clear_leftovers(work: &Path) {
     }
 }
 
+/// The pictures of a folder nothing is kept of: every TIFF, and the name
+/// of the graphics card beside one. A development writes the pane it was
+/// asked for and the rivals, and then marks the folder as this file's.
+/// A picture of another path that stayed, of the file the folder was
+/// made from before, of an older view or of the program before *Develop
+/// again*, would be read as this file's the next time that path is
+/// chosen.
+pub(crate) fn clear_pictures(work: &Path) {
+    let Ok(entries) = std::fs::read_dir(work) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.ends_with(".tif") || name == CARD_NAME {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// The file that names the graphics card `xtrans-card.tif` was made on.
+pub(crate) const CARD_NAME: &str = "xtrans-card.txt";
+
 /// The status for a work folder that could not be made: the folder, the
 /// system's reason, and that the pictures are kept beside the RAW.
 pub(crate) fn cannot_make(work: &Path, err: &std::io::Error) -> String {
@@ -172,6 +193,35 @@ mod tests {
             std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
         left.sort();
         assert_eq!(left, ["negative.tif", "rcd.tif", "view.txt"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Where nothing is kept, no picture stays: one of a path that is not
+    /// developed now would be read as this file's later. What is not a
+    /// picture of the loupe's stays.
+    #[test]
+    fn a_folder_nothing_is_kept_of_holds_no_picture() {
+        let dir = scratch("pictures");
+        for name in [
+            "mimizan.tif",
+            "negative.tif",
+            "mimizan-amaze.tif",
+            "xtrans.tif",
+            "xtrans-card.tif",
+            "xtrans-card.txt",
+            "mk3.tif",
+            "rcd.tif",
+            "x4.tif",
+            "view.txt",
+            "notes.txt",
+        ] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+        clear_pictures(&dir);
+        let mut left: Vec<_> =
+            std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["notes.txt", "view.txt"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

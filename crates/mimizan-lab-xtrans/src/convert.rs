@@ -44,6 +44,24 @@ pub fn card() -> Result<String, String> {
     }
 }
 
+/// The graphics card [`Settings::card`] would be given the next file on,
+/// or why it would be given none: [`card`], unless the card was left a
+/// while ago for being slower than the processor or for failing, or
+/// gave a picture that was not the processor's. Asked before a file is
+/// developed for the card: where the answer is no, the processor would
+/// do the work, and a picture of the processor's that is already there
+/// is that work done.
+pub fn card_now() -> Result<String, String> {
+    #[cfg(feature = "gpu")]
+    {
+        xtrans::gpu::at_hand()
+    }
+    #[cfg(not(feature = "gpu"))]
+    {
+        card()
+    }
+}
+
 /// The part of the file that is developed, and the tile at its corner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Frame {

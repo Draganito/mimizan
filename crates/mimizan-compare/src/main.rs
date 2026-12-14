@@ -23,7 +23,8 @@
 //!
 //! The developed TIFFs land in `photo.mimizan-compare/` beside the RAW and
 //! are kept. A second open reads them, as long as the RAW is the file they
-//! were developed from. *Develop again* writes them over. *Stop* ends a
+//! were developed from. *Develop again* clears the folder and develops
+//! what is asked for, so no picture of before stays in it. *Stop* ends a
 //! development, and so does closing the window: the tools are ended and
 //! what they had not finished is cleared away.
 //!
@@ -31,6 +32,14 @@
 //! this program, the one inside `Mimizan Lab.app` beside it, or the name
 //! on the path. `MIMIZAN` names another, `MIMIZAN_CAMERAS` another folder
 //! of camera files.
+//!
+//! *Graphics card* asks the graphics card for the first step of this
+//! program's X-Trans demosaic, as the darkroom's box does. The card's
+//! picture is kept beside the processor's, as `xtrans-card.tif`, and the
+//! box goes from one to the other with the view left where it is. The
+//! left pane names the card its picture was made on. Where no card
+//! answers, the card is slower than the processor or gives up on the
+//! way, the pane is the processor's picture and the window says why.
 //!
 //! Both panes are the demosaic only, then one camera matrix and the sRGB
 //! curve. Nothing else: no paper, no lamps, no sharpening, no noise
