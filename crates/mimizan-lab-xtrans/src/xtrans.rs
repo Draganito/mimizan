@@ -150,6 +150,40 @@
 //!     scatter with where the frame is flattest: in a frame with hardly
 //!     any noise it is the picture's detail the blocks say, three to
 //!     fifteen times that on three such frames.
+//! 15. The same arithmetic in less time again, 47 s to 29 s on the 26
+//!     million photosites of an X-T3, and 26 to 16, 32 to 20, 45 to 29
+//!     and 46 to 29 s on four more frames of 12 to 24 million, on eight
+//!     cores held at 1.8 GHz. The first step waits for memory more than
+//!     for arithmetic: under each of the twenty-one priors a tile's
+//!     planes were written and read several times over. Each is now
+//!     written once and read once. What a batch of tiles has of the
+//!     mosaic is laid out by sets, the solved half only ([`Sets`]); what
+//!     sixteen sets give is gathered before it goes to the tiles' rows
+//!     ([`STAGED`]), and a row is transformed back while it is at hand;
+//!     a tile's columns are weighed in strips as the transform leaves
+//!     them, without a plane of energy or of scores in between
+//!     ([`bank_by_columns`], [`Scorer`]). `G⁻¹m` of two tiles comes back
+//!     in one transform, one in the real part and one in the imaginary
+//!     ([`Beside::Paired`]). With `sharp` at 20 a weight is the tenth
+//!     power of a ratio of two levels, by products and without a
+//!     logarithm or an exponential at a pixel ([`Weigher::Powers`]). A
+//!     colour's count of photosites is the same in every period of six
+//!     rows and is taken from six ([`count_on`]). The entries of a set's
+//!     covariance are listed once and its lower triangle alone is filled
+//!     ([`Entries`]); the search keeps the sets it counts side by side
+//!     ([`Samples`]) and its four starts run at once; the second step
+//!     takes eight pixels through its iteration together ([`refine_by`]).
+//!     All of it gives the bits it gave, the two tiles in one transform
+//!     and the whole powers excepted: 10⁻¹² of the mosaic and 3·10⁻¹⁶ of
+//!     a weight where the tests measure them. Of the five frames two are
+//!     the same in every value of sixteen bits. Three differ by one step
+//!     at 286, 520 and 1152 values of 36, 72 and 48 million, each a
+//!     level that lies exactly between two steps, half of white, a tenth
+//!     of it or another odd thirtieth, where the last bit of a sum says
+//!     which step it is. The prior found is the same to the
+//!     bit, and the Kodak set measures what it did in every picture.
+//!     On the graphics card the first step is the card's and the picture
+//!     is the same in every value: 38 s to 33 s on the X-T3 frame.
 //!
 //! What 11 to 14 cost and bring, on Kodak pictures under the noise
 //! measured on an X-T2, against the separation as it was: sharp, 35.36
@@ -164,7 +198,9 @@
 //! The filters are applied by FFT on tiles: a tool for finding the
 //! method, not the form a release would have.
 
-use crate::filter::{convolve_cols_signed_into, convolve_rows_mod_into, gaussian_kernel, lowpass, reflect};
+use crate::filter::{
+    convolve_cols_signed_into, convolve_rows, convolve_rows_mod_into, gaussian_kernel, lowpass, reflect,
+};
 use crate::plane::{Plane, Rgb};
 use rayon::prelude::*;
 use rustfft::num_complex::Complex;
@@ -587,6 +623,51 @@ impl Fft2 {
     }
 
     const COLUMNS: usize = 16;
+
+    /// One row of a spectrum back along x, not scaled: what the inverse
+    /// of [`Fft2::run`] does to every row before it turns to the columns.
+    fn row_back(&self, row: &mut [C64]) {
+        SCRATCH.with(|scratch| {
+            let mut scratch = scratch.borrow_mut();
+            let need = self.iw.get_inplace_scratch_len();
+            if scratch.len() < need {
+                scratch.resize(need, C64::new(0.0, 0.0));
+            }
+            self.iw.process_with_scratch(row, &mut scratch);
+        });
+    }
+
+    /// The columns `x0..x0 + n` of a buffer whose rows are back
+    /// ([`Fft2::row_back`]), back along y and scaled, column after column
+    /// in `cols`: what the inverse of [`Fft2::run`] leaves in them. The
+    /// buffer stays as it is.
+    fn cols_back(&self, buf: &[C64], x0: usize, n: usize, cols: &mut [C64]) {
+        let (w, h) = (self.w, self.h);
+        let cols = &mut cols[..n * h];
+        for (y, row) in buf.chunks(w).enumerate() {
+            for (j, v) in row[x0..x0 + n].iter().enumerate() {
+                cols[j * h + y] = *v;
+            }
+        }
+        SCRATCH.with(|scratch| {
+            let mut scratch = scratch.borrow_mut();
+            let need = self.ih.get_inplace_scratch_len();
+            if scratch.len() < need {
+                scratch.resize(need, C64::new(0.0, 0.0));
+            }
+            self.ih.process_with_scratch(cols, &mut scratch);
+        });
+        let scale = 1.0 / (w * h) as f64;
+        for v in cols.iter_mut() {
+            *v *= scale;
+        }
+    }
+}
+
+thread_local! {
+    /// The room a transform along one axis works in, one per thread
+    /// ([`Fft2::row_back`], [`Fft2::cols_back`]).
+    static SCRATCH: RefCell<Vec<C64>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The copies of the `tw × th` window of `m` at `(ox, oy)`; pixels outside
@@ -905,13 +986,79 @@ fn set_spectrum(spec: &[C64], tw: usize, th: usize, u0: usize, v0: usize, y: &mu
     }
 }
 
+/// Where the carriers put what in a set's covariance, laid out once for
+/// a tile: [`set_matrix`] then goes down two lists.
+///
+/// A chrominance's power at a bin reaches every pair of bins that two of
+/// its carriers lead to from there, with the product of the two
+/// coefficients; and the pattern of the noise's variance reaches from
+/// each bin to those its carriers lead to. Only the entries on and below
+/// the diagonal are listed, `i·36 + j` with `j ≤ i`: the covariance is
+/// Hermitian, and its factor reads nothing above ([`cholesky_blocks`]).
+/// The entries are in the order the sums over bins and carriers come to
+/// them, so each entry gets the same additions in the same order as if
+/// every sum were run through for every set.
+struct Entries {
+    /// Per chrominance and bin of a set: the entries its power there is
+    /// added to, each with the product of its two carriers.
+    chroma: [Vec<Vec<(usize, C64)>>; 2],
+    /// Per pattern of the noise (that of `C1`'s carriers, that of
+    /// `C2`'s): the entries it is added to, each with its carrier.
+    noise: [Vec<(usize, C64)>; 2],
+    /// `1 − g`, the share of red and blue: the mean of `pd²`, which is
+    /// the sum of its carriers' powers.
+    red_blue: f64,
+}
+
+impl Entries {
+    fn of(nz: &CarrierLists) -> Entries {
+        let reached = |b: usize, a: usize, k: usize, l: usize| ((b + l) % 6) * 6 + (a + k) % 6;
+        let chroma = [0, 1].map(|kind: usize| {
+            let list = &nz[kind];
+            let mut bins = Vec::with_capacity(36);
+            for b in 0..6 {
+                for a in 0..6 {
+                    let mut to = Vec::new();
+                    for &(k, l, ak) in list {
+                        let i = reached(b, a, k, l);
+                        for &(k2, l2, ak2) in list {
+                            let j = reached(b, a, k2, l2);
+                            if j <= i {
+                                to.push((i * 36 + j, ak * ak2.conj()));
+                            }
+                        }
+                    }
+                    bins.push(to);
+                }
+            }
+            bins
+        });
+        let noise = [0, 1].map(|kind: usize| {
+            let mut to = Vec::new();
+            for &(k, l, ak) in &nz[kind] {
+                for b in 0..6 {
+                    for a in 0..6 {
+                        let (i, j) = (reached(b, a, k, l), b * 6 + a);
+                        if j <= i {
+                            to.push((i * 36 + j, ak));
+                        }
+                    }
+                }
+            }
+            to
+        });
+        Entries { chroma, noise, red_blue: nz[1].iter().map(|c| c.2.norm_sqr()).sum::<f64>() }
+    }
+}
+
 /// The covariance of the mosaic's spectrum at the 36 tied bins of the set
-/// at `(u0, v0)` under `prior`, in `g`; the chrominance powers in the
-/// return. It depends on the prior and the tile's size, not on the picture.
+/// at `(u0, v0)` under `prior`, on and below its diagonal, in `g`, and
+/// nothing above; the chrominance powers in the return. It depends on
+/// the prior and the tile's size, not on the picture.
 fn set_matrix(
     tw: usize,
     th: usize,
-    nz: &CarrierLists,
+    entries: &Entries,
     prior: &Prior,
     u0: usize,
     v0: usize,
@@ -943,36 +1090,20 @@ fn set_matrix(
     // the difference of what red and blue have beyond green.
     let [wr, wb] = prior.noise_rb;
     if wr != 1.0 || wb != 1.0 {
-        // `1 − g`, the share of red and blue: the mean of `pd²`, which is
-        // the sum of its carriers' powers.
-        let red_blue = nz[1].iter().map(|c| c.2.norm_sqr()).sum::<f64>();
         let (s, d) = ((wr + wb) / 2.0 - 1.0, (wr - wb) / 2.0);
         for i in 0..36 {
-            g[i * 36 + i] += prior.noise * red_blue * s;
+            g[i * 36 + i] += prior.noise * entries.red_blue * s;
         }
-        for (list, weight) in [(&nz[0], -s), (&nz[1], d)] {
-            for &(k, l, ak) in list {
-                for b in 0..6 {
-                    for a in 0..6 {
-                        let j = b * 6 + a;
-                        let i = ((b + l) % 6) * 6 + (a + k) % 6;
-                        g[i * 36 + j] += ak * (prior.noise * weight);
-                    }
-                }
+        for (list, weight) in [(&entries.noise[0], -s), (&entries.noise[1], d)] {
+            for &(at, ak) in list {
+                g[at] += ak * (prior.noise * weight);
             }
         }
     }
-    for (kind, list) in nz.iter().enumerate() {
-        for b in 0..6 {
-            for a in 0..6 {
-                let s = sc[kind][b * 6 + a];
-                for &(k, l, ak) in list {
-                    let i = ((b + l) % 6) * 6 + (a + k) % 6;
-                    for &(k2, l2, ak2) in list {
-                        let j = ((b + l2) % 6) * 6 + (a + k2) % 6;
-                        g[i * 36 + j] += ak * ak2.conj() * s;
-                    }
-                }
+    for (powers, bins) in sc.iter().zip(&entries.chroma) {
+        for (&s, to) in powers.iter().zip(bins) {
+            for &(at, pair) in to {
+                g[at] += pair * s;
             }
         }
     }
@@ -1025,6 +1156,7 @@ struct Ready {
     tw: usize,
     th: usize,
     nz: CarrierLists,
+    entries: Entries,
     /// The bins of a set that are tied to one another under the prior.
     blocks: Blocks,
     /// Per set held, the Cholesky factor of its covariance: block after
@@ -1061,6 +1193,7 @@ impl Ready {
             tw,
             th,
             blocks: Blocks::of(&nz, prior),
+            entries: Entries::of(&nz),
             nz,
             from,
             factors: vec![C64::new(0.0, 0.0); sets * PACKED],
@@ -1086,7 +1219,7 @@ impl Ready {
         let (qw, qh) = (tw / 6, th / 6);
         self.own = own_noise(prior, &self.nz);
         self.blocks = blocks;
-        let (nz, blocks) = (&self.nz, &self.blocks);
+        let (entries, blocks) = (&self.entries, &self.blocks);
         let per = blocks.packed();
         let sets = qw * (qh / 2 + 1);
         let logdet: f64 = self.factors[..sets * per]
@@ -1097,7 +1230,7 @@ impl Ready {
                 let mut g = vec![C64::new(0.0, 0.0); 36 * 36];
                 let mut logdet = 0.0;
                 for u0 in 0..qw {
-                    prow[u0] = set_matrix(tw, th, nz, prior, u0, v0, &mut g);
+                    prow[u0] = set_matrix(tw, th, entries, prior, u0, v0, &mut g);
                     cholesky_blocks(&mut g, blocks);
                     let mut packed = frow[u0 * per..(u0 + 1) * per].iter_mut();
                     for block in &blocks.bins {
@@ -1141,37 +1274,82 @@ const AT_ONCE: usize = 8;
 /// for every addition before the next; four tiles wait together.
 const LANES: usize = 4;
 
+/// What a [`Work`] holds of `G⁻¹m` beside the two chrominances.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Beside {
+    Nothing,
+    /// A buffer for each tile, `G⁻¹m` in its real part.
+    Each,
+    /// A buffer for two tiles: `G⁻¹m` of the first in the real part and
+    /// of the second in the imaginary part. Both are real pictures, so
+    /// one transform back gives both, as it gives the two chrominances.
+    Paired,
+}
+
 /// The room [`AT_ONCE`] tiles are worked on in, kept from one batch and
 /// one prior to the next: a tile takes some 36 MB of it, and to ask the
 /// system for that every time costs as much as the arithmetic.
 struct Work {
-    /// Buffers per tile: one, or two with the energy.
-    per: usize,
+    beside: Beside,
+    /// Tiles there is room for.
+    tiles: usize,
     /// Per tile the estimate `Ĉ1 + i·Ĉ2` (both are real pictures, so one
-    /// transform back gives both) and, with the energy, `G⁻¹m` in the real
-    /// part of a second.
+    /// transform back gives both), and after those of all tiles what
+    /// [`Beside`] says.
     bufs: Vec<Vec<C64>>,
 }
 
 impl Work {
     fn new(tiles: usize, energy: bool, tw: usize, th: usize) -> Work {
-        let per = if energy { 2 } else { 1 };
-        let bufs = (0..tiles.min(AT_ONCE) * per).map(|_| vec![C64::new(0.0, 0.0); tw * th]).collect();
-        Work { per, bufs }
+        Work::with(tiles, if energy { Beside::Each } else { Beside::Nothing }, tw, th)
+    }
+
+    fn with(tiles: usize, beside: Beside, tw: usize, th: usize) -> Work {
+        let tiles = tiles.min(AT_ONCE);
+        let mut work = Work { beside, tiles, bufs: Vec::new() };
+        work.bufs = (0..tiles + work.more(tiles)).map(|_| vec![C64::new(0.0, 0.0); tw * th]).collect();
+        work
+    }
+
+    /// The buffers `tiles` tiles have beside their chrominances.
+    fn more(&self, tiles: usize) -> usize {
+        match self.beside {
+            Beside::Nothing => 0,
+            Beside::Each => tiles,
+            Beside::Paired => tiles.div_ceil(2),
+        }
+    }
+
+    /// The buffers a batch of `tiles` tiles writes to.
+    fn used(&mut self, tiles: usize) -> Vec<&mut Vec<C64>> {
+        let (room, more) = (self.tiles, self.more(tiles));
+        assert!(tiles <= room, "tiles_lmmse: {tiles} tiles");
+        let (chroma, beside) = self.bufs.split_at_mut(room);
+        chroma[..tiles].iter_mut().chain(beside[..more].iter_mut()).collect()
     }
 
     /// `Ĉ1` in the real and `Ĉ2` in the imaginary part, on tile `t` of
     /// the last batch.
     fn chroma(&self, t: usize) -> &[C64] {
-        &self.bufs[t * self.per]
+        &self.bufs[t]
+    }
+
+    /// The buffer that holds `G⁻¹m` of tile `t` of the last batch, and
+    /// whether in its imaginary part.
+    fn beside(&self, t: usize) -> (&[C64], bool) {
+        match self.beside {
+            Beside::Nothing => panic!("no energy was asked for"),
+            Beside::Each => (&self.bufs[self.tiles + t], false),
+            Beside::Paired => (&self.bufs[self.tiles + t / 2], t % 2 == 1),
+        }
     }
 
     /// `m·(G⁻¹m)` on tile `t` of the last batch, whose window of `m` is at
     /// `(ox, oy)`: how improbable the mosaic is at each pixel under the
     /// prior, before the prior's level is set. Into `out`, `tw` wide.
     fn energy(&self, t: usize, m: &Plane, (ox, oy): (isize, isize), tw: usize, out: &mut [f64]) {
-        assert!(self.per == 2, "no energy was asked for");
-        let z = &self.bufs[t * self.per + 1];
+        assert!(self.beside == Beside::Each, "no energy of its own was asked for");
+        let (z, _) = self.beside(t);
         for (y, (orow, zrow)) in out.chunks_mut(tw).zip(z.chunks(tw)).enumerate() {
             let row = m.row(reflect(oy + y as isize, m.height));
             for (x, (o, v)) in orow.iter_mut().zip(zrow).enumerate() {
@@ -1196,22 +1374,108 @@ fn spectra(m: &Plane, fft: &Fft2, at: &[(isize, isize)]) -> Vec<Vec<C64>> {
     out
 }
 
+/// The numbers a set has for the tiles of one group: 36 real parts and
+/// 36 imaginary parts, each [`LANES`] wide.
+const SET: usize = 2 * 36 * LANES;
+
+/// The spectra of no more than [`AT_ONCE`] tiles, laid down as the sets
+/// are solved: row of sets after row of sets (the half that is held, see
+/// [`Ready`]), in each row group after group of [`LANES`] tiles, in each
+/// group set after set, and of a set the 36 real parts and then the 36
+/// imaginary parts, a tile to a lane.
+///
+/// A set's 36 bins lie in six rows of a tile's spectrum, a sixth of the
+/// tile apart, and four tiles' are in four places: 144 places in memory
+/// for one set, every one of them fetched for every prior. Here they
+/// are one run, in half the room.
+struct Sets {
+    tiles: usize,
+    bins: Vec<f64>,
+}
+
+impl Sets {
+    fn of(specs: &[Vec<C64>], tw: usize, th: usize) -> Sets {
+        let (qw, qh) = (tw / 6, th / 6);
+        let groups = specs.len().div_ceil(LANES);
+        let mut bins = vec![0.0; (qh / 2 + 1) * groups * qw * SET];
+        if !bins.is_empty() {
+            bins.par_chunks_mut(groups * qw * SET).enumerate().for_each(|(v0, row)| {
+                for (specs, group) in specs.chunks(LANES).zip(row.chunks_mut(qw * SET)) {
+                    for (t, spec) in specs.iter().enumerate() {
+                        for b in 0..6 {
+                            let from = &spec[(v0 + b * qh) * tw..][..tw];
+                            for a in 0..6 {
+                                let i = (b * 6 + a) * LANES + t;
+                                for (set, v) in group.chunks_mut(SET).zip(&from[a * qw..][..qw]) {
+                                    (set[i], set[36 * LANES + i]) = (v.re, v.im);
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        Sets { tiles: specs.len(), bins }
+    }
+}
+
 /// The least-squares demultiplexer on no more than [`AT_ONCE`] windows
 /// of the mosaic, whose spectra are `specs`. The estimates are left in
 /// `work`.
 fn tiles_lmmse(r: &Ready, specs: &[Vec<C64>], work: &mut Work) {
+    solve_tiles(r, &Sets::of(specs, r.tw, r.th), work, false);
+    for chunk in work.used(specs.len()).chunks_mut(FFT_AT_ONCE) {
+        chunk.par_iter_mut().for_each(|z| r.fft.run(z, true));
+    }
+}
+
+/// Sets that are solved before what they give is laid into the tiles'
+/// rows ([`solve_tiles`]).
+const STAGED: usize = 16;
+
+/// The numbers a set leaves per bin for the tiles of one group: `Ĉ1`,
+/// `Ĉ2` and `G⁻¹m`, real and imaginary part of each [`LANES`] wide.
+const LEFT: usize = 6 * LANES;
+
+/// The systems of [`tiles_lmmse`] solved, and the spectra of the
+/// estimates left in `work`: as they are, or with `rows_back` each row
+/// already back along x ([`Fft2::row_back`]).
+///
+/// A set has a bin in six rows of a tile, and in six more the bins of
+/// the set that holds its conjugates; with two buffers a tile and four
+/// tiles side by side that is 576 places in memory, a sixth of a tile
+/// apart, which is a distance the processor's cache keeps in the same
+/// few of its lines. Written one number at a time each of them is
+/// fetched and put away again for every set. So [`STAGED`] sets are
+/// solved into a small room, and from there each of the 576 places gets
+/// its sixteen numbers in one run.
+///
+/// A row of sets fills twelve rows of every buffer and no other row of
+/// sets writes to them: with `rows_back` they are transformed as soon
+/// as a group of tiles has them, and are not fetched for it in a pass
+/// over the whole buffer.
+fn solve_tiles(r: &Ready, sets: &Sets, work: &mut Work, rows_back: bool) {
     let (tw, th) = (r.tw, r.th);
     let (qw, qh) = (tw / 6, th / 6);
-    let per = work.per;
     let packed = r.blocks.packed();
-    let used = specs.len() * per;
-    assert!(used <= work.bufs.len(), "tiles_lmmse: {} tiles", specs.len());
+    let beside = work.beside;
+    let groups = sets.tiles.div_ceil(LANES);
     // A row of sets fills six rows of bins in every buffer: `sixes[v0]`
-    // holds them, buffer by buffer.
+    // holds them, group after group of tiles, and of a group first the
+    // buffers of the chrominances and then those beside them.
     let mut sixes: Vec<Vec<&mut [C64]>> = (0..qh).map(|_| Vec::new()).collect();
-    for buf in work.bufs[..used].iter_mut() {
-        for (y, row) in buf.chunks_mut(tw).enumerate() {
-            sixes[y % qh].push(row);
+    let more = work.more(sets.tiles);
+    let mut bufs: Vec<Option<&mut Vec<C64>>> = work.used(sets.tiles).into_iter().map(Some).collect();
+    // The buffers beside a full group's chrominances.
+    let full = more.min(if beside == Beside::Paired { LANES / 2 } else { LANES });
+    for group in 0..groups {
+        let tiles = group * LANES..sets.tiles.min((group + 1) * LANES);
+        let besides = (group * full..more.min((group + 1) * full)).map(|i| sets.tiles + i);
+        for i in tiles.chain(besides) {
+            let buf = bufs[i].take().expect("each buffer once");
+            for (y, row) in buf.chunks_mut(tw).enumerate() {
+                sixes[y % qh].push(row);
+            }
         }
     }
     // A row of sets fills its mirror's rows of bins as well.
@@ -1223,165 +1487,261 @@ fn tiles_lmmse(r: &Ready, specs: &[Vec<C64>], work: &mut Work) {
             (own, mirrored(v0, qh).map(|v| sixes[v].take().expect("each row once")))
         })
         .collect();
-    halves.into_par_iter().enumerate().for_each(|(v0, (mut six, mut mirror))| {
-        for u0 in 0..qw {
-            let set = v0 * qw + u0;
-            let l = &r.factors[set * packed..(set + 1) * packed];
-            let sc = &r.powers[set];
-            for (group, (specs, out)) in specs.chunks(LANES).zip(six.chunks_mut(6 * per * LANES)).enumerate()
+    halves.into_par_iter().enumerate().for_each_init(
+        || vec![0.0; 36 * STAGED * LEFT],
+        |stage, (v0, (mut six, mut mirror))| {
+            let row = &sets.bins[v0 * groups * qw * SET..][..groups * qw * SET];
+            for (group, (bins, out)) in
+                row.chunks(qw * SET).zip(six.chunks_mut(6 * (LANES + full))).enumerate()
             {
-                // The set's 36 bins, real and imaginary parts, a tile to
-                // a lane.
-                let (mut yr, mut yi) = ([[0.0; LANES]; 36], [[0.0; LANES]; 36]);
-                for (t, spec) in specs.iter().enumerate() {
-                    for b in 0..6 {
-                        let row = &spec[(v0 + b * qh) * tw..];
-                        for a in 0..6 {
-                            let v = row[u0 + a * qw];
-                            (yr[b * 6 + a][t], yi[b * 6 + a][t]) = (v.re, v.im);
+                let mut mirror = mirror.as_mut().map(|m| &mut m[group * 6 * (LANES + full)..][..out.len()]);
+                // The group's tiles, whose chrominances have the first
+                // rows; the rows after them are `beside`'s.
+                let tiles = LANES.min(sets.tiles - group * LANES);
+                let (out, out_beside) = out.split_at_mut(6 * tiles);
+                for first in (0..qw).step_by(STAGED) {
+                    let n = STAGED.min(qw - first);
+                    for s in 0..n {
+                        let u0 = first + s;
+                        let set = v0 * qw + u0;
+                        let l = &r.factors[set * packed..(set + 1) * packed];
+                        let sc = &r.powers[set];
+                        // The set's 36 bins, real and imaginary parts, a
+                        // tile to a lane.
+                        let (mut yr, mut yi) = ([[0.0; LANES]; 36], [[0.0; LANES]; 36]);
+                        let (re, im) = bins[u0 * SET..(u0 + 1) * SET].split_at(36 * LANES);
+                        for i in 0..36 {
+                            yr[i].copy_from_slice(&re[i * LANES..(i + 1) * LANES]);
+                            yi[i].copy_from_slice(&im[i * LANES..(i + 1) * LANES]);
                         }
-                    }
-                }
-                // L·z = y, row by row, each block by itself.
-                let mut at = 0;
-                for block in &r.blocks.bins {
-                    for (place, &i) in block.iter().enumerate() {
-                        let row = &l[at..at + place + 1];
-                        let (mut vr, mut vi) = (yr[i], yi[i]);
-                        for (c, &k) in row[..place].iter().zip(block) {
-                            let (br, bi) = (&yr[k], &yi[k]);
-                            for t in 0..LANES {
-                                vr[t] -= c.re * br[t] - c.im * bi[t];
-                                vi[t] -= c.re * bi[t] + c.im * br[t];
-                            }
-                        }
-                        let d = row[place].re;
-                        for t in 0..LANES {
-                            (yr[i][t], yi[i][t]) = (vr[t] / d, vi[t] / d);
-                        }
-                        at += place + 1;
-                    }
-                }
-                // Lᴴ·x = z, from the last unknown of each block up.
-                for block in r.blocks.bins.iter().rev() {
-                    for (place, &i) in block.iter().enumerate().rev() {
-                        at -= place + 1;
-                        let row = &l[at..at + place + 1];
-                        let d = row[place].re;
-                        let (mut xr, mut xi) = (yr[i], yi[i]);
-                        for t in 0..LANES {
-                            (xr[t], xi[t]) = (xr[t] / d, xi[t] / d);
-                        }
-                        (yr[i], yi[i]) = (xr, xi);
-                        for (c, &k) in row[..place].iter().zip(block) {
-                            let (br, bi) = (&mut yr[k], &mut yi[k]);
-                            for t in 0..LANES {
-                                br[t] -= c.re * xr[t] + c.im * xi[t];
-                                bi[t] -= c.re * xi[t] - c.im * xr[t];
-                            }
-                        }
-                    }
-                }
-                // The chrominances: each bin from the bins its carriers
-                // bring it from.
-                for b in 0..6 {
-                    for a in 0..6 {
-                        let bin = b * 6 + a;
-                        let mut c = [[[0.0; LANES]; 2]; 2];
-                        for (kind, from) in r.from.iter().enumerate() {
-                            let n = from.len() / 36;
-                            let [cr, ci] = &mut c[kind];
-                            for &(i, ak) in &from[bin * n..(bin + 1) * n] {
-                                let (br, bi) = (&yr[i], &yi[i]);
+                        // L·z = y, row by row, each block by itself.
+                        let mut at = 0;
+                        for block in &r.blocks.bins {
+                            for (place, &i) in block.iter().enumerate() {
+                                let row = &l[at..at + place + 1];
+                                let (mut vr, mut vi) = (yr[i], yi[i]);
+                                for (c, &k) in row[..place].iter().zip(block) {
+                                    let (br, bi) = (&yr[k], &yi[k]);
+                                    for t in 0..LANES {
+                                        vr[t] -= c.re * br[t] - c.im * bi[t];
+                                        vi[t] -= c.re * bi[t] + c.im * br[t];
+                                    }
+                                }
+                                let d = row[place].re;
                                 for t in 0..LANES {
-                                    cr[t] += ak.re * br[t] + ak.im * bi[t];
-                                    ci[t] += ak.re * bi[t] - ak.im * br[t];
+                                    (yr[i][t], yi[i][t]) = (vr[t] / d, vi[t] / d);
+                                }
+                                at += place + 1;
+                            }
+                        }
+                        // Lᴴ·x = z, from the last unknown of each block up.
+                        for block in r.blocks.bins.iter().rev() {
+                            for (place, &i) in block.iter().enumerate().rev() {
+                                at -= place + 1;
+                                let row = &l[at..at + place + 1];
+                                let d = row[place].re;
+                                let (mut xr, mut xi) = (yr[i], yi[i]);
+                                for t in 0..LANES {
+                                    (xr[t], xi[t]) = (xr[t] / d, xi[t] / d);
+                                }
+                                (yr[i], yi[i]) = (xr, xi);
+                                for (c, &k) in row[..place].iter().zip(block) {
+                                    let (br, bi) = (&mut yr[k], &mut yi[k]);
+                                    for t in 0..LANES {
+                                        br[t] -= c.re * xr[t] + c.im * xi[t];
+                                        bi[t] -= c.re * xi[t] - c.im * xr[t];
+                                    }
                                 }
                             }
                         }
-                        // Each sum times its power; `C2` with the red
-                        // and blue photosites' own noise.
-                        let (s1, s2) = (sc[0][bin], sc[1][bin] + r.own[0]);
-                        for t in 0..LANES {
-                            let (ar, ai) = (c[0][0][t], c[0][1][t]);
-                            (c[0][0][t], c[0][1][t]) = (ar * s1, ai * s1);
-                            c[1][0][t] = c[1][0][t] * s2 - r.own[1] * ar + r.own[2] * yr[bin][t];
-                            c[1][1][t] = c[1][1][t] * s2 - r.own[1] * ai + r.own[2] * yi[bin][t];
-                        }
-                        let x = u0 + a * qw;
-                        for (t, out) in out.chunks_mut(6 * per).enumerate() {
-                            out[b][x] = C64::new(c[0][0][t] - c[1][1][t], c[0][1][t] + c[1][0][t]);
-                            if per == 2 {
-                                out[6 + b][x] = C64::new(yr[bin][t], yi[bin][t]);
+                        // The chrominances: each bin from the bins its
+                        // carriers bring it from.
+                        for bin in 0..36 {
+                            let mut c = [[[0.0; LANES]; 2]; 2];
+                            for (kind, from) in r.from.iter().enumerate() {
+                                let n = from.len() / 36;
+                                let [cr, ci] = &mut c[kind];
+                                for &(i, ak) in &from[bin * n..(bin + 1) * n] {
+                                    let (br, bi) = (&yr[i], &yi[i]);
+                                    for t in 0..LANES {
+                                        cr[t] += ak.re * br[t] + ak.im * bi[t];
+                                        ci[t] += ak.re * bi[t] - ak.im * br[t];
+                                    }
+                                }
+                            }
+                            // Each sum times its power; `C2` with the red
+                            // and blue photosites' own noise.
+                            let (s1, s2) = (sc[0][bin], sc[1][bin] + r.own[0]);
+                            for t in 0..LANES {
+                                let (ar, ai) = (c[0][0][t], c[0][1][t]);
+                                (c[0][0][t], c[0][1][t]) = (ar * s1, ai * s1);
+                                c[1][0][t] = c[1][0][t] * s2 - r.own[1] * ar + r.own[2] * yr[bin][t];
+                                c[1][1][t] = c[1][1][t] * s2 - r.own[1] * ai + r.own[2] * yi[bin][t];
+                            }
+                            let left = &mut stage[(bin * STAGED + s) * LEFT..][..LEFT];
+                            for (to, from) in left
+                                .chunks_mut(LANES)
+                                .zip([c[0][0], c[0][1], c[1][0], c[1][1], yr[bin], yi[bin]])
+                            {
+                                to.copy_from_slice(&from);
                             }
                         }
-                        // At `−f` the conjugates: of `Ĉ1` and of `Ĉ2`
-                        // each, not of the two packed.
-                        if let Some(mirror) = &mut mirror {
-                            let x = (tw - x) % tw;
-                            let out = &mut mirror[group * 6 * per * LANES..];
-                            for (t, out) in out.chunks_mut(6 * per).take(specs.len()).enumerate() {
-                                out[5 - b][x] = C64::new(c[0][0][t] + c[1][1][t], c[1][0][t] - c[0][1][t]);
-                                if per == 2 {
-                                    out[6 + 5 - b][x] = C64::new(yr[bin][t], -yi[bin][t]);
+                    }
+                    // What the sets left, into the tiles' rows: a run
+                    // of each bin's numbers per tile and buffer. At `−f`
+                    // the conjugates: of `Ĉ1` and of `Ĉ2` each, not of
+                    // the two packed, and so of two tiles' `G⁻¹m`.
+                    for b in 0..6 {
+                        for a in 0..6 {
+                            let left = &stage[(b * 6 + a) * STAGED * LEFT..][..n * LEFT];
+                            let x0 = first + a * qw;
+                            let there = |s: usize| (tw - (x0 + s)) % tw;
+                            for (t, out) in out.chunks_mut(6).enumerate() {
+                                for (o, v) in out[b][x0..x0 + n].iter_mut().zip(left.chunks(LEFT)) {
+                                    *o = C64::new(v[t] - v[3 * LANES + t], v[LANES + t] + v[2 * LANES + t]);
+                                }
+                            }
+                            if let Some(mirror) = &mut mirror {
+                                for (t, out) in mirror[..6 * tiles].chunks_mut(6).enumerate() {
+                                    for (s, v) in left.chunks(LEFT).enumerate() {
+                                        out[5 - b][there(s)] = C64::new(
+                                            v[t] + v[3 * LANES + t],
+                                            v[2 * LANES + t] - v[LANES + t],
+                                        );
+                                    }
+                                }
+                            }
+                            let (zr, zi) = (4 * LANES, 5 * LANES);
+                            match beside {
+                                Beside::Nothing => {}
+                                Beside::Each => {
+                                    for (t, out) in out_beside.chunks_mut(6).enumerate() {
+                                        for (o, v) in out[b][x0..x0 + n].iter_mut().zip(left.chunks(LEFT)) {
+                                            *o = C64::new(v[zr + t], v[zi + t]);
+                                        }
+                                    }
+                                    if let Some(mirror) = &mut mirror {
+                                        for (t, out) in mirror[6 * tiles..].chunks_mut(6).enumerate() {
+                                            for (s, v) in left.chunks(LEFT).enumerate() {
+                                                out[5 - b][there(s)] = C64::new(v[zr + t], -v[zi + t]);
+                                            }
+                                        }
+                                    }
+                                }
+                                // Two tiles to a buffer; a tile without
+                                // a second has nothing but zeros there.
+                                Beside::Paired => {
+                                    for (pair, out) in out_beside.chunks_mut(6).enumerate() {
+                                        let (t, u) = (2 * pair, 2 * pair + 1);
+                                        for (o, v) in out[b][x0..x0 + n].iter_mut().zip(left.chunks(LEFT)) {
+                                            *o = C64::new(v[zr + t] - v[zi + u], v[zi + t] + v[zr + u]);
+                                        }
+                                    }
+                                    if let Some(mirror) = &mut mirror {
+                                        for (pair, out) in mirror[6 * tiles..].chunks_mut(6).enumerate() {
+                                            let (t, u) = (2 * pair, 2 * pair + 1);
+                                            for (s, v) in left.chunks(LEFT).enumerate() {
+                                                out[5 - b][there(s)] =
+                                                    C64::new(v[zr + t] + v[zi + u], v[zr + u] - v[zi + t]);
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
+                    }
+                }
+                if rows_back {
+                    let own = out.iter_mut().chain(out_beside.iter_mut());
+                    for row in own.chain(mirror.iter_mut().flat_map(|m| m.iter_mut())) {
+                        r.fft.row_back(row);
                     }
                 }
             }
-        }
-    });
-    for chunk in work.bufs[..used].chunks_mut(FFT_AT_ONCE) {
-        chunk.par_iter_mut().for_each(|z| r.fft.run(z, true));
-    }
+        },
+    );
 }
 
-/// The windows of the frame [`fit_prior`] looks at: their spectra, and the
+/// The windows of the frame [`fit_prior`] looks at: of their spectra the
+/// sets that are counted, every `stride`-th in each direction, and the
 /// carriers, which are the same in all of them.
+///
+/// A set's 36 bins lie all over a window's spectrum, and the search
+/// asks for the same sets some thousand times: they are taken out once
+/// and kept side by side.
 struct Samples {
-    specs: Vec<Vec<C64>>,
     tw: usize,
     th: usize,
+    stride: usize,
+    /// The windows looked at.
+    windows: usize,
     nz: CarrierLists,
+    entries: Entries,
+    /// The rows of sets that are counted, and how often each. A row of
+    /// sets and its mirror hold conjugate spectra under conjugate
+    /// covariances (see [`Ready`]), which count the same: where the
+    /// stride takes both, one is counted twice.
+    rows: Vec<(usize, f64)>,
+    /// Per row of `rows`, the sets of the row that the stride takes,
+    /// and of each set its bins in every window.
+    bins: Vec<Vec<[C64; 36]>>,
+}
+
+impl Samples {
+    fn of(specs: &[Vec<C64>], tw: usize, th: usize, nz: CarrierLists, stride: usize) -> Samples {
+        let (qw, qh) = (tw / 6, th / 6);
+        let both = qw.is_multiple_of(stride) && qh.is_multiple_of(stride);
+        let rows: Vec<(usize, f64)> = (0..qh)
+            .step_by(stride)
+            .filter_map(|v0| match mirrored(v0, qh) {
+                Some(v) if both => (v0 < v).then_some((v0, 2.0)),
+                _ => Some((v0, 1.0)),
+            })
+            .collect();
+        let bins = rows
+            .iter()
+            .map(|&(v0, _)| {
+                let mut row = Vec::new();
+                for u0 in (0..qw).step_by(stride) {
+                    for spec in specs {
+                        let mut y = [C64::new(0.0, 0.0); 36];
+                        set_spectrum(spec, tw, th, u0, v0, &mut y);
+                        row.push(y);
+                    }
+                }
+                row
+            })
+            .collect();
+        Samples { tw, th, stride, windows: specs.len(), entries: Entries::of(&nz), nz, rows, bins }
+    }
 }
 
 /// How probable the samples are under `prior` (Whittle's likelihood of
 /// the mosaic's spectrum, the overall level left free): larger is better.
-/// Every `stride`-th set in each direction is counted.
 ///
 /// A set's covariance is the same in every window, so it is built and
-/// factored once for all of them. And a row of sets and its mirror hold
-/// conjugate spectra under conjugate covariances (see [`Ready`]), which
-/// count the same: where the stride takes both, one is counted twice.
-fn evidence(samples: &Samples, prior: &Prior, stride: usize) -> f64 {
-    let (tw, th) = (samples.tw, samples.th);
-    let (qw, qh) = (tw / 6, th / 6);
-    let both = qw.is_multiple_of(stride) && qh.is_multiple_of(stride);
-    let rows: Vec<(usize, f64)> = (0..qh)
-        .step_by(stride)
-        .filter_map(|v0| match mirrored(v0, qh) {
-            Some(v) if both => (v0 < v).then_some((v0, 2.0)),
-            _ => Some((v0, 1.0)),
-        })
-        .collect();
+/// factored once for all of them.
+fn evidence(samples: &Samples, prior: &Prior) -> f64 {
+    let (tw, th, windows) = (samples.tw, samples.th, samples.windows);
+    let qw = tw / 6;
     let blocks = Blocks::of(&samples.nz, prior);
-    let (q, d, n) = rows
+    let (q, d, n) = samples
+        .rows
         .par_iter()
-        .map(|&(v0, times)| {
+        .zip(&samples.bins)
+        .map(|(&(v0, times), bins)| {
             let mut g = vec![C64::new(0.0, 0.0); 36 * 36];
             let (mut q, mut d, mut n) = (0.0, 0.0, 0.0);
-            for u0 in (0..qw).step_by(stride) {
+            for (u0, set) in (0..qw).step_by(samples.stride).zip(bins.chunks(windows.max(1))) {
                 if u0 == 0 && v0 == 0 {
                     continue;
                 }
-                set_matrix(tw, th, &samples.nz, prior, u0, v0, &mut g);
+                set_matrix(tw, th, &samples.entries, prior, u0, v0, &mut g);
                 cholesky_blocks(&mut g, &blocks);
                 let logdet: f64 = (0..36).map(|i| 2.0 * g[i * 36 + i].re.ln()).sum();
                 // |L⁻¹y|² in each window.
-                for spec in &samples.specs {
-                    let mut y = [C64::new(0.0, 0.0); 36];
-                    set_spectrum(spec, tw, th, u0, v0, &mut y);
+                for window in set {
+                    let mut y = *window;
                     for i in 0..36 {
                         let mut v = y[i];
                         for &k in blocks.before(i) {
@@ -1391,8 +1751,8 @@ fn evidence(samples: &Samples, prior: &Prior, stride: usize) -> f64 {
                         q += y[i].norm_sqr();
                     }
                 }
-                d += logdet * samples.specs.len() as f64;
-                n += (36 * samples.specs.len()) as f64;
+                d += logdet * windows as f64;
+                n += (36 * windows) as f64;
             }
             (times * q, times * d, times * n)
         })
@@ -1495,12 +1855,8 @@ pub fn fit_prior(
         .into_iter()
         .flat_map(|y0| pick(w, sx).into_iter().map(move |x0| (x0 as isize - mg, y0 as isize - mg)))
         .collect();
-    let samples = Samples {
-        specs: spectra(m, &Fft2::new(tw, th), &at),
-        tw,
-        th,
-        nz: carrier_lists(&tile.shifted(-mg, -mg).pattern()),
-    };
+    let nz = carrier_lists(&tile.shifted(-mg, -mg).pattern());
+    let samples = Samples::of(&spectra(m, &Fft2::new(tw, th), &at), tw, th, nz, stride);
     let x0 = [
         start.alpha,
         start.alpha_c,
@@ -1541,7 +1897,7 @@ pub fn fit_prior(
         let x = full(z);
         let off = |i: usize| x[2 + i].clamp(-14.0, 5.0) - SHARES_USUAL[i];
         let between = x[1].clamp(1.0, 8.0) - x[0].clamp(1.0, 8.0) - EXPONENTS_USUAL;
-        -evidence(&samples, &to_prior(z), stride)
+        -evidence(&samples, &to_prior(z))
             + SHARES_HOLD * (off(0) * off(0) + off(1) * off(1))
             + EXPONENTS_HOLD * between * between
     };
@@ -1549,9 +1905,11 @@ pub fn fit_prior(
     let z_start: Vec<f64> = dims.iter().map(|i| x0[*i]).collect();
     // The search has more than one valley: little noise behind no lens
     // explains a noisy mosaic nearly as well as the noise does. It is
-    // run from several starts, and the most probable end is taken.
-    let mut ends: Vec<(Vec<f64>, f64)> = Vec::new();
-    for (more_noise, more_lens) in [(0.0, 0.0), (6.0, 0.0), (0.0, 0.5), (6.0, 0.5)] {
+    // run from several starts, and the most probable end is taken. The
+    // starts run side by side: one alone has fewer rows of sets to count
+    // at a time than there are threads, and each goes its own way.
+    let starts = [(0.0, 0.0), (6.0, 0.0), (0.0, 0.5), (6.0, 0.5)];
+    let from = |(more_noise, more_lens): (f64, f64)| -> (Vec<f64>, f64) {
         let mut z0 = z_start.clone();
         for (v, i) in z0.iter_mut().zip(&dims) {
             match *i {
@@ -1606,8 +1964,9 @@ pub fn fit_prior(
             }
         }
         simplex.sort_by(|a, b| a.1.total_cmp(&b.1));
-        ends.push(simplex.swap_remove(0));
-    }
+        simplex.swap_remove(0)
+    };
+    let mut ends: Vec<(Vec<f64>, f64)> = starts.into_par_iter().map(from).collect();
     ends.sort_by(|a, b| a.1.total_cmp(&b.1));
     to_prior(&ends[0].0)
 }
@@ -1661,7 +2020,7 @@ impl Curve {
 
     /// The mosaic under the curve.
     pub fn mosaic(self, m: &Plane) -> Plane {
-        Plane::from_vec(m.width, m.height, m.data.iter().map(|v| self.to(*v)).collect())
+        Plane::from_vec(m.width, m.height, m.data.par_iter().map(|v| self.to(*v)).collect())
     }
 }
 
@@ -1810,12 +2169,67 @@ fn sum_on(values: Option<&Plane>, tile: &XTile, c: Color, w: usize, h: usize) ->
     lowpass(&on, &gaussian_kernel(SLOW))
 }
 
+/// [`sum_on`] without values: how many photosites of colour `c` the
+/// Gaussian of [`SLOW`] px counts around each pixel, to the last bit.
+///
+/// Where a colour's photosites are does not depend on the picture and
+/// comes again every six rows. Across a row the Gaussian gives six rows
+/// that differ, and down the frame every row whose reach ends inside the
+/// frame sums the same six in the same order as the row six above it:
+/// those are worked out once for each place in the six and laid down
+/// wherever they come again. The rows whose reach is mirrored at the
+/// frame's top or bottom are worked out one by one.
+fn count_on(tile: &XTile, c: Color, w: usize, h: usize) -> Plane {
+    let k = gaussian_kernel(SLOW);
+    let half = k.len() / 2;
+    let mut six = Plane::zeros(w, 6);
+    for (y, row) in six.data.chunks_mut(w).enumerate() {
+        for (x, o) in row.iter_mut().enumerate() {
+            if tile.color_at(x as isize, y as isize) == c {
+                *o = 1.0;
+            }
+        }
+    }
+    let across = convolve_rows(&six, &k);
+    // Row `y` of the count: tap after tap, as the low-pass sums them.
+    let down = |y: usize, out: &mut [f64]| {
+        out.fill(0.0);
+        for (t, &kv) in k.iter().enumerate() {
+            let from = across.row(reflect(y as isize + t as isize - half as isize, h) % 6);
+            for (o, v) in out.iter_mut().zip(from) {
+                *o += kv * v;
+            }
+        }
+    };
+    let inside = |y: usize| y >= half && y + half < h;
+    // The first six rows inside stand for all the others.
+    let stands: Vec<Vec<f64>> = (half..half + 6)
+        .into_par_iter()
+        .map(|y| {
+            let mut row = vec![0.0; w];
+            if inside(y) {
+                down(y, &mut row);
+            }
+            row
+        })
+        .collect();
+    let mut count = Plane::zeros(w, h);
+    count.data.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+        if inside(y) {
+            row.copy_from_slice(&stands[(y - half) % 6]);
+        } else {
+            down(y, row);
+        }
+    });
+    count
+}
+
 /// Each colour's photosites averaged under a Gaussian of [`SLOW`] px:
 /// red, green and blue at every pixel.
 fn colour_means(m: &Plane, tile: &XTile) -> [Plane; 3] {
     let (w, h) = (m.width, m.height);
     [Color::R, Color::G, Color::B].map(|c| {
-        let (mut mean, count) = (sum_on(Some(m), tile, c, w, h), sum_on(None, tile, c, w, h));
+        let (mut mean, count) = (sum_on(Some(m), tile, c, w, h), count_on(tile, c, w, h));
         mean.data.par_iter_mut().zip(count.data.par_iter()).for_each(|(a, b)| *a /= b);
         mean
     })
@@ -1994,20 +2408,26 @@ const BURNT: f64 = 0.9;
 pub fn hold_means(rgb: &mut Rgb, m: &Plane, tile: &XTile, tone: Curve) -> [f64; 3] {
     let w = m.width;
     let mut found = [0.0; 3];
+    // What each pixel between a colour's photosites gains: the blocks
+    // ask for it and then it is added, so it is worked out once.
+    let mut gains = Plane::zeros(w, m.height);
     for (c, plane) in [(Color::R, &mut rgb.r), (Color::G, &mut rgb.g), (Color::B, &mut rgb.b)] {
-        let Some((lacks, has)) = lacking(plane, m, tile, tone, c) else {
+        gains_of(plane, tile, tone, c, &mut gains);
+        let Some((lacks, has)) = lacking(plane, &gains, m, tile, c) else {
             continue;
         };
         // Not more than the photosites have, and not less than nothing.
         let lacks = lacks.clamp(0.0, has);
         if lacks > 0.0 {
-            plane.data.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
-                for (x, v) in row.iter_mut().enumerate() {
-                    if tile.color_at(x as isize, y as isize) != c {
-                        *v += lacks * gain(tone, *v);
+            plane.data.par_chunks_mut(w).zip(gains.data.par_chunks(w)).enumerate().for_each(
+                |(y, (row, gains))| {
+                    for (x, (v, g)) in row.iter_mut().zip(gains).enumerate() {
+                        if tile.color_at(x as isize, y as isize) != c {
+                            *v += lacks * g;
+                        }
                     }
-                }
-            });
+                },
+            );
         }
         found[c as usize] = lacks;
     }
@@ -2025,12 +2445,26 @@ fn gain(tone: Curve, light: f64) -> f64 {
     bend * slope * slope * light.max(0.0)
 }
 
+/// The [`gain`] of the colour `c` at every pixel that is not its
+/// photosite, into `gains`; on its photosites `gains` is left as it was.
+fn gains_of(plane: &Plane, tile: &XTile, tone: Curve, c: Color, gains: &mut Plane) {
+    let w = plane.width;
+    gains.data.par_chunks_mut(w).zip(plane.data.par_chunks(w)).enumerate().for_each(|(y, (gains, row))| {
+        for (x, (g, v)) in gains.iter_mut().zip(row).enumerate() {
+            if tile.color_at(x as isize, y as isize) != c {
+                *g = gain(tone, *v);
+            }
+        }
+    });
+}
+
 /// For [`hold_means`], of one colour: the variance it lacks between its
 /// photosites as the blocks say it, and the variance its photosites
 /// themselves have, both in light and by the light. `plane` is the
-/// colour in light at every pixel, `m` the mosaic in light. Nothing
-/// where the frame has no block to say it.
-fn lacking(plane: &Plane, m: &Plane, tile: &XTile, tone: Curve, c: Color) -> Option<(f64, f64)> {
+/// colour in light at every pixel, `gained` what [`gains_of`] gives of
+/// it, `m` the mosaic in light. Nothing where the frame has no block to
+/// say it.
+fn lacking(plane: &Plane, gained: &Plane, m: &Plane, tile: &XTile, c: Color) -> Option<(f64, f64)> {
     let (w, h) = (m.width, m.height);
     let (bw, bh) = (w / BLOCK, h / BLOCK);
     let area = (BLOCK * BLOCK) as f64;
@@ -2053,7 +2487,7 @@ fn lacking(plane: &Plane, m: &Plane, tile: &XTile, tone: Curve, c: Color) -> Opt
                 let (mut own, mut count, mut all, mut gains) = (0.0, 0.0, 0.0, 0.0);
                 let (mut squares, mut peak) = (0.0, 0.0f64);
                 for y in by * BLOCK..(by + 1) * BLOCK {
-                    let (row, sites) = (plane.row(y), m.row(y));
+                    let (row, sites, gained) = (plane.row(y), m.row(y), gained.row(y));
                     for x in bx * BLOCK..(bx + 1) * BLOCK {
                         if tile.color_at(x as isize, y as isize) == c {
                             own += sites[x];
@@ -2061,7 +2495,7 @@ fn lacking(plane: &Plane, m: &Plane, tile: &XTile, tone: Curve, c: Color) -> Opt
                             peak = peak.max(sites[x]);
                             count += 1.0;
                         } else {
-                            gains += gain(tone, row[x]);
+                            gains += gained[x];
                         }
                         all += row[x];
                     }
@@ -2284,6 +2718,604 @@ pub fn separate_bank_watched(
         done(1.0);
         return sep;
     }
+    // The evidence around a pixel that is kept has to lie in the pixel's
+    // own window for the columns to be weighed as they come.
+    let weigher = Weigher::of(sel);
+    if gaussian_kernel(sel.sigma).len() / 2 > p.margin {
+        return bank_by_planes(m, tile, p, priors, sel, weigher, done);
+    }
+    bank_by_columns(m, tile, p, priors, sel, (weigher, true), done)
+}
+
+/// How the priors are weighed against each other at a pixel: by how
+/// probable the mosaic around the pixel is under each. The local mean
+/// of `m·G⁻¹m` is the level the prior would need there, and
+/// `log level + log det G` is what that costs, the score; a prior's
+/// weight is `exp(−½·sharp·(score − best))`. The sums of the priors so
+/// far are held against the best score so far and scaled down when a
+/// better one arrives, and below one part in 10¹⁸ of the best they do
+/// not move.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Weigher {
+    /// As it is written: a logarithm for every score and an exponential
+    /// for every weight.
+    Logs { sharp: f64 },
+    /// Where `sharp/2` is a whole number `power`. The weight is then
+    /// `(level·det G)` of the best over that of the prior, to that
+    /// power: a division and a few products, and the score kept is
+    /// `level·det G` itself, each prior's against the first's. `least`
+    /// is the ratio below which the sums do not move.
+    Powers { power: u32, least: f64 },
+}
+
+/// What a prior adds to its scores: `log det G` per pixel, its head
+/// start, and the first prior's `log det G` less its head start.
+#[derive(Clone, Copy, Debug)]
+struct Level {
+    logdet: f64,
+    head: f64,
+    first: f64,
+}
+
+/// `r` to the whole power `n`, by squares: the same products in the same
+/// order wherever it runs.
+#[inline(always)]
+fn raised(mut r: f64, mut n: u32) -> f64 {
+    let mut out = 1.0;
+    while n > 0 {
+        if n & 1 == 1 {
+            out *= r;
+        }
+        r *= r;
+        n >>= 1;
+    }
+    out
+}
+
+impl Weigher {
+    fn of(sel: &Selection) -> Weigher {
+        let half = sel.sharp / 2.0;
+        if half.fract() == 0.0 && (1.0..=64.0).contains(&half) {
+            Weigher::Powers { power: half as u32, least: (-42.0 / half).exp() }
+        } else {
+            Weigher::Logs { sharp: sel.sharp }
+        }
+    }
+
+    /// The scores of some pixels whose local means of `m·G⁻¹m` are
+    /// `means`.
+    fn scores(&self, means: &[f64], level: Level, out: &mut [f64]) {
+        match *self {
+            Weigher::Logs { .. } => {
+                for (s, v) in out.iter_mut().zip(means) {
+                    *s = v.max(1e-30).ln() + level.logdet - level.head;
+                }
+            }
+            Weigher::Powers { .. } => {
+                // Two priors of one bank are never this far apart; held
+                // here, the ratios of two scores stay numbers.
+                let times = (level.logdet - level.head - level.first).exp().clamp(1e-200, 1e200);
+                for (s, v) in out.iter_mut().zip(means) {
+                    *s = v.max(1e-30) * times;
+                }
+            }
+        }
+    }
+
+    /// One prior at some pixels: its scores there and its estimates `z`,
+    /// into the sums of the priors before it.
+    fn weigh(
+        &self,
+        a1: &mut [f64],
+        a2: &mut [f64],
+        total: &mut [f64],
+        best: &mut [f64],
+        scores: &[f64],
+        z: &[C64],
+    ) {
+        let n = scores.len();
+        let (a1, a2, total, best, z) = (&mut a1[..n], &mut a2[..n], &mut total[..n], &mut best[..n], &z[..n]);
+        match *self {
+            Weigher::Logs { sharp } => {
+                for i in 0..n {
+                    let s = scores[i];
+                    if s < best[i] {
+                        let down =
+                            if best[i].is_finite() { (-0.5 * sharp * (best[i] - s)).exp() } else { 0.0 };
+                        a1[i] *= down;
+                        a2[i] *= down;
+                        total[i] *= down;
+                        best[i] = s;
+                    }
+                    let behind = 0.5 * sharp * (s - best[i]);
+                    if behind > 42.0 {
+                        continue;
+                    }
+                    let wt = (-behind).exp();
+                    a1[i] += wt * z[i].re;
+                    a2[i] += wt * z[i].im;
+                    total[i] += wt;
+                }
+            }
+            Weigher::Powers { power, least } => {
+                for i in 0..n {
+                    let s = scores[i];
+                    if s < best[i] {
+                        let down = if best[i].is_finite() { raised(s / best[i], power) } else { 0.0 };
+                        a1[i] *= down;
+                        a2[i] *= down;
+                        total[i] *= down;
+                        best[i] = s;
+                    }
+                    let ratio = best[i] / s;
+                    if ratio < least {
+                        continue;
+                    }
+                    let wt = raised(ratio, power);
+                    a1[i] += wt * z[i].re;
+                    a2[i] += wt * z[i].im;
+                    total[i] += wt;
+                }
+            }
+        }
+    }
+}
+
+/// The sums [`Weigher::weigh`] keeps over the part of a tile that is kept,
+/// `nx × ny` pixels, column after column.
+struct Running {
+    nx: usize,
+    ny: usize,
+    a1: Vec<f64>,
+    a2: Vec<f64>,
+    total: Vec<f64>,
+    best: Vec<f64>,
+}
+
+/// The columns `from..to` of a tile's kept part, and their sums: what
+/// one thread weighs.
+struct Strip<'a> {
+    /// The tile's place in its batch.
+    tile: usize,
+    from: usize,
+    to: usize,
+    a1: &'a mut [f64],
+    a2: &'a mut [f64],
+    total: &'a mut [f64],
+    best: &'a mut [f64],
+}
+
+impl Running {
+    fn new(nx: usize, ny: usize) -> Running {
+        let zeros = || vec![0.0; nx * ny];
+        Running { nx, ny, a1: zeros(), a2: zeros(), total: zeros(), best: vec![f64::INFINITY; nx * ny] }
+    }
+
+    /// The tile in strips of `wide` columns.
+    fn strips(&mut self, tile: usize, wide: usize) -> impl Iterator<Item = Strip<'_>> {
+        let (nx, n) = (self.nx, wide * self.ny);
+        let sums = self.a1.chunks_mut(n).zip(self.a2.chunks_mut(n));
+        let sums = sums.zip(self.total.chunks_mut(n).zip(self.best.chunks_mut(n)));
+        sums.enumerate().map(move |(i, ((a1, a2), (total, best)))| Strip {
+            tile,
+            from: i * wide,
+            to: ((i + 1) * wide).min(nx),
+            a1,
+            a2,
+            total,
+            best,
+        })
+    }
+}
+
+/// The fewest columns a [`Strip`] has, but for a tile's last: every
+/// strip transforms the columns its evidence reaches into beyond its
+/// own, 36 of them, and those are worked twice.
+const STRIP_LEAST: usize = 96;
+
+/// The strips a full tile is cut into at the least: with fewer, the
+/// threads that have a tile at the frame's edge are done long before
+/// the others.
+const STRIPS_LEAST: usize = 4;
+
+/// The room one thread weighs its strips in ([`weigh_strips`]), kept
+/// from one to the next.
+#[derive(Default)]
+struct Weighing {
+    /// Columns back from the transform, [`Fft2::COLUMNS`] at a time.
+    cols: Vec<C64>,
+    /// For each of the two tiles a buffer of `G⁻¹m` may hold.
+    tiles: [Scoring; 2],
+}
+
+/// What [`Weighing`] holds for one tile's strip.
+#[derive(Default)]
+struct Scoring {
+    /// The frame's rows beside the strip's.
+    rows: Vec<usize>,
+    /// `m·(G⁻¹m)` of the columns the Gaussian across reaches over.
+    energy: Vec<f64>,
+    /// Where in `energy` each tap of each column of a group is.
+    places: Vec<usize>,
+    /// The Gaussian across, of the columns of a group.
+    across: Vec<f64>,
+    /// The Gaussian down one of them.
+    down: Vec<f64>,
+    /// The scores of the strip, column after column.
+    scores: Vec<f64>,
+}
+
+/// `v` with room for `n`, whatever it held.
+fn room<T: Clone>(v: &mut Vec<T>, n: usize, zero: T) -> &mut [T] {
+    if v.len() < n {
+        v.resize(n, zero);
+    }
+    &mut v[..n]
+}
+
+/// What does not change from one strip of a prior to the next.
+struct Weighed<'a> {
+    fft: &'a Fft2,
+    /// The mosaic with its columns as rows.
+    turned: &'a Plane,
+    /// The tiles' margin.
+    mg: usize,
+    /// The Gaussian the evidence is gathered under.
+    g: &'a [f64],
+    weigher: Weigher,
+    level: Level,
+}
+
+/// The scores of one tile's strip as the columns of `G⁻¹m` come.
+struct Scorer<'a> {
+    room: &'a mut Scoring,
+    /// The window's left edge in the mosaic.
+    ox: isize,
+    /// Whether the tile's `G⁻¹m` is the imaginary part of the columns.
+    imaginary: bool,
+    /// The frame's rows beside the strip's are one run.
+    run: bool,
+    ny: usize,
+    /// Rows the evidence is gathered from; the same in whole blocks of
+    /// sums; and from one column of `energy` to the next.
+    len: usize,
+    high: usize,
+    pitch: usize,
+    /// The columns of the window the evidence is gathered from.
+    first: usize,
+    last: usize,
+    /// Columns scored so far.
+    scored: usize,
+}
+
+impl<'a> Scorer<'a> {
+    fn new(
+        room_: &'a mut Scoring,
+        w: &Weighed,
+        strip: &Strip,
+        ny: usize,
+        (ox, oy): (isize, isize),
+        imaginary: bool,
+    ) -> Self {
+        use crate::filter::LANES as SUMS;
+        let (taps, reach) = (w.g.len(), w.g.len() / 2);
+        // The rows the evidence of the kept rows is gathered from, and
+        // the columns that of the strip's columns is.
+        let len = ny + 2 * reach;
+        let (first, last) = (w.mg + strip.from - reach, w.mg + strip.to + reach);
+        // The frame's rows beside the window's: one run, but where the
+        // window is mirrored at the frame's edge.
+        let frame_h = w.turned.width;
+        room_.rows.clear();
+        room_.rows.extend((0..len).map(|i| reflect(oy + (w.mg - reach + i) as isize, frame_h)));
+        let run = room_.rows.windows(2).all(|r| r[1] == r[0] + 1);
+        // Every column in whole blocks of sums, and one block of slack
+        // for the Gaussian down.
+        let high = len.next_multiple_of(SUMS);
+        // From one column of the energy to the next, an odd number of
+        // the cache's lines.
+        let pitch = high + 8;
+        let held = 2 * reach + Fft2::COLUMNS;
+        room(&mut room_.energy, held * pitch, 0.0).fill(0.0);
+        room(&mut room_.places, Fft2::COLUMNS * taps, 0);
+        room(&mut room_.across, Fft2::COLUMNS * (high + SUMS), 0.0).fill(0.0);
+        room(&mut room_.down, ny, 0.0);
+        room(&mut room_.scores, (strip.to - strip.from) * ny, 0.0);
+        Scorer { room: room_, ox, imaginary, run, ny, len, high, pitch, first, last, scored: 0 }
+    }
+
+    /// The columns `c0..c0 + n` of the window, back from the transform
+    /// in `cols`: their `m·(G⁻¹m)`, and the scores of the columns that
+    /// have all their neighbours with them.
+    fn take(&mut self, w: &Weighed, cols: &[C64], c0: usize, n: usize) {
+        use crate::filter::{taps_over, LANES as SUMS};
+        let n = n.min(self.last.saturating_sub(c0));
+        if n == 0 {
+            return;
+        }
+        let (th, mg, g) = (w.fft.h, w.mg, w.g);
+        let (taps, reach) = (g.len(), g.len() / 2);
+        let held = 2 * reach + Fft2::COLUMNS;
+        let (len, high, pitch, first, ny) = (self.len, self.high, self.pitch, self.first, self.ny);
+        let Scoring { rows, energy, places, across, down, scores } = &mut *self.room;
+        // `m·(G⁻¹m)` of column `c` in the place `(c − first) % held`.
+        for j in 0..n {
+            let e = &mut energy[(c0 + j - first) % held * pitch..][..len];
+            let zc = &cols[j * th + mg - reach..][..len];
+            let mc = w.turned.row(reflect(self.ox + (c0 + j) as isize, w.turned.height));
+            match (self.run, self.imaginary) {
+                (true, false) => {
+                    for ((e, v), m) in e.iter_mut().zip(zc).zip(&mc[rows[0]..][..len]) {
+                        *e = v.re * m;
+                    }
+                }
+                (true, true) => {
+                    for ((e, v), m) in e.iter_mut().zip(zc).zip(&mc[rows[0]..][..len]) {
+                        *e = v.im * m;
+                    }
+                }
+                (false, false) => {
+                    for ((e, v), &y) in e.iter_mut().zip(zc).zip(rows.iter()) {
+                        *e = v.re * mc[y];
+                    }
+                }
+                (false, true) => {
+                    for ((e, v), &y) in e.iter_mut().zip(zc).zip(rows.iter()) {
+                        *e = v.im * mc[y];
+                    }
+                }
+            }
+        }
+        // With column `c` in, the column `reach` before it has all its
+        // neighbours: those of this group that have.
+        let (from, to) = (c0.max(first + 2 * reach) - reach, (c0 + n).saturating_sub(reach));
+        if from >= to {
+            return;
+        }
+        let places = &mut places[..(to - from) * taps];
+        for (x, places) in (from..to).zip(places.chunks_mut(taps)) {
+            for (t, place) in places.iter_mut().enumerate() {
+                *place = (x - reach + t - first) % held * pitch;
+            }
+        }
+        // The Gaussian across, a block of rows at a time: the columns it
+        // reaches over are then at hand for every column of the group.
+        for i0 in (0..high).step_by(SUMS) {
+            for (places, out) in places.chunks(taps).zip(across.chunks_mut(high + SUMS)) {
+                let mut acc = [0.0f64; SUMS];
+                for (&kv, &place) in g.iter().zip(places) {
+                    let col: &[f64; SUMS] = energy[place + i0..][..SUMS].try_into().expect("a whole block");
+                    for (a, v) in acc.iter_mut().zip(col) {
+                        *a += kv * v;
+                    }
+                }
+                out[i0..i0 + SUMS].copy_from_slice(&acc);
+            }
+        }
+        // The Gaussian down each, and what the score is of it.
+        let down = &mut down[..ny];
+        for out in across.chunks(high + SUMS).take(to - from) {
+            taps_over(out, g, down);
+            w.weigher.scores(down, w.level, &mut scores[self.scored * ny..][..ny]);
+            self.scored += 1;
+        }
+    }
+}
+
+/// A strip and what it is weighed from.
+struct Share<'a> {
+    strip: Strip<'a>,
+    /// The tile's window in the mosaic.
+    at: (isize, isize),
+    /// The tile's two chrominances, their rows back.
+    chroma: &'a [C64],
+    /// Whether the tile's `G⁻¹m` is the imaginary part of its buffer.
+    imaginary: bool,
+}
+
+/// One prior's estimate on the same columns of one tile, or of the two
+/// tiles that have their `G⁻¹m` in one buffer, weighed into the strips'
+/// sums. `z` is that buffer, its rows back ([`solve_tiles`]).
+///
+/// The columns go back along y sixteen at a time and are used where
+/// they stand, never laid back into the tile. First those of `G⁻¹m`:
+/// `m·(G⁻¹m)` of a column is kept beside the 36 columns before it, the
+/// Gaussian across them gives the column in their middle and the
+/// Gaussian down that one its score. Then those of the two
+/// chrominances, each weighed by its score.
+/// The sums are those of the same taps in the same order as the
+/// low-pass of the whole tile has them ([`bank_by_planes`]), on the
+/// pixels that are kept and no others.
+fn weigh_strips(room_: &mut Weighing, w: &Weighed, z: &[C64], shares: Vec<Share>) {
+    const AT_ONCE: usize = Fft2::COLUMNS;
+    let (th, mg) = (w.fft.h, w.mg);
+    let Weighing { cols, tiles } = room_;
+    let cols = room(cols, AT_ONCE * th, C64::new(0.0, 0.0));
+    let rows = |strip: &Strip| strip.a1.len() / (strip.to - strip.from);
+    let mut scorers: Vec<Scorer> = shares
+        .iter()
+        .zip(tiles.iter_mut())
+        .map(|(share, room)| {
+            Scorer::new(room, w, &share.strip, rows(&share.strip), share.at, share.imaginary)
+        })
+        .collect();
+    let first = scorers.iter().map(|s| s.first).min().expect("a strip");
+    let last = scorers.iter().map(|s| s.last).max().expect("a strip");
+    assert!(scorers.iter().all(|s| s.first == first), "the strips of two tiles begin at the same column");
+    for c0 in (first..last).step_by(AT_ONCE) {
+        let n = AT_ONCE.min(last - c0);
+        w.fft.cols_back(z, c0, n, cols);
+        for scorer in scorers.iter_mut() {
+            scorer.take(w, cols, c0, n);
+        }
+    }
+    drop(scorers);
+    for (Share { strip, chroma, .. }, scoring) in shares.into_iter().zip(tiles.iter()) {
+        let ny = rows(&strip);
+        let sums = strip.a1.chunks_mut(ny).zip(strip.a2.chunks_mut(ny));
+        let sums = sums.zip(strip.total.chunks_mut(ny).zip(strip.best.chunks_mut(ny)));
+        let mut sums = sums.zip(scoring.scores.chunks(ny));
+        for c0 in (mg + strip.from..mg + strip.to).step_by(AT_ONCE) {
+            let n = AT_ONCE.min(mg + strip.to - c0);
+            w.fft.cols_back(chroma, c0, n, cols);
+            for j in 0..n {
+                let zc = &cols[j * th + mg..][..ny];
+                let (((a1, a2), (total, best)), scores) =
+                    sums.next().expect("a column of sums for each of the strip");
+                w.weigher.weigh(a1, a2, total, best, scores, zc);
+            }
+        }
+    }
+}
+
+/// [`separate_bank_watched`] in two passes over each batch of tiles.
+///
+/// A tile's two buffers are 36 MB, and the processor's cache holds a
+/// fortieth of that: whatever is done to a whole buffer is done at the
+/// speed memory is fetched and written at, not at the speed of the
+/// arithmetic, and more threads do not make it faster. So each buffer is
+/// written once and read once. The first pass solves the sets and takes
+/// the rows it has just written back along x ([`solve_tiles`]); the
+/// second takes the columns back along y a few at a time and weighs
+/// them at once ([`weigh_strips`]). The numbers are those of
+/// [`bank_by_planes`] to the last bit.
+///
+/// With `paired`, two tiles have their `G⁻¹m` in one buffer
+/// ([`Beside::Paired`]): a quarter less to write, to transform and to
+/// read. A transform of two pictures at once rounds each of them
+/// otherwise than a transform of its own does, so the numbers are then
+/// those of [`bank_by_planes`] to some 10⁻¹² of the mosaic: far below
+/// one step of sixteen bits, and the frames tried came out the same.
+fn bank_by_columns(
+    m: &Plane,
+    tile: &XTile,
+    p: &XParams,
+    priors: &[Prior],
+    sel: &Selection,
+    (weigher, paired): (Weigher, bool),
+    done: &dyn Fn(f64),
+) -> XSeparation {
+    let (w, h) = (m.width, m.height);
+    let (sx, sy) = (p.tile.min(up6(w)), p.tile.min(up6(h)));
+    let (tw, th) = (up6(sx + 2 * p.margin), up6(sy + 2 * p.margin));
+    let mg = p.margin;
+    assert!(sx % 6 == 0 && sy % 6 == 0, "the tiles' step must be a multiple of 6");
+    let at_window = tile.shifted(-(mg as isize), -(mg as isize));
+    let origins: Vec<(usize, usize)> =
+        (0..h).step_by(sy).flat_map(|y| (0..w).step_by(sx).map(move |x| (x, y))).collect();
+    let g = gaussian_kernel(sel.sigma);
+    assert!(g.len() / 2 <= mg, "the evidence reaches beyond the tiles' margin");
+    let mut running: Vec<Running> =
+        origins.iter().map(|&(x0, y0)| Running::new(sx.min(w - x0), sy.min(h - y0))).collect();
+    let at: Vec<(isize, isize)> =
+        origins.iter().map(|&(x0, y0)| (x0 as isize - mg as isize, y0 as isize - mg as isize)).collect();
+    let mut ready = Ready::new(&priors[0], &at_window, tw, th);
+    let first = ready.logdet - sel.bias;
+    // The spectra of a batch as the sets are solved, and no others kept.
+    let sets: Vec<Sets> =
+        at.chunks(AT_ONCE).map(|at| Sets::of(&spectra(m, &ready.fft, at), tw, th)).collect();
+    let beside = if paired { Beside::Paired } else { Beside::Each };
+    let mut work = Work::with(origins.len(), beside, tw, th);
+    // The mosaic with its columns as rows: the second pass goes down
+    // the columns.
+    let mut turned = Plane::zeros(h, w);
+    turned.data.par_chunks_mut(h).enumerate().for_each(|(x, col)| {
+        for (y, v) in col.iter_mut().enumerate() {
+            *v = m.data[y * w + x];
+        }
+    });
+    let threads = rayon::current_num_threads();
+    for (k, q) in priors.iter().enumerate() {
+        if k > 0 {
+            ready.set(q);
+        }
+        let head = if k == 0 { sel.bias } else { 0.0 };
+        for (some, (at, sets)) in running.chunks_mut(AT_ONCE).zip(at.chunks(AT_ONCE).zip(&sets)) {
+            solve_tiles(&ready, sets, &mut work, true);
+            // A strip for every thread, as far as the tiles can be cut;
+            // the tiles that share a buffer are cut alike, and their
+            // strips go together.
+            let parts = threads.div_ceil(some.len()).max(STRIPS_LEAST);
+            let mut strips: Vec<Vec<Strip>> = Vec::new();
+            for (i, together) in some.chunks_mut(if paired { 2 } else { 1 }).enumerate() {
+                let widest = together.iter().map(|run| run.nx).max().expect("a tile");
+                let wide = widest.div_ceil(parts).max(STRIP_LEAST);
+                let from = strips.len();
+                for (j, run) in together.iter_mut().enumerate() {
+                    let tile = if paired { 2 * i + j } else { i };
+                    for (k, strip) in run.strips(tile, wide).enumerate() {
+                        if strips.len() == from + k {
+                            strips.push(Vec::new());
+                        }
+                        strips[from + k].push(strip);
+                    }
+                }
+            }
+            let weighed = Weighed {
+                fft: &ready.fft,
+                turned: &turned,
+                mg,
+                g: &g,
+                weigher,
+                level: Level { logdet: ready.logdet, head, first },
+            };
+            let work = &work;
+            strips.into_par_iter().for_each_init(Weighing::default, |room, strips| {
+                let (z, _) = work.beside(strips[0].tile);
+                let shares = strips
+                    .into_iter()
+                    .map(|strip| {
+                        let t = strip.tile;
+                        Share { strip, at: at[t], chroma: work.chroma(t), imaginary: work.beside(t).1 }
+                    })
+                    .collect();
+                weigh_strips(room, &weighed, z, shares);
+            });
+        }
+        done((k + 1) as f64 / priors.len() as f64);
+    }
+    // The sums are column after column and the picture row after row:
+    // some rows at a time, so that a column's part is read in one piece
+    // and the rows it is written to stay at hand.
+    const ROWS: usize = 64;
+    let mut c1 = Plane::zeros(w, h);
+    let mut c2 = Plane::zeros(w, h);
+    let across = w.div_ceil(sx);
+    let bands = c1.data.par_chunks_mut(sy * w).zip(c2.data.par_chunks_mut(sy * w));
+    bands.zip(running.par_chunks(across).zip(origins.par_chunks(across))).for_each(
+        |((band1, band2), (runs, origins))| {
+            let some = band1.par_chunks_mut(ROWS * w).zip(band2.par_chunks_mut(ROWS * w));
+            some.enumerate().for_each(|(k, (rows1, rows2))| {
+                let (from, rows) = (k * ROWS, rows1.len() / w);
+                for (run, &(x0, _)) in runs.iter().zip(origins) {
+                    for x in 0..run.nx {
+                        let at = x * run.ny + from..x * run.ny + from + rows;
+                        let (a1, a2, total) = (&run.a1[at.clone()], &run.a2[at.clone()], &run.total[at]);
+                        for (y, ((a1, a2), total)) in a1.iter().zip(a2).zip(total).enumerate() {
+                            rows1[y * w + x0 + x] = a1 / total;
+                            rows2[y * w + x0 + x] = a2 / total;
+                        }
+                    }
+                }
+            });
+        },
+    );
+    from_chroma(m, tile, c1, c2)
+}
+
+/// [`separate_bank_watched`] with every tile transformed back whole and
+/// its evidence low-passed as a plane: the plain way, which
+/// [`bank_by_columns`] is held to, and the way where the evidence
+/// reaches beyond a tile's margin.
+fn bank_by_planes(
+    m: &Plane,
+    tile: &XTile,
+    p: &XParams,
+    priors: &[Prior],
+    sel: &Selection,
+    weigher: Weigher,
+    done: &dyn Fn(f64),
+) -> XSeparation {
     let (w, h) = (m.width, m.height);
     let (sx, sy) = (p.tile.min(up6(w)), p.tile.min(up6(h)));
     let (tw, th) = (up6(sx + 2 * p.margin), up6(sy + 2 * p.margin));
@@ -2316,6 +3348,7 @@ pub fn separate_bank_watched(
     let at: Vec<(isize, isize)> =
         origins.iter().map(|&(x0, y0)| (x0 as isize - mg as isize, y0 as isize - mg as isize)).collect();
     let mut ready = Ready::new(&priors[0], &at_window, tw, th);
+    let first = ready.logdet - sel.bias;
     let specs = spectra(m, &ready.fft, &at);
     let mut work = Work::new(origins.len(), true, tw, th);
     // Per tile of a batch: the energy, and the two passes of its low-pass.
@@ -2330,40 +3363,21 @@ pub fn separate_bank_watched(
             running.chunks_mut(AT_ONCE).zip(at.chunks(AT_ONCE).zip(specs.chunks(AT_ONCE)))
         {
             tiles_lmmse(&ready, specs, &mut work);
-            let (work, logdet) = (&work, ready.logdet);
+            let (work, level) = (&work, Level { logdet: ready.logdet, head, first });
             some.par_iter_mut().zip(planes.par_iter_mut()).enumerate().for_each(|(t, (run, planes))| {
                 let [energy, rows, score] = planes;
                 work.energy(t, m, at[t], tw, &mut energy.data);
                 convolve_rows_mod_into(energy, &g, |_, _| 1.0, rows);
                 convolve_cols_signed_into(rows, &g, |_| 1.0, score);
                 let z = work.chroma(t);
+                let mut scores = vec![0.0; run.nx];
                 for y in 0..run.ny {
                     let (s_row, z_row) = (score.row(y + mg), &z[(y + mg) * tw..][..tw]);
-                    for x in 0..run.nx {
-                        let i = y * run.nx + x;
-                        let s = s_row[x + mg].max(1e-30).ln() + logdet - head;
-                        if s < run.best[i] {
-                            let down = if run.best[i].is_finite() {
-                                (-0.5 * sel.sharp * (run.best[i] - s)).exp()
-                            } else {
-                                0.0
-                            };
-                            run.a1[i] *= down;
-                            run.a2[i] *= down;
-                            run.total[i] *= down;
-                            run.best[i] = s;
-                        }
-                        // Below one part in 10¹⁸ of the best the sums
-                        // do not move.
-                        let behind = 0.5 * sel.sharp * (s - run.best[i]);
-                        if behind > 42.0 {
-                            continue;
-                        }
-                        let wt = (-behind).exp();
-                        run.a1[i] += wt * z_row[x + mg].re;
-                        run.a2[i] += wt * z_row[x + mg].im;
-                        run.total[i] += wt;
-                    }
+                    let at = y * run.nx..(y + 1) * run.nx;
+                    weigher.scores(&s_row[mg..mg + run.nx], level, &mut scores);
+                    let (a1, a2) = (&mut run.a1[at.clone()], &mut run.a2[at.clone()]);
+                    let (total, best) = (&mut run.total[at.clone()], &mut run.best[at]);
+                    weigher.weigh(a1, a2, total, best, &scores, &z_row[mg..]);
                 }
             });
         }
@@ -2459,8 +3473,18 @@ impl Default for Refine {
     }
 }
 
+/// Pixels whose line the second step looks for side by side
+/// ([`refine_by`]).
+const SIDE_BY_SIDE: usize = 8;
+
 /// [`Refine`] on a separation of `m`.
 pub fn refine(m: &Plane, tile: &XTile, sep: &XSeparation, r: &Refine) -> XSeparation {
+    refine_by::<SIDE_BY_SIDE>(m, tile, sep, r)
+}
+
+/// [`refine`], `N` pixels of a row at a time: each pixel's numbers are
+/// the same whatever `N` is.
+fn refine_by<const N: usize>(m: &Plane, tile: &XTile, sep: &XSeparation, r: &Refine) -> XSeparation {
     let (w, h) = (m.width, m.height);
     let n = w * h;
     let g = sep.g;
@@ -2483,63 +3507,100 @@ pub fn refine(m: &Plane, tile: &XTile, sep: &XSeparation, r: &Refine) -> XSepara
             .collect();
         let (mut c1, mut c2) = (Plane::zeros(w, h), Plane::zeros(w, h));
         c1.data.par_chunks_mut(w).zip(c2.data.par_chunks_mut(w)).enumerate().for_each(|(y, (row1, row2))| {
-            for x in 0..w {
-                let i = y * w + x;
-                let mu = [mean[0].data[i], mean[1].data[i], mean[2].data[i]];
-                let cov = |k: usize, a: usize, b: usize| second[k].data[i] - mu[a] * mu[b];
-                let s = [
-                    [cov(0, 0, 0), cov(3, 0, 1), cov(4, 0, 2)],
-                    [cov(3, 0, 1), cov(1, 1, 1), cov(5, 1, 2)],
-                    [cov(4, 0, 2), cov(5, 1, 2), cov(2, 2, 2)],
-                ];
-                let trace = s[0][0] + s[1][1] + s[2][2];
-                let (old1, old2) = (out.c1.data[i], out.c2.data[i]);
-                if trace <= 1e-18 {
-                    row1[x] = old1;
-                    row2[x] = old2;
-                    continue;
-                }
-                // The line's direction: the largest eigenvector, by power iteration.
-                let start = (0..3).max_by(|&a, &b| s[a][a].total_cmp(&s[b][b])).expect("three");
-                let mut d = s[start];
-                let mut lambda = 0.0;
-                for _ in 0..12 {
-                    let norm = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-300);
-                    d = [d[0] / norm, d[1] / norm, d[2] / norm];
-                    let next = [
-                        s[0][0] * d[0] + s[0][1] * d[1] + s[0][2] * d[2],
-                        s[1][0] * d[0] + s[1][1] * d[1] + s[1][2] * d[2],
-                        s[2][0] * d[0] + s[2][1] * d[1] + s[2][2] * d[2],
+            for x0 in (0..w).step_by(N) {
+                let some = N.min(w - x0);
+                // The covariance in the window (rr, gg, bb, rg, rb, gb), its
+                // trace and where the search for the line starts; nothing
+                // where there is no pixel, or no variance to speak of.
+                let mut cov = [[0.0f64; N]; 6];
+                let mut mus = [[0.0f64; 3]; N];
+                let mut traces = [0.0f64; N];
+                let mut ds = [[0.0f64; N]; 3];
+                for j in 0..some {
+                    let i = y * w + x0 + j;
+                    let mu = [mean[0].data[i], mean[1].data[i], mean[2].data[i]];
+                    let cov_of = |k: usize, a: usize, b: usize| second[k].data[i] - mu[a] * mu[b];
+                    let s = [
+                        [cov_of(0, 0, 0), cov_of(3, 0, 1), cov_of(4, 0, 2)],
+                        [cov_of(3, 0, 1), cov_of(1, 1, 1), cov_of(5, 1, 2)],
+                        [cov_of(4, 0, 2), cov_of(5, 1, 2), cov_of(2, 2, 2)],
                     ];
-                    lambda = next[0] * d[0] + next[1] * d[1] + next[2] * d[2];
-                    d = next;
+                    let trace = s[0][0] + s[1][1] + s[2][2];
+                    mus[j] = mu;
+                    traces[j] = trace;
+                    if trace <= 1e-18 {
+                        continue;
+                    }
+                    let start = (0..3).max_by(|&a, &b| s[a][a].total_cmp(&s[b][b])).expect("three");
+                    for (k, (a, b)) in pairs.into_iter().enumerate() {
+                        cov[k][j] = s[a][b];
+                    }
+                    for k in 0..3 {
+                        ds[k][j] = s[start][k];
+                    }
                 }
-                let norm = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-300);
-                let d = [d[0] / norm, d[1] / norm, d[2] / norm];
-                // How much of the picture lies on the line, how much of its
-                // colour does, and whether the colour on the line is more
-                // than noise.
-                let on_line = ((3.0 * lambda / trace - 1.0) / 2.0).clamp(0.0, 1.0);
-                let dc = [d[1] - (d[0] + d[2]) / 2.0, (d[0] - d[2]) / 2.0];
-                let line_colour = lambda * (dc[0] * dc[0] + dc[1] * dc[1]);
-                let colour = s[1][1] + (s[0][0] + s[2][2] + 2.0 * s[0][2]) / 4.0 - (s[0][1] + s[1][2])
-                    + (s[0][0] + s[2][2] - 2.0 * s[0][2]) / 4.0;
-                let colour_on_line = (line_colour / colour.max(1e-30)).clamp(0.0, 1.0);
-                let trust = (on_line * colour_on_line).powf(r.power) * line_colour
-                    / (line_colour + r.floor * r.floor);
-                // t at this pixel: its photosite, and the first step where
-                // the photosite does not see the line.
-                let first = [rgb.r.data[i], rgb.g.data[i], rgb.b.data[i]];
-                let t_first: f64 = (0..3).map(|k| d[k] * (first[k] - mu[k])).sum();
-                let c = tile.color_at(x as isize, y as isize) as usize;
-                let num = r.hold * t_first + d[c] * (m.data[i] - mu[c]);
-                let den = r.hold + d[c] * d[c] + 1e-9;
-                let t = num / den;
-                let x_new = [mu[0] + d[0] * t, mu[1] + d[1] * t, mu[2] + d[2] * t];
-                let new1 = x_new[1] - (x_new[0] + x_new[2]) / 2.0;
-                let new2 = (x_new[0] - x_new[2]) / 2.0;
-                row1[x] = old1 + trust * (new1 - old1);
-                row2[x] = old2 + trust * (new2 - old2);
+                // The line's direction: the largest eigenvector, by power
+                // iteration. Each round waits for a root and a division
+                // of the one before, so the pixels go round together.
+                let mut lambdas = [0.0f64; N];
+                for _ in 0..12 {
+                    for j in 0..N {
+                        let d = [ds[0][j], ds[1][j], ds[2][j]];
+                        let norm = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-300);
+                        let d = [d[0] / norm, d[1] / norm, d[2] / norm];
+                        let next = [
+                            cov[0][j] * d[0] + cov[3][j] * d[1] + cov[4][j] * d[2],
+                            cov[3][j] * d[0] + cov[1][j] * d[1] + cov[5][j] * d[2],
+                            cov[4][j] * d[0] + cov[5][j] * d[1] + cov[2][j] * d[2],
+                        ];
+                        lambdas[j] = next[0] * d[0] + next[1] * d[1] + next[2] * d[2];
+                        ds[0][j] = next[0];
+                        ds[1][j] = next[1];
+                        ds[2][j] = next[2];
+                    }
+                }
+                for j in 0..some {
+                    let (x, i) = (x0 + j, y * w + x0 + j);
+                    let (mu, trace, lambda) = (mus[j], traces[j], lambdas[j]);
+                    let (old1, old2) = (out.c1.data[i], out.c2.data[i]);
+                    if trace <= 1e-18 {
+                        row1[x] = old1;
+                        row2[x] = old2;
+                        continue;
+                    }
+                    let s = [
+                        [cov[0][j], cov[3][j], cov[4][j]],
+                        [cov[3][j], cov[1][j], cov[5][j]],
+                        [cov[4][j], cov[5][j], cov[2][j]],
+                    ];
+                    let d = [ds[0][j], ds[1][j], ds[2][j]];
+                    let norm = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-300);
+                    let d = [d[0] / norm, d[1] / norm, d[2] / norm];
+                    // How much of the picture lies on the line, how much of its
+                    // colour does, and whether the colour on the line is more
+                    // than noise.
+                    let on_line = ((3.0 * lambda / trace - 1.0) / 2.0).clamp(0.0, 1.0);
+                    let dc = [d[1] - (d[0] + d[2]) / 2.0, (d[0] - d[2]) / 2.0];
+                    let line_colour = lambda * (dc[0] * dc[0] + dc[1] * dc[1]);
+                    let colour = s[1][1] + (s[0][0] + s[2][2] + 2.0 * s[0][2]) / 4.0 - (s[0][1] + s[1][2])
+                        + (s[0][0] + s[2][2] - 2.0 * s[0][2]) / 4.0;
+                    let colour_on_line = (line_colour / colour.max(1e-30)).clamp(0.0, 1.0);
+                    let trust = (on_line * colour_on_line).powf(r.power) * line_colour
+                        / (line_colour + r.floor * r.floor);
+                    // t at this pixel: its photosite, and the first step where
+                    // the photosite does not see the line.
+                    let first = [rgb.r.data[i], rgb.g.data[i], rgb.b.data[i]];
+                    let t_first: f64 = (0..3).map(|k| d[k] * (first[k] - mu[k])).sum();
+                    let c = tile.color_at(x as isize, y as isize) as usize;
+                    let num = r.hold * t_first + d[c] * (m.data[i] - mu[c]);
+                    let den = r.hold + d[c] * d[c] + 1e-9;
+                    let t = num / den;
+                    let x_new = [mu[0] + d[0] * t, mu[1] + d[1] * t, mu[2] + d[2] * t];
+                    let new1 = x_new[1] - (x_new[0] + x_new[2]) / 2.0;
+                    let new2 = (x_new[0] - x_new[2]) / 2.0;
+                    row1[x] = old1 + trust * (new1 - old1);
+                    row2[x] = old2 + trust * (new2 - old2);
+                }
             }
         });
         debug_assert_eq!(c1.data.len(), n);
@@ -2556,7 +3617,10 @@ pub fn refine(m: &Plane, tile: &XTile, sep: &XSeparation, r: &Refine) -> XSepara
                 Plane::from_vec(
                     w,
                     h,
-                    (0..n).map(|i| old.data[i] + keep[i] * (new.data[i] - old.data[i])).collect(),
+                    (0..n)
+                        .into_par_iter()
+                        .map(|i| old.data[i] + keep[i] * (new.data[i] - old.data[i]))
+                        .collect(),
                 )
             };
             next = from_chroma(m, tile, blend(&next.c1, &out.c1), blend(&next.c2, &out.c2));
@@ -2591,6 +3655,123 @@ mod tests {
         XTile::from_name(FUJI).unwrap()
     }
 
+    /// The covariance of a set as it is written, every entry of it: each
+    /// sum over bins and carriers run through. What [`set_matrix`] is
+    /// held to.
+    fn whole_matrix(
+        tw: usize,
+        th: usize,
+        nz: &CarrierLists,
+        prior: &Prior,
+        u0: usize,
+        v0: usize,
+        g: &mut [C64],
+    ) -> [[f64; 36]; 2] {
+        let (qw, qh) = (tw / 6, th / 6);
+        let mut sl = [0.0; 36];
+        let mut sc = [[0.0; 36]; 2];
+        for b in 0..6 {
+            for a in 0..6 {
+                let i = b * 6 + a;
+                let (u, v) = (u0 + a * qw, v0 + b * qh);
+                let (l, c) = prior.bin_power(u, v, tw, th);
+                sl[i] = l;
+                sc[0][i] = c * prior.chroma[0];
+                sc[1][i] = c * prior.chroma[1];
+            }
+        }
+        g.iter_mut().for_each(|v| *v = C64::new(0.0, 0.0));
+        for i in 0..36 {
+            g[i * 36 + i] = C64::new(sl[i] + prior.noise, 0.0);
+        }
+        // Noise that is not the same on every colour: its variance is a
+        // pattern of the tile, 1 on green and `noise_rb` on red and blue, and
+        // the transform of that pattern ties the 36 bins as a carrier does.
+        // With R and B the indicators of red and blue, `pd = R − B` and
+        // `pg = 1 − g − R − B`, so the pattern `1 + (wr − 1)·R + (wb − 1)·B`
+        // is `1 + (1 − g)·s − s·pg + d·pd`, s and d half the sum and half
+        // the difference of what red and blue have beyond green.
+        let [wr, wb] = prior.noise_rb;
+        if wr != 1.0 || wb != 1.0 {
+            // `1 − g`, the share of red and blue: the mean of `pd²`, which is
+            // the sum of its carriers' powers.
+            let red_blue = nz[1].iter().map(|c| c.2.norm_sqr()).sum::<f64>();
+            let (s, d) = ((wr + wb) / 2.0 - 1.0, (wr - wb) / 2.0);
+            for i in 0..36 {
+                g[i * 36 + i] += prior.noise * red_blue * s;
+            }
+            for (list, weight) in [(&nz[0], -s), (&nz[1], d)] {
+                for &(k, l, ak) in list {
+                    for b in 0..6 {
+                        for a in 0..6 {
+                            let j = b * 6 + a;
+                            let i = ((b + l) % 6) * 6 + (a + k) % 6;
+                            g[i * 36 + j] += ak * (prior.noise * weight);
+                        }
+                    }
+                }
+            }
+        }
+        for (kind, list) in nz.iter().enumerate() {
+            for b in 0..6 {
+                for a in 0..6 {
+                    let s = sc[kind][b * 6 + a];
+                    for &(k, l, ak) in list {
+                        let i = ((b + l) % 6) * 6 + (a + k) % 6;
+                        for &(k2, l2, ak2) in list {
+                            let j = ((b + l2) % 6) * 6 + (a + k2) % 6;
+                            g[i * 36 + j] += ak * ak2.conj() * s;
+                        }
+                    }
+                }
+            }
+        }
+        sc
+    }
+
+    /// The covariance from the entries laid out before is, on and below
+    /// the diagonal and to the last bit, the covariance with every sum
+    /// run through, and nothing above: for a plain prior, an oriented
+    /// one, more noise on red and blue, the same on both, and at tile
+    /// origins that are not the tile's.
+    #[test]
+    fn a_sets_entries_give_its_covariance() {
+        let plain = Prior { noise: 1e-2, lens: 0.5, ..Prior::default() };
+        let zero = C64::new(0.0, 0.0);
+        let (tw, th) = (96, 72);
+        for (dx, dy) in [(0, 0), (1, 4), (5, 3)] {
+            let nz = carrier_lists(&fuji().shifted(dx, dy).pattern());
+            let entries = Entries::of(&nz);
+            for prior in [
+                plain,
+                Prior { oriented: Some((0.7, 8.0)), ..plain },
+                Prior { noise_rb: [3.7, 3.7], ..plain },
+                Prior { noise_rb: [1.9, 2.6], oriented: Some((2.1, 8.0)), ..plain },
+                Prior { noise_rb: [0.4, 1.0], chroma: [0.3, 0.001], ..plain },
+            ] {
+                for (u0, v0) in [(0, 0), (3, 5), (15, 6), (7, 11), (8, 0), (0, 6)] {
+                    let (mut whole, mut lower) = (vec![zero; 36 * 36], vec![C64::new(7.0, 7.0); 36 * 36]);
+                    let powers = whole_matrix(tw, th, &nz, &prior, u0, v0, &mut whole);
+                    assert_eq!(powers, set_matrix(tw, th, &entries, &prior, u0, v0, &mut lower));
+                    assert!(whole.iter().any(|v| v.im.abs() > 1e-6));
+                    for i in 0..36 {
+                        for j in 0..36 {
+                            let (a, b) = (whole[i * 36 + j], lower[i * 36 + j]);
+                            if j <= i {
+                                assert!(
+                                    a.re.to_bits() == b.re.to_bits() && a.im.to_bits() == b.im.to_bits(),
+                                    "{i},{j}: {a} and {b}"
+                                );
+                            } else {
+                                assert!(b.re.to_bits() == 0 && b.im.to_bits() == 0, "{i},{j}: {b}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// The bins a set's system ties: four blocks of nine on the X-Trans
     /// tile, two of eighteen where red and blue differ in their noise,
     /// and the factor block by block is the factor of the whole, to the
@@ -2614,7 +3795,7 @@ mod tests {
             }
             for (u0, v0) in [(0, 0), (3, 5), (15, 6), (7, 11)] {
                 let mut whole = vec![C64::new(0.0, 0.0); 36 * 36];
-                set_matrix(tw, th, &nz, &prior, u0, v0, &mut whole);
+                whole_matrix(tw, th, &nz, &prior, u0, v0, &mut whole);
                 let mut by_block = whole.clone();
                 // Nothing between two blocks.
                 for i in 0..36 {
@@ -2863,7 +4044,7 @@ mod tests {
             for u0 in 0..qw {
                 let mut y = [zero; 36];
                 set_spectrum(&spec, tw, th, u0, v0, &mut y);
-                let sc = set_matrix(tw, th, &nz, prior, u0, v0, &mut g);
+                let sc = whole_matrix(tw, th, &nz, prior, u0, v0, &mut g);
                 solve_hermitian(&mut g, &mut y, 36);
                 logdet += (0..36).map(|i| 2.0 * g[i * 36 + i].re.ln()).sum::<f64>();
                 for b in 0..6 {
@@ -2999,6 +4180,162 @@ mod tests {
         }
     }
 
+    /// The count of a colour's photosites laid down from six rows is, to
+    /// the last bit, the low-pass of the colour's places: on frames
+    /// higher than the Gaussian's reach, as high, and lower, at origins
+    /// that are not the tile's.
+    #[test]
+    fn the_count_of_a_colours_photosites_is_its_low_pass() {
+        let bits = |p: &Plane| p.data.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        let reach = 2 * gaussian_kernel(SLOW).len() / 2;
+        for (w, h) in [(40, reach + 37), (7, reach + 1), (13, reach), (31, reach - 5), (20, 9), (5, 1)] {
+            for (dx, dy) in [(0, 0), (1, 4)] {
+                let t = fuji().shifted(dx, dy);
+                for c in [Color::R, Color::G, Color::B] {
+                    let (fast, plain) = (count_on(&t, c, w, h), sum_on(None, &t, c, w, h));
+                    assert_eq!(bits(&fast), bits(&plain), "{w}x{h} at ({dx}, {dy})");
+                }
+            }
+        }
+    }
+
+    /// A mosaic with two colours, hard edges between them and noise on
+    /// it, some priors that tell such places apart, and the tile.
+    fn edged_mosaic(w: usize, h: usize, seed: u64) -> (Plane, XTile, Vec<Prior>) {
+        let mut rng = crate::rng::Rng::new(seed);
+        let mut rgb = Rgb::new(w, h);
+        for y in 0..h {
+            for x in 0..w {
+                let (dx, dy) = (x as f64 - 0.4 * w as f64, y as f64 - 0.5 * h as f64);
+                let inside = dx * dx + dy * dy < 0.09 * (w * w) as f64 || (x + 2 * y) % 23 < 4;
+                let [r, g, b] = if inside { [0.7, 0.3, 0.2] } else { [0.2, 0.45, 0.6] };
+                let n = 0.02 * rng.gaussian();
+                rgb.set(x, y, r + n + 0.02 * rng.gaussian(), g + n, b + n + 0.02 * rng.gaussian());
+            }
+        }
+        let t = fuji().shifted(1, 4);
+        let base = Prior { noise: 1e-2, lens: 0.5, noise_rb: [1.9, 2.6], ..Prior::default() };
+        let colour = |f: f64| Prior { chroma: [base.chroma[0] * f, base.chroma[1] * f], ..base };
+        let priors = vec![
+            base,
+            colour(0.25),
+            colour(4.0),
+            Prior { oriented: Some((0.7, 8.0)), ..colour(4.0) },
+            Prior { oriented: Some((2.1, 8.0)), noise_rb: [1.0, 1.0], ..base },
+        ];
+        (mosaic_of(&rgb, &t), t, priors)
+    }
+
+    /// The frames, tiles and windows of evidence the two ways through a
+    /// bank are held against each other on: tiles cut in several strips
+    /// and a narrow one beside them; more tiles than a batch has, the
+    /// last batch with one; seven tiles, which are two groups and an odd
+    /// number in the second; one tile wider than the frame, its window
+    /// mirrored at every edge; and evidence that reaches to the margin's
+    /// last pixel.
+    fn bank_cases() -> Vec<(usize, usize, XParams, Selection)> {
+        let cut = |tile: usize, margin: usize| XParams { tile, margin, ..XParams::default() };
+        let plain = Selection::default();
+        vec![
+            (300, 130, cut(240, 24), plain),
+            (300, 130, cut(240, 24), Selection { bias: 0.3, ..plain }),
+            (150, 110, cut(48, 24), plain),
+            (110, 100, cut(48, 24), Selection { sigma: 8.0, ..plain }),
+            (330, 40, cut(48, 24), plain),
+            (40, 30, XParams::default(), plain),
+        ]
+    }
+
+    fn chroma_bits(s: &XSeparation) -> Vec<u64> {
+        s.c1.data.iter().chain(&s.c2.data).chain(&s.lum.data).map(|v| (v + 0.0).to_bits()).collect()
+    }
+
+    fn chroma_far(a: &XSeparation, b: &XSeparation) -> f64 {
+        let far =
+            |a: &Plane, b: &Plane| a.data.iter().zip(&b.data).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max);
+        far(&a.c1, &b.c1).max(far(&a.c2, &b.c2)).max(far(&a.lum, &b.lum))
+    }
+
+    /// A bank weighed as the columns come back gives, to the last bit,
+    /// what it gives with every tile transformed whole and its evidence
+    /// low-passed as a plane: with the weights as powers and as
+    /// exponentials, on every case of [`bank_cases`].
+    #[test]
+    fn a_bank_by_columns_is_the_bank_by_planes() {
+        for (w, h, p, sel) in bank_cases() {
+            let (m, t, priors) = edged_mosaic(w, h, 7);
+            assert!(gaussian_kernel(sel.sigma).len() / 2 <= p.margin);
+            for weigher in
+                [Weigher::of(&sel), Weigher::Logs { sharp: sel.sharp }, Weigher::Logs { sharp: 7.0 }]
+            {
+                let planes = bank_by_planes(&m, &t, &p, &priors, &sel, weigher, &|_| {});
+                let columns = bank_by_columns(&m, &t, &p, &priors, &sel, (weigher, false), &|_| {});
+                assert!(planes.c1.data.iter().chain(&planes.c2.data).all(|v| v.is_finite()));
+                assert!(planes.c1.data.iter().any(|v| v.abs() > 1e-2));
+                assert!(chroma_bits(&planes) == chroma_bits(&columns), "{w}x{h} {p:?} {sel:?} {weigher:?}");
+            }
+        }
+    }
+
+    /// Two tiles' `G⁻¹m` taken back by one transform are each what its
+    /// own transform gives, but for the rounding, which the weights
+    /// raise to their power: the bank is the same to 10⁻¹⁰ of a mosaic
+    /// of some 0.5 (measured: 6·10⁻¹³ at the most).
+    #[test]
+    fn two_tiles_evidence_in_one_buffer_is_each_ones_own() {
+        for (w, h, p, sel) in bank_cases() {
+            let (m, t, priors) = edged_mosaic(w, h, 7);
+            for weigher in [Weigher::of(&sel), Weigher::Logs { sharp: 7.0 }] {
+                let each = bank_by_columns(&m, &t, &p, &priors, &sel, (weigher, false), &|_| {});
+                let paired = bank_by_columns(&m, &t, &p, &priors, &sel, (weigher, true), &|_| {});
+                let far = chroma_far(&each, &paired);
+                assert!(far < 1e-10, "{w}x{h} {p:?} {sel:?} {weigher:?}: {far}");
+            }
+        }
+    }
+
+    /// The weights as whole powers are the weights as exponentials of
+    /// logarithms: the bank is the same to 10⁻¹² (measured: 3·10⁻¹⁶), and
+    /// they are taken where `sharp/2` is a whole number and nowhere else.
+    #[test]
+    fn whole_powers_weigh_as_the_logarithms_do() {
+        let of = |sharp: f64| Weigher::of(&Selection { sharp, ..Selection::default() });
+        assert_eq!(of(20.0), Weigher::Powers { power: 10, least: (-4.2f64).exp() });
+        assert!(matches!(of(2.0), Weigher::Powers { power: 1, .. }));
+        for sharp in [0.0, 1.0, 7.0, 20.5, 130.0, f64::INFINITY] {
+            assert_eq!(of(sharp), Weigher::Logs { sharp }, "{sharp}");
+        }
+        for (r, n) in [(0.83f64, 10u32), (1.7, 1), (0.5, 64), (3.0, 0), (0.999, 37)] {
+            let plain = r.powi(n as i32);
+            assert!((raised(r, n) - plain).abs() <= 1e-14 * plain, "{r}^{n}");
+        }
+        for (w, h, p, sel) in bank_cases() {
+            let (m, t, priors) = edged_mosaic(w, h, 7);
+            for sel in [sel, Selection { sharp: 6.0, ..sel }] {
+                let powers = Weigher::of(&sel);
+                assert!(matches!(powers, Weigher::Powers { .. }));
+                let logs = Weigher::Logs { sharp: sel.sharp };
+                let a = bank_by_planes(&m, &t, &p, &priors, &sel, powers, &|_| {});
+                let b = bank_by_planes(&m, &t, &p, &priors, &sel, logs, &|_| {});
+                let far = chroma_far(&a, &b);
+                assert!(far < 1e-12, "{w}x{h} {p:?} {sel:?}: {far}");
+            }
+        }
+    }
+
+    /// Evidence that reaches beyond a tile's margin is gathered on the
+    /// whole tile: the bank is then the bank by planes.
+    #[test]
+    fn evidence_beyond_the_margin_is_gathered_on_the_whole_tile() {
+        let (m, t, priors) = edged_mosaic(150, 110, 7);
+        let p = XParams { tile: 48, margin: 24, ..XParams::default() };
+        let sel = Selection { sigma: 9.0, ..Selection::default() };
+        assert!(gaussian_kernel(sel.sigma).len() / 2 > p.margin);
+        let bank = separate_bank(&m, &t, &p, &priors, &sel);
+        let planes = bank_by_planes(&m, &t, &p, &priors, &sel, Weigher::of(&sel), &|_| {});
+        assert!(chroma_bits(&bank) == chroma_bits(&planes));
+    }
+
     /// The evidence counts what counting every set of every window on its
     /// own gives: where the stride takes a row's mirror too, and where it
     /// does not.
@@ -3007,18 +4344,14 @@ mod tests {
         let (m, t) = noisy_mosaic(150, 110, 5);
         let (tw, th) = (96, 72);
         let at = [(18isize, -12isize), (48, 6), (-6, 30)];
-        let samples = Samples {
-            specs: spectra(&m, &Fft2::new(tw, th), &at),
-            tw,
-            th,
-            nz: carrier_lists(&t.shifted(18, -12).pattern()),
-        };
+        let specs = spectra(&m, &Fft2::new(tw, th), &at);
+        let nz = carrier_lists(&t.shifted(18, -12).pattern());
         let plain = Prior { noise: 1e-2, lens: 0.5, ..Prior::default() };
         for prior in [plain, Prior { oriented: Some((0.7, 8.0)), ..plain }] {
             for stride in [1, 2, 4, 5] {
                 let (mut q, mut d, mut n) = (0.0, 0.0, 0.0);
                 let mut g = vec![C64::new(0.0, 0.0); 36 * 36];
-                for spec in &samples.specs {
+                for spec in &specs {
                     for v0 in (0..th / 6).step_by(stride) {
                         for u0 in (0..tw / 6).step_by(stride) {
                             if u0 == 0 && v0 == 0 {
@@ -3027,7 +4360,7 @@ mod tests {
                             let mut y = [C64::new(0.0, 0.0); 36];
                             set_spectrum(spec, tw, th, u0, v0, &mut y);
                             let x = y;
-                            set_matrix(tw, th, &samples.nz, &prior, u0, v0, &mut g);
+                            whole_matrix(tw, th, &nz, &prior, u0, v0, &mut g);
                             solve_hermitian(&mut g, &mut y, 36);
                             // y·G⁻¹y, and log det G from the factor left in `g`.
                             q += x.iter().zip(&y).map(|(a, b)| (a.conj() * b).re).sum::<f64>();
@@ -3037,7 +4370,7 @@ mod tests {
                     }
                 }
                 let direct = -(n * (q / n).ln() + d) / n;
-                let found = evidence(&samples, &prior, stride);
+                let found = evidence(&Samples::of(&specs, tw, th, nz.clone(), stride), &prior);
                 assert!((direct - found).abs() < 1e-10, "stride {stride}: {direct} {found}");
             }
         }
@@ -3055,8 +4388,8 @@ mod tests {
         let coloured = Prior { noise_rb: [wr, wb], ..plain };
         let zero = C64::new(0.0, 0.0);
         let (mut g0, mut g1) = (vec![zero; 36 * 36], vec![zero; 36 * 36]);
-        set_matrix(96, 72, &nz, &plain, 3, 5, &mut g0);
-        set_matrix(96, 72, &nz, &coloured, 3, 5, &mut g1);
+        whole_matrix(96, 72, &nz, &plain, 3, 5, &mut g0);
+        whole_matrix(96, 72, &nz, &coloured, 3, 5, &mut g1);
         let variance = |x: usize, y: usize| match t.0[y][x] {
             Color::R => wr,
             Color::G => 1.0,
@@ -3117,13 +4450,9 @@ mod tests {
             fit_prior(&m, &t, &p, Prior { lens: 0.3, noise_rb: [wr, wb], ..Prior::default() }, 1, [true; 6]);
         eprintln!("{one:?}\n{two:?}");
         let fft = Fft2::new(96, 96);
-        let samples = Samples {
-            specs: spectra(&m, &fft, &[(0, 0), (96, 0), (0, 96), (96, 96), (192, 96)]),
-            tw: 96,
-            th: 96,
-            nz: carrier_lists(&t.pattern()),
-        };
-        let (e1, e2) = (evidence(&samples, &one, 1), evidence(&samples, &two, 1));
+        let specs = spectra(&m, &fft, &[(0, 0), (96, 0), (0, 96), (96, 96), (192, 96)]);
+        let samples = Samples::of(&specs, 96, 96, carrier_lists(&t.pattern()), 1);
+        let (e1, e2) = (evidence(&samples, &one), evidence(&samples, &two));
         eprintln!("{e1} {e2}");
         assert!(e2 > e1, "{e1} {e2}");
         assert!(one.chroma[1] > 1.0 && two.chroma[1] < 0.2, "{one:?} {two:?}");
@@ -3293,8 +4622,19 @@ mod tests {
                     [&before.r, &before.g, &before.b][k].at(x, y),
                 );
                 assert!(a == b && (a - m.at(x, y)).abs() < 1e-12, "({x},{y}) {a} {b}");
+                // And every other pixel has, to the last bit, what the
+                // colour lacks times its own gain more.
+                for other in (0..3).filter(|other| *other != k) {
+                    let (a, b) = (
+                        [&after.r, &after.g, &after.b][other].at(x, y),
+                        [&before.r, &before.g, &before.b][other].at(x, y),
+                    );
+                    let want = b + lacks[other] * gain(Curve::Srgb, b);
+                    assert!(a.to_bits() == want.to_bits(), "({x},{y}) {a} {want}");
+                }
             }
         }
+        assert!(lacks[0] > 0.0 && lacks[2] > 0.0, "{lacks:?}");
     }
 
     /// A frame without noise: four fifths of it detail too fine for the
@@ -3323,8 +4663,10 @@ mod tests {
         let under = Curve::Srgb.mosaic(&m);
         let s = separate_held(&under, &t, &p, &[Prior::default()], &Selection::default(), &|_| {});
         let before = s.mapped(|v| Curve::Srgb.back(v)).rgb();
+        let mut gains = Plane::zeros(w, h);
         for (c, plane) in [(Color::R, &before.r), (Color::G, &before.g), (Color::B, &before.b)] {
-            let (lacks, has) = lacking(plane, &m, &t, Curve::Srgb, c).unwrap();
+            gains_of(plane, &t, Curve::Srgb, c, &mut gains);
+            let (lacks, has) = lacking(plane, &gains, &m, &t, c).unwrap();
             eprintln!("{c:?} lacking {lacks:.6} where the photosites have {has:.2e}");
             assert!(lacks.abs() > 1e-4 && has < 1e-12, "{c:?} {lacks} {has}");
         }
@@ -3571,6 +4913,45 @@ mod tests {
             // slowest frequencies: red -59 %, green +18 %, blue +13 %.
             assert!((have / want - 1.0).abs() < 0.01, "channel {k}: {have} against {want}");
         }
+    }
+
+    /// The second step gives every pixel the same numbers, to the last
+    /// bit, whether it looks for the lines one pixel at a time or several
+    /// side by side: on a row that is not a whole number of them, where
+    /// two colours meet, and where there is no variance at all.
+    #[test]
+    fn the_second_steps_pixels_do_not_depend_on_their_neighbours_in_line() {
+        let (w, h) = (154, 121);
+        let mut rgb = Rgb::new(w, h);
+        let (a, b) = ([0.05, 0.1, 0.6], [0.85, 0.7, 0.1]);
+        for y in 0..h {
+            for x in 0..w {
+                let (fx, fy) = (x as f64, y as f64);
+                let stripes = 3.0 - ((0.8 * fx + 0.6 * fy).rem_euclid(14.0) - 7.0).abs();
+                let t = (stripes + 0.5).clamp(0.0, 1.0);
+                rgb.set(x, y, a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2]));
+            }
+        }
+        let t = fuji().shifted(2, 2);
+        let mut m = mosaic_of(&rgb, &t);
+        let p = XParams { lmmse: Some(Prior { lens: 0.3, ..Prior::default() }), ..Default::default() };
+        let mut first = separate_xtrans(&m, &t, &p);
+        // A patch of nothing: no variance in any window well inside it.
+        for y in 40..80 {
+            for plane in [&mut m, &mut first.lum, &mut first.c1, &mut first.c2] {
+                plane.row_mut(y)[101..141].fill(0.0);
+            }
+        }
+        let r = Refine::default();
+        let one = refine_by::<1>(&m, &t, &first, &r);
+        assert!(chroma_far(&one, &first) > 1e-2, "the step did nothing");
+        for y in 55..65 {
+            assert!(one.c1.row(y)[116..126].iter().chain(&one.c2.row(y)[116..126]).all(|v| *v == 0.0));
+        }
+        assert!(chroma_bits(&one) == chroma_bits(&refine_by::<3>(&m, &t, &first, &r)));
+        assert!(chroma_bits(&one) == chroma_bits(&refine_by::<8>(&m, &t, &first, &r)));
+        assert!(chroma_bits(&one) == chroma_bits(&refine_by::<16>(&m, &t, &first, &r)));
+        assert!(chroma_bits(&one) == chroma_bits(&refine(&m, &t, &first, &r)));
     }
 
     /// The second step leaves a picture without colour alone.

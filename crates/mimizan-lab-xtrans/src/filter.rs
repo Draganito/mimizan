@@ -41,9 +41,11 @@ pub fn reflect(i: isize, n: usize) -> usize {
 /// of accumulators (independent lanes vectorise; a per-pixel dot product does
 /// not, since f64 sums are never reassociated). Every output still sums its
 /// taps in index order t = 0..n, so results are deterministic and independent
-/// of the thread count. Sixty-four sums stay in flight together, enough
-/// to cover the latency of one addition.
-const LANES: usize = 64;
+/// of the thread count. Thirty-two sums stay in flight together: enough
+/// to cover the latency of one addition, and what the sixteen registers
+/// of a plain x86-64 build hold, two sums each. With sixty-four the sums
+/// went through memory, and the taps took 1.6 times as long.
+pub(crate) const LANES: usize = 32;
 /// Output rows per band in the column pass: the band plus its tap halo of
 /// source rows, one x-strip wide, stays in L2.
 const Y_BAND: usize = 32;
@@ -53,6 +55,23 @@ const X_STRIP: usize = 512;
 fn fma_lanes(acc: &mut [f64; LANES], kv: f64, s: &[f64; LANES]) {
     for j in 0..LANES {
         acc[j] += kv * s[j];
+    }
+}
+
+/// The taps of `k` over `pad`, a row with `k.len() / 2` samples beyond each
+/// end and [`LANES`] of slack after them, into `orow`.
+pub(crate) fn taps_over(pad: &[f64], k: &[f64], orow: &mut [f64]) {
+    let w = orow.len();
+    let mut x0 = 0;
+    while x0 < w {
+        let n = (w - x0).min(LANES);
+        let mut acc = [0.0f64; LANES];
+        for (t, &kv) in k.iter().enumerate() {
+            let s: &[f64; LANES] = pad[x0 + t..x0 + t + LANES].try_into().expect("pad slack");
+            fma_lanes(&mut acc, kv, s);
+        }
+        orow[x0..x0 + n].copy_from_slice(&acc[..n]);
+        x0 += LANES;
     }
 }
 
@@ -75,17 +94,28 @@ pub fn convolve_rows_mod_into(
                 let xr = reflect(i as isize - half as isize, w);
                 *p = carrier(xr, y) * row[xr];
             }
-            let mut x0 = 0;
-            while x0 < w {
-                let n = (w - x0).min(LANES);
-                let mut acc = [0.0f64; LANES];
-                for (t, &kv) in k.iter().enumerate() {
-                    let s: &[f64; LANES] = pad[x0 + t..x0 + t + LANES].try_into().expect("pad slack");
-                    fma_lanes(&mut acc, kv, s);
-                }
-                orow[x0..x0 + n].copy_from_slice(&acc[..n]);
-                x0 += LANES;
+            taps_over(pad, k, orow);
+        },
+    );
+}
+
+/// [`convolve_rows_mod_into`] without a carrier. The values are those a
+/// carrier of one gives: the row is laid between its mirrored ends as it
+/// is, and only the ends are looked up one by one.
+pub fn convolve_rows_into(src: &Plane, k: &[f64], out: &mut Plane) {
+    let w = src.width;
+    let half = k.len() / 2;
+    assert!(out.width == w && out.height == src.height, "convolve_rows: size mismatch");
+    out.data.par_chunks_mut(w).enumerate().for_each_init(
+        || vec![0.0f64; w + 2 * half + LANES],
+        |pad, (y, orow)| {
+            let row = src.row(y);
+            pad[half..half + w].copy_from_slice(row);
+            for i in 0..half {
+                pad[i] = row[reflect(i as isize - half as isize, w)];
+                pad[half + w + i] = row[reflect((w + i) as isize, w)];
             }
+            taps_over(pad, k, orow);
         },
     );
 }
@@ -99,7 +129,9 @@ pub fn convolve_rows_mod(src: &Plane, k: &[f64], carrier: impl Fn(usize, usize) 
 
 /// Row convolution without a carrier.
 pub fn convolve_rows(src: &Plane, k: &[f64]) -> Plane {
-    convolve_rows_mod(src, k, |_, _| 1.0)
+    let mut out = Plane::zeros(src.width, src.height);
+    convolve_rows_into(src, k, &mut out);
+    out
 }
 
 /// Convolve columns with `k` (odd length), reflect-101 borders. `row_sign(sy)`
@@ -222,6 +254,24 @@ mod tests {
         }
         assert_eq!(gaussian_kernel(0.0), vec![1.0]);
         assert_eq!(gaussian_kernel(f64::NAN), vec![1.0]);
+    }
+
+    /// The rows without a carrier are, to the last bit, the rows under a
+    /// carrier of one: on planes narrower than the kernel's reach too.
+    #[test]
+    fn rows_without_a_carrier_are_the_rows_under_one() {
+        for (w, h) in [(1, 3), (2, 2), (5, 4), (23, 17), (200, 3)] {
+            let mut p = Plane::zeros(w, h);
+            for (i, v) in p.data.iter_mut().enumerate() {
+                *v = ((i * 37 + 11) % 101) as f64 / 101.0 - 0.4;
+            }
+            for sigma in [0.4, 1.0, 2.5, 24.0] {
+                let k = gaussian_kernel(sigma);
+                let (a, b) = (convolve_rows(&p, &k), convolve_rows_mod(&p, &k, |_, _| 1.0));
+                let bits = |p: &Plane| p.data.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+                assert_eq!(bits(&a), bits(&b), "{w}x{h} sigma {sigma}");
+            }
+        }
     }
 
     #[test]

@@ -151,7 +151,11 @@ that note records 170 s brought to 36 s. The picture is the same except at
 half the sampling rate of an oriented prior, which had told $+1/2$ from
 $-1/2$: one step of 255 at one value in ten thousand. The shipping
 `bin_power` takes the mean of the two, so the estimate stays a real
-picture.
+picture. With 0.99.18 it was laid out once more, for memory this time
+(15 in that note): 47 s brought to 29 s on a 26-megapixel frame. Of five
+frames two are the same in every sixteen-bit value. Three differ by one
+step at fewer than three values in a hundred thousand, each a level that
+lies exactly between two steps.
 
 ---
 
@@ -968,7 +972,13 @@ about five seconds, file to TIFF. The darkroom plans
 converted one at a time. Those are
 capacity figures, not scores. They were measured with 0.99.14. With
 0.99.15 a 24-megapixel file that took 40 seconds takes 48 to 49 on that
-machine, a fifth more, and its peak is not higher.
+machine, a fifth more, and its peak is not higher. With 0.99.18 the
+arithmetic was laid out for memory (§7). The estimator alone, the RAF
+read and the DNG not yet written, then takes 29 seconds for 47 on a
+26-megapixel frame and 16 to 29 for 26 to 46 on four frames of 12 to
+24 megapixels, with the machine's clock held at 1.8 GHz; the peaks
+measured were 3.8 to 7.0 GB, what they were before within the 0.4 GB
+that two runs of one file differ by.
 
 ---
 
@@ -1251,6 +1261,17 @@ and in the second on 16. With 0.99.15 it is 2, 1 and none.
 - The spectra of the search windows are computed once and reused for every
   vertex of the simplex. The bank recomputes them once and reuses them for
   all twenty-one priors.
+- The first step waits for memory more than for arithmetic, so each of its
+  buffers is written once and read once. A batch's spectra are laid out by
+  sets, the solved half only, and a tile's columns are weighed in strips as
+  the inverse transform leaves them. $G^{-1}M$ of two tiles comes back in
+  one transform, one in the real part and one in the imaginary. With
+  `sharp` at $20$ the weight of §4.6 is the tenth power of a ratio of two
+  levels, taken by products, without a logarithm or an exponential at a
+  pixel. Those two are the same to rounding, $10^{-12}$ of the mosaic and
+  $3 \cdot 10^{-16}$ of a weight where the tests measure them. The rest
+  gives the bits it gave, and a selection whose evidence reaches beyond
+  the tiles' margin is weighed on whole planes as before.
 - `logdet` in the score is $(\ln\det G)$ per pixel of the FFT window, as
   §4.6 states it. The likelihood of §4.4 is a different sum: every
   `stride`-th set, the origin left out, a conjugate row counted twice only
