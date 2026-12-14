@@ -217,6 +217,7 @@ pub fn plate_bench(a: &PlateBenchArgs) -> Result<()> {
     if files.is_empty() {
         bail!("no pictures in {}", a.images.display());
     }
+    crate::kodak::mosaics_spare_the_pictures(&a.out, &files)?;
 
     let default = SeparateParams::default();
     let mut images = Vec::new();

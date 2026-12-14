@@ -175,6 +175,26 @@ pub(crate) fn stem_of(path: &Path) -> Result<String> {
         .ok_or_else(|| anyhow::anyhow!("{} is not a file name", path.display()))
 }
 
+/// Refuse the run where the mosaic of one picture, `<stem>.dng` in `out`,
+/// would be written over a picture that is read: `--raw shot.dng` with
+/// the output folder the one `shot.dng` lies in. Nothing is written
+/// before this.
+pub(crate) fn mosaics_spare_the_pictures(out: &Path, files: &[PathBuf]) -> Result<()> {
+    for file in files {
+        let dng = out.join(format!("{}.dng", stem_of(file)?));
+        if let Some(read) = files.iter().find(|f| mimizan_core::outfile::same_file(&dng, f)) {
+            bail!(
+                "the mosaic of {} would be written to {}, which is the picture {} itself; choose another \
+                 --out",
+                file.display(),
+                dng.display(),
+                read.display()
+            );
+        }
+    }
+    Ok(())
+}
+
 /// Run one external converter on `dng`; returns the demosaiced linear RGB.
 pub(crate) fn run_external(
     tool: Tool,
@@ -281,6 +301,7 @@ pub fn kodak(a: &KodakArgs) -> Result<()> {
     if files.is_empty() {
         bail!("no pictures in {}", a.images.display());
     }
+    mosaics_spare_the_pictures(&a.out, &files)?;
 
     let native = Weights::default();
     let fixed = SeparateParams { mask: MaskMode::Off, ..SeparateParams::default() };
@@ -664,7 +685,30 @@ fn markdown(r: &Report, strips_rel: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{rt_profile, Method, Tool, METHODS};
+    use super::{mosaics_spare_the_pictures, rt_profile, Method, Tool, METHODS};
+
+    /// A RAW given with `--raw` is not written over by its own mosaic,
+    /// whichever way the output folder is spelled. Beside it, in another
+    /// folder, the mosaic may have the picture's name.
+    #[test]
+    fn a_mosaic_is_not_written_over_the_picture_it_is_made_from() {
+        let dir = std::env::temp_dir().join(format!("mimizan-bench-spare-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("out")).unwrap();
+        let shot = dir.join("shot.dng");
+        let other = dir.join("other.nef");
+        std::fs::write(&shot, b"the photograph").unwrap();
+        std::fs::write(&other, b"another").unwrap();
+        let files = [other.clone(), shot.clone()];
+        let said = mosaics_spare_the_pictures(&dir, &files).unwrap_err().to_string();
+        assert!(said.contains("shot.dng") && said.contains("--out"), "{said}");
+        assert!(mosaics_spare_the_pictures(&dir.join("out").join(".."), &files).is_err());
+        mosaics_spare_the_pictures(&dir.join("out"), &files).unwrap();
+        // A NEF beside its mosaic-to-be: `other.dng` is not there, and is no picture read.
+        mosaics_spare_the_pictures(&dir, &[other]).unwrap();
+        assert_eq!(std::fs::read(&shot).unwrap(), b"the photograph");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// The five demosaicers in the program, named as the measurement ran them.
     /// DCB on that list is RawTherapee's; libraw's DCB is a different program
