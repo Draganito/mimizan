@@ -608,16 +608,46 @@ pub fn source_window(full_w: usize, full_h: usize, crop: Option<CropRect>) -> (u
 }
 
 /// Shift a full-image window into crop coordinates. The plane itself is
-/// unchanged. The window's origin must not lie before the crop.
-fn window_frame<'a>(src: PlaneWindow<'a>, ox: usize, oy: usize, sw: usize, sh: usize) -> PlaneWindow<'a> {
-    debug_assert!(src.origin_x >= ox && src.origin_y >= oy, "window starts before the crop");
-    PlaneWindow {
+/// unchanged. A window that starts before the crop cannot be named in
+/// crop coordinates and is refused: read from its first pixel it would be
+/// another part of the picture.
+fn window_frame<'a>(
+    src: PlaneWindow<'a>,
+    ox: usize,
+    oy: usize,
+    sw: usize,
+    sh: usize,
+) -> Result<PlaneWindow<'a>> {
+    if src.origin_x < ox || src.origin_y < oy {
+        return Err(Error::Invalid(format!(
+            "the window starts at {},{} and the crop at {ox},{oy}",
+            src.origin_x, src.origin_y
+        )));
+    }
+    Ok(PlaneWindow {
         plane: src.plane,
-        origin_x: src.origin_x.saturating_sub(ox),
-        origin_y: src.origin_y.saturating_sub(oy),
+        origin_x: src.origin_x - ox,
+        origin_y: src.origin_y - oy,
         full_w: sw,
         full_h: sh,
+    })
+}
+
+/// `p` cut down to the window, in the memory it already holds.
+fn keep_window(p: Plane, c: CropRect) -> Plane {
+    let c = c.sanitized(p.width as u32, p.height as u32);
+    let (x, y, w, h) = (c.x as usize, c.y as usize, c.w as usize, c.h as usize);
+    let from_w = p.width;
+    let mut data = p.data;
+    // A row never moves to a later place, so none is read after it was
+    // written over.
+    for row in 0..h {
+        let from = (y + row) * from_w + x;
+        data.copy_within(from..from + w, row * w);
     }
+    data.truncate(w * h);
+    data.shrink_to_fit();
+    Plane::from_vec(w, h, data)
 }
 
 /// Copy the window out of `p`. `c` is already inside the plane.
@@ -1073,7 +1103,7 @@ fn render_rect(
         if turned {
             crate::straighten::warp(src, &map, kernel, pic)
         } else {
-            resize_rect(window_frame(src, ox, oy, sw, sh), g.image_w, g.image_h, kernel, pic)
+            resize_rect(window_frame(src, ox, oy, sw, sh)?, g.image_w, g.image_h, kernel, pic)
         }
     };
     if g.pic_w > 0 && g.pic_h > 0 {
@@ -1497,8 +1527,13 @@ where
 /// The negative stood up, the recipe's 90° turns already carried out,
 /// ready for one strip at a time. The sheet is never allocated whole.
 struct Prepared {
+    /// The upright negative, or its crop where the print reads no more.
     plane: Plane,
     mask: Option<Plane>,
+    /// Where `plane` and `mask` start in the upright negative, and that
+    /// negative's size.
+    origin: (usize, usize),
+    full: (usize, usize),
     /// The pass that runs. Quarter turns are already in the orientation.
     params: PrintParams,
     /// The recipe the description names: the one that was asked for.
@@ -1529,9 +1564,23 @@ fn prepare_print(src: &PrintSource<'_>, p: &PrintParams) -> Result<Prepared> {
         return Err(Error::Invalid("the print has no pixels".into()));
     }
     let mask = if params.usm_runs(&lay) { src.mask.map(|m| orient(m, orientation)) } else { None };
+    let full = (plane.width, plane.height);
+    // A print that is not straightened reads the crop and nothing beside
+    // it, and reads it in crop coordinates. The crop is cut here, once, and
+    // the strips are told where it starts. A straightened print reads
+    // through the turn into the whole negative.
+    let (plane, mask, origin) = match params.recipe.crop {
+        Some(c) if !crate::straighten::turns(params.recipe.angle) => {
+            let c = c.sanitized(full.0 as u32, full.1 as u32);
+            (keep_window(plane, c), mask.map(|m| keep_window(m, c)), (c.x as usize, c.y as usize))
+        }
+        _ => (plane, mask, (0, 0)),
+    };
     Ok(Prepared {
         plane,
         mask,
+        origin,
+        full,
         params,
         asked,
         orientation_applied: orientation,
@@ -1604,7 +1653,14 @@ fn render_prepared_rows(prep: &Prepared, y0: usize, rows: usize) -> Result<Plane
         prep.params.recipe.sharpen,
         peak_halo_px(&prep.params.recipe, prep.lay.enlargement),
     );
-    render_rect(PlaneWindow::full(&prep.plane), prep.mask.as_ref().map(PlaneWindow::full), &prep.params, &g)
+    let window = |plane| PlaneWindow {
+        plane,
+        origin_x: prep.origin.0,
+        origin_y: prep.origin.1,
+        full_w: prep.full.0,
+        full_h: prep.full.1,
+    };
+    render_rect(window(&prep.plane), prep.mask.as_ref().map(window), &prep.params, &g)
 }
 
 /// Most bytes of f64 one strip may hold at once, halo included, for every
@@ -3999,8 +4055,27 @@ mod tests {
         turned.crop = Some(CropRect { x: 2, y: 1, w: 28, h: 18 });
         turned.resample = ResampleKernel::Lanczos3;
         turned.sharpen = Sharpen::Deconv { passes: 1, usm_amount: 0.2 };
-        turned.burns = vec![burn];
+        turned.burns = vec![burn.clone()];
         cases.push(("turn-crop-burn", turned, 1, true));
+        // A crop that does not start in the corner, without a turn: the
+        // strips read the crop, and the burn and the mask lie where the
+        // whole print has them.
+        let mut cut = Recipe::on_paper();
+        cut.dpi = 90.0;
+        cut.size = Some(PrintSize::Physical { width_in: 1.2, height_in: 0.9 });
+        cut.crop = Some(CropRect { x: 9, y: 6, w: 22, h: 15 });
+        cut.resample = ResampleKernel::Lanczos3;
+        cut.sharpen = Sharpen::Deconv { passes: 1, usm_amount: 0.3 };
+        cut.burns = vec![burn.clone()];
+        cases.push(("crop-burn", cut.clone(), 1, true));
+        cut.size = Some(PrintSize::Physical { width_in: 0.12, height_in: 0.09 });
+        cases.push(("crop-shrink", cut.clone(), 1, true));
+        let mut cut_native = Recipe::on_paper();
+        cut_native.sharpen = Sharpen::Off;
+        cut_native.crop = Some(CropRect { x: 9, y: 6, w: 22, h: 15 });
+        cases.push(("crop-native", cut_native, 1, false));
+        cut.quarter_turns = 1;
+        cases.push(("crop-quarter", cut, 6, true));
         let mut side = Recipe::on_paper();
         side.dpi = 72.0;
         side.size = Some(PrintSize::Physical { width_in: 0.9, height_in: 0.7 });

@@ -779,11 +779,13 @@ impl Recipe {
         self.peak.validate()
     }
 
-    /// Read and validate a recipe file.
+    /// Read and validate a recipe file. The sheet may be one a TIFF in
+    /// strips holds: such a recipe is saved, so it is read again. Whether
+    /// the print is one plane or strips is decided where it is written.
     pub fn load(path: &Path) -> Result<Self> {
         let s = std::fs::read_to_string(path)?;
         let r: Recipe = serde_json::from_str(&s)?;
-        r.validate()?;
+        r.validate_for_strips()?;
         Ok(r)
     }
 
@@ -1233,5 +1235,31 @@ mod tests {
         let native = Recipe::on_paper();
         assert!(!native.sheet_needs_strips());
         native.validate().unwrap();
+    }
+
+    /// A recipe whose sheet is written in strips comes back from its file
+    /// as it went in. One past the strip limit is still refused.
+    #[test]
+    fn a_strip_sheet_is_read_back_from_its_file() {
+        use crate::print::PrintSize;
+        let dir = std::env::temp_dir().join(format!("mimizan-strip-recipe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let sheet = |width_cm: f64, height_cm: f64| Recipe {
+            dpi: 720.0,
+            size: Some(PrintSize::Physical { width_in: width_cm / 2.54, height_in: height_cm / 2.54 }),
+            border_mm: 7.0,
+            ..Recipe::on_paper()
+        };
+        let asked = sheet(100.0, 150.0);
+        assert!(asked.sheet_needs_strips());
+        let path = dir.join("big.recipe.json");
+        asked.save(&path).unwrap();
+        assert_eq!(Recipe::load(&path).unwrap(), asked);
+        let typed = sheet(1000.0, 1000.0);
+        assert!(typed.validate_for_strips().is_err());
+        typed.save(&path).unwrap();
+        assert!(Recipe::load(&path).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

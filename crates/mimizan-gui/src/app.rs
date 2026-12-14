@@ -519,6 +519,9 @@ fn must_make_room(need: u64, available: u64) -> bool {
 }
 
 /// A sheet of whole pixels at `dpi`, in inches as the recipe holds it.
+/// The longest side the sheet fields take, cm: what a recipe may hold.
+const SHEET_MAX_CM: f64 = mimizan_core::print::SIZE_MAX_IN * 2.54;
+
 fn sheet_px(bw: f64, bh: f64, dpi: f64) -> PrintSize {
     PrintSize::Physical { width_in: bw / dpi, height_in: bh / dpi }
 }
@@ -2149,7 +2152,10 @@ impl App {
             };
             sheet_for_side(uw, uh, dpi, typed, side)
         };
-        if let Some(sheet) = sheet {
+        // A side that follows the picture can pass what a sheet may be
+        // where the typed one does not. Such a sheet is not taken, and
+        // the fields go back to the sheet there is.
+        if let Some(sheet) = sheet.filter(|s| s.validate().is_ok()) {
             self.edit.recipe.size = Some(sheet);
         }
         self.show_sheet();
@@ -3816,26 +3822,29 @@ impl App {
 
     fn save_recipe(&mut self, path: &Path) {
         let r = self.recipe_for_file();
+        // What is written is what `Recipe::load` reads again. A recipe it
+        // would refuse is refused here, while the edit is still on screen.
+        if let Err(e) = r.validate_for_strips() {
+            self.say_save_failed(path, &e);
+            return;
+        }
         let sidecar = self.recipe_sidecar().as_deref() == Some(path);
         // The file under this name was never read: it is not this
         // recipe's earlier state, and is kept. One that has changed
         // since is someone else's, and is kept the same way as that.
         let unread = self.unread_recipe.as_ref().is_some_and(|(p, _)| p == path);
         if unread && sidecar && !sidecar_changed(path, &self.recipe_seen) {
-            let kept = match r.validate() {
-                Ok(()) => match set_aside_unread(path) {
-                    Ok(kept) => kept,
-                    Err(e) => {
-                        self.log(format!(
-                            "recipe not saved: {} could not be read and could not be moved out of the way: {e}",
-                            path.display()
-                        ));
-                        return;
-                    }
-                },
-                _ => None,
+            let kept = match set_aside_unread(path) {
+                Ok(kept) => kept,
+                Err(e) => {
+                    self.log(format!(
+                        "recipe not saved: {} could not be read and could not be moved out of the way: {e}",
+                        path.display()
+                    ));
+                    return;
+                }
             };
-            match r.validate().and_then(|_| r.save(path)) {
+            match r.save(path) {
                 Ok(()) => {
                     self.unread_recipe = None;
                     self.recipe_kept = None;
@@ -6417,11 +6426,11 @@ impl App {
                     "The sheet in the printer, in the crop's proportion: type one side, the other                      follows the picture. Shown the picture's way, the long side where the                      picture's long side is. The border and the black edge are taken from inside                      it and the picture fills what they leave, centred."
                 };
                 let width =
-                    length_field(ui, &mut self.sheet_cm[0], Base::Cm, ruler, dpi, least..=2000.0, has_file)
+                    length_field(ui, &mut self.sheet_cm[0], Base::Cm, ruler, dpi, least..=SHEET_MAX_CM, has_file)
                         .on_hover_text(hover);
                 ui.label("×");
                 let height =
-                    length_field(ui, &mut self.sheet_cm[1], Base::Cm, ruler, dpi, least..=2000.0, has_file)
+                    length_field(ui, &mut self.sheet_cm[1], Base::Cm, ruler, dpi, least..=SHEET_MAX_CM, has_file)
                         .on_hover_text(hover);
                 let mut free = self.sheet_free;
                 let free = ui
