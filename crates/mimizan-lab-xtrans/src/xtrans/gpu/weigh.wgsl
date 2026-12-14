@@ -1,6 +1,10 @@
-// The second pass of the evidence's window, and one prior added to the
-// running sums of every pixel that is kept of four tiles: the weights
-// `exp(−½·sharp·(score − best))`, held against the best score so far.
+// The second pass of the evidence's window, along the rows, and one prior
+// added to the running sums of every pixel that is kept of four tiles:
+// the weights `exp(−½·sharp·(score − best))`, held against the best score
+// so far.
+//
+// The first pass, columns.wgsl, has been along the columns: what the
+// window takes for a pixel here lies side by side, in one row.
 
 struct Run {
     a1: vec4<f32>,
@@ -28,7 +32,7 @@ struct Params {
 
 @group(0) @binding(0) var<uniform> p: Params;
 @group(0) @binding(1) var<storage, read> kernel: array<f32>;
-@group(0) @binding(2) var<storage, read> rows: array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read> columns: array<vec4<f32>>;
 @group(0) @binding(3) var<storage, read> z: array<vec2<f32>>;
 @group(0) @binding(4) var<storage, read_write> run: array<Run>;
 
@@ -52,15 +56,16 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     if (id.x >= p.sx || id.y >= p.sy) {
         return;
     }
-    let x = id.x + p.margin;
+    let y = id.y + p.margin;
+    let x0 = id.x + p.margin;
     var sum = vec4<f32>(0.0);
     for (var t = 0u; t < p.taps; t++) {
-        let y = reflect(i32(id.y + p.margin) + i32(t) - i32(p.half), i32(p.th));
-        sum += kernel[t] * rows[y * p.tw + x];
+        let x = reflect(i32(x0) + i32(t) - i32(p.half), i32(p.tw));
+        sum += kernel[t] * columns[y * p.tw + x];
     }
     let s = log(max(sum, vec4<f32>(1e-30))) + p.logdet - p.head;
     let plane = p.tw * p.th;
-    let at = (id.y + p.margin) * p.tw + x;
+    let at = y * p.tw + x0;
     let z0 = z[at];
     let z1 = z[plane + at];
     let z2 = z[2u * plane + at];

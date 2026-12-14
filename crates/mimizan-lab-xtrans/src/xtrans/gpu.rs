@@ -10,25 +10,32 @@
 //! prior ([`Ready`]), while the card works through the prior before. The
 //! card solves every set with that factor (`solve.wgsl`), transforms the
 //! estimates back (`fft.wgsl`, its sums written out by [`kernel`]),
-//! gathers the evidence around every pixel (`energy.wgsl`, `rows.wgsl`)
-//! and adds the prior to the pixel's running sums (`weigh.wgsl`). The
-//! sums come back once, after the last prior.
+//! gathers the evidence around every pixel (`energy.wgsl`, and its
+//! window along the columns in `columns.wgsl`) and, with the window
+//! along the rows, adds the prior to the pixel's running sums
+//! (`weigh.wgsl`). The sums come back after the last prior.
 //!
 //! Four tiles go through at a time, a tile to a lane of a `vec4`. No
 //! buffer is larger than WebGPU's least limits allow, so a card is not
-//! asked for more than every card has to give.
+//! asked for more than every card has to give; and it is not asked to
+//! hold more than [`HELD`] at once, a frame that needs more going
+//! through in parts ([`run`]).
 //!
 //! A set's system falls into blocks of bins ([`Blocks`]), and the card
 //! solves each block by itself, as the processor does.
 //!
 //! Anything the card refuses is an `Err`, and so is a card that does not
-//! come back in time or gives back what are not numbers. The caller then
-//! separates on the processor: the picture does not depend on the card
-//! being there.
+//! come back in time ([`PATIENT`]) or gives back what are not numbers.
+//! So is a card that would take longer than the processor, whose pace
+//! is measured for it ([`bank_pace`], [`too_slow`]), and a card whose
+//! numbers are not the processor's on the one tile the processor works
+//! out as well ([`NEAR`]). The caller then separates on the processor:
+//! the picture does not depend on the card being there. A card that
+//! was left is not asked again for a while ([`at_hand`]).
 
 mod kernel;
 
-use super::{spectra, up6, Blocks, Prior, Ready, Selection, XParams, XTile};
+use super::{bank_pace, spectra, up6, Blocks, ByPlanes, Prior, Ready, Selection, Weigher, XParams, XTile};
 use crate::filter::{gaussian_kernel, reflect};
 use crate::plane::Plane;
 use kernel::Kernel;
@@ -52,8 +59,126 @@ const PLANES: usize = 6;
 /// to 96 no less.
 const RADIX_TOP: usize = 33;
 
-/// How long the card is waited for before the processor takes over.
+/// How long the card is waited for before the processor takes over,
+/// as long as nothing is known of its pace.
 const PATIENCE: Duration = Duration::from_secs(120);
+
+/// Once the card has been through a prior: how many times the longest
+/// it took for one it is waited for, and the least it is given. A card
+/// that stops answering is then left after seconds and not after
+/// minutes.
+const PATIENT: f64 = 20.0;
+const LEAST: Duration = Duration::from_secs(10);
+
+/// What the card is asked to hold at once, in bytes, at the most: what
+/// a card of 2 GB has left beside a desktop. A frame of 26 MP is 1.1 GB
+/// and goes in whole; a larger one goes in parts ([`run`]).
+const HELD: u64 = 1200 << 20;
+
+/// The card is left when what it still has to do would take this many
+/// times what the processor takes for the whole of it ([`too_slow`]).
+/// Not 1: both times are measured, and a card that is as fast as the
+/// processor should not be taken one time and left the next.
+const SLOWER: f64 = 1.1;
+
+/// How long a card that was left is not asked again: what made it
+/// slower or made it fail, a desktop that has its memory or a machine
+/// that holds it back, lasts longer than a file, and every file that
+/// asks it anew pays for it.
+const REST: Duration = Duration::from_secs(600);
+
+/// The processor's tile goes through every prior where the processor
+/// waited for the card this many times as long as a prior on its tile
+/// took it: there the tile costs nothing. A card that does not let the
+/// processor wait is held up by the tile, and is held against it after
+/// two priors only.
+const FREE: f64 = 2.0;
+
+/// How far the card's chrominances may lie from the processor's on the
+/// tile both work out ([`run`]), in units of the mosaic. Single
+/// precision left them 10⁻⁶ apart at the most on the tile of six
+/// cameras' frames, from ISO 200 to ISO 51200 and of 24, 26 and 40 MP,
+/// and 4·10⁻⁶ anywhere on the tests' mosaics; a lane taken for another
+/// is 10⁻² and more.
+const NEAR: f64 = 1e-4;
+
+#[cfg(test)]
+thread_local! {
+    /// Waits a test lets the card answer before it stops answering.
+    static ANSWERS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+    /// What a test has the card's chrominances be off by.
+    static SPOILT: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+    /// A test has the processor be without the time for its tile.
+    static HURRIED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// For a test elsewhere: the card stops answering after `answers` waits
+/// in this thread, or answers again, and no card counts as left.
+#[cfg(test)]
+pub(crate) fn stops_after(answers: Option<usize>) {
+    ANSWERS.set(answers);
+    *LEFT.lock().unwrap_or_else(|p| p.into_inner()) = None;
+}
+
+/// Why a card did not do the work.
+#[derive(Debug)]
+enum Why {
+    /// It could not.
+    Failed(String),
+    /// It would have taken longer than the processor.
+    Slower(String),
+    /// It gave back what is not the picture.
+    Wrong(String),
+}
+
+impl From<String> for Why {
+    fn from(e: String) -> Why {
+        Why::Failed(e)
+    }
+}
+
+impl Why {
+    fn said(self) -> String {
+        match self {
+            Why::Failed(e) | Why::Slower(e) | Why::Wrong(e) => e,
+        }
+    }
+
+    /// The card left for this, as of now ([`LEFT`]).
+    fn left(&self) -> Left {
+        let (was, lasts) = match self {
+            Why::Failed(_) => ("it failed", Some(REST)),
+            Why::Slower(_) => ("it was slower than the processor", Some(REST)),
+            // What computes something else once does so again.
+            Why::Wrong(_) => ("its picture was not the processor's", None),
+        };
+        Left { at: Instant::now(), was, lasts }
+    }
+}
+
+/// A card that was left: when, what is said of it, and how long it is
+/// not asked again; without an end, not as long as the program runs.
+#[derive(Clone, Copy, Debug)]
+struct Left {
+    at: Instant,
+    was: &'static str,
+    lasts: Option<Duration>,
+}
+
+impl Left {
+    /// What is said of the card at `now`, while it is still not to be
+    /// asked.
+    fn still(&self, now: Instant) -> Option<String> {
+        let ago = now.saturating_duration_since(self.at);
+        match self.lasts {
+            None => Some(self.was.to_string()),
+            Some(lasts) => (ago < lasts).then(|| format!("{} {} s ago", self.was, ago.as_secs())),
+        }
+    }
+}
+
+/// The card that was left last, if one was.
+static LEFT: Mutex<Option<Left>> = Mutex::new(None);
 
 /// A graphics card made ready: its queue and the programs it has been
 /// given so far.
@@ -105,7 +230,7 @@ impl Card {
             queue,
             refused,
         };
-        card.wait(None)?;
+        card.wait(None, PATIENCE)?;
         Ok(card)
     }
 
@@ -122,10 +247,17 @@ impl Card {
         }
     }
 
-    /// Wait until the card is through `index`, or through all it was given.
-    fn wait(&self, index: Option<wgpu::SubmissionIndex>) -> Result<(), String> {
+    /// Wait until the card is through `index`, or through all it was
+    /// given, and no longer than `patience`.
+    fn wait(&self, index: Option<wgpu::SubmissionIndex>, patience: Duration) -> Result<(), String> {
+        #[cfg(test)]
+        match ANSWERS.get() {
+            Some(0) => return Err(format!("{}: a test stopped it", self.name)),
+            Some(left) => ANSWERS.set(Some(left - 1)),
+            None => {}
+        }
         self.device
-            .poll(wgpu::PollType::Wait { submission_index: index, timeout: Some(PATIENCE) })
+            .poll(wgpu::PollType::Wait { submission_index: index, timeout: Some(patience) })
             .map_err(|e| format!("{}: {e}", self.name))?;
         self.asked()
     }
@@ -276,7 +408,9 @@ fn card() -> Result<Arc<Card>, String> {
     if let Some(card) = &*kept {
         return Ok(Arc::clone(card));
     }
-    let card = std::panic::catch_unwind(|| Card::open(false))
+    // The tests take a renderer on the processor as well: a runner has
+    // no card.
+    let card = std::panic::catch_unwind(|| Card::open(cfg!(test)))
         .unwrap_or_else(|_| Err("the graphics card's driver failed".into()))?;
     let card = Arc::new(card);
     *kept = Some(Arc::clone(&card));
@@ -289,11 +423,30 @@ pub fn available() -> Result<String, String> {
     card().map(|c| c.name.clone())
 }
 
+/// The name of the graphics card the first step would be given now, or
+/// why it would not be given one: [`available`], unless the card was
+/// left a while ago for being slower than the processor or for failing
+/// ([`REST`]), or gave a picture that was not the processor's.
+pub fn at_hand() -> Result<String, String> {
+    match left(Instant::now()) {
+        Some(said) => Err(said),
+        None => available(),
+    }
+}
+
+/// What is said of a card that was left and is not to be asked at `now`.
+fn left(now: Instant) -> Option<String> {
+    let left = *LEFT.lock().unwrap_or_else(|p| p.into_inner());
+    left.and_then(|left| left.still(now))
+}
+
 /// The two chrominances of [`separate_bank_watched`](super::separate_bank_watched),
 /// worked out on the system's graphics card, and the card's name.
 ///
 /// An `Err` says why the card did not do it; nothing is left half done,
-/// and the processor can do the same work.
+/// and the processor can do the same work. The card does not do it
+/// where it would take longer than the processor ([`too_slow`]), and a
+/// card that did not do it is not asked again for a while ([`at_hand`]).
 pub fn chroma_bank(
     m: &Plane,
     tile: &XTile,
@@ -302,21 +455,53 @@ pub fn chroma_bank(
     sel: &Selection,
     done: &dyn Fn(f64),
 ) -> Result<((Plane, Plane), String), String> {
+    let leave = |left: Left| *LEFT.lock().unwrap_or_else(|p| p.into_inner()) = Some(left);
+    if let Some(said) = left(Instant::now()) {
+        return Err(said);
+    }
     let card = card()?;
+    // What a prior takes the processor, so that the card can be left
+    // when it takes longer.
+    let processor = bank_pace(m, tile, p, priors, sel).map(|pace| pace.prior(m, p));
+    let begun = Instant::now();
     // A driver that fails inside the library the card is spoken to
     // through is the card not answering, and not the end of the program.
     let worked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        bank_on(&card, m, tile, p, priors, sel, done)
+        run(&card, m, tile, p, priors, sel, Terms { done, spent: None, processor, held: HELD })
     }))
-    .unwrap_or_else(|_| Err(format!("{}: its driver failed", card.name)));
+    .unwrap_or_else(|_| Err(Why::Failed(format!("{}: its driver failed", card.name))));
     match worked {
-        Ok(chroma) => Ok((chroma, card.name.clone())),
-        Err(e) => {
-            // A card that is lost stays lost: the next file asks anew.
+        Ok(chroma) => {
+            // A card that got through, and took longer for all of it
+            // than the processor would have, has this file and not the
+            // next ones.
+            let took = begun.elapsed().as_secs_f64();
+            if processor.is_some_and(|processor| took > SLOWER * processor * priors.len() as f64) {
+                leave(Why::Slower(String::new()).left());
+            }
+            Ok((chroma, card.name.clone()))
+        }
+        Err(why) => {
+            // A card that is lost stays lost: who asks next opens it anew.
             *CARD.lock().unwrap_or_else(|p| p.into_inner()) = None;
-            Err(e)
+            leave(why.left());
+            Err(why.said())
         }
     }
+}
+
+/// Whether the card is to be left: it took `recent` seconds for a prior
+/// on `on` tiles and has `left` tiles under a prior still to do, where
+/// the processor would take `processor` seconds for a prior on all
+/// `tiles` and would do all `priors` from the start. If so, the seconds
+/// a prior on all the tiles takes the card.
+///
+/// What is spent is spent: the card is left only when the rest of its
+/// way is longer than the processor's whole way, so the later it is, the
+/// slower the card has to have become.
+fn too_slow(processor: f64, recent: f64, on: usize, left: usize, tiles: usize, priors: usize) -> Option<f64> {
+    let a_tile = recent / on as f64;
+    (a_tile * left as f64 > SLOWER * processor * priors as f64).then_some(a_tile * tiles as f64)
 }
 
 /// The radices a transform of length `n` goes through, none above
@@ -388,7 +573,7 @@ struct Batch {
     /// What the solver of each way the bins are tied is bound to.
     solve: Vec<wgpu::BindGroup>,
     energy: wgpu::BindGroup,
-    rows: wgpu::BindGroup,
+    columns: wgpu::BindGroup,
     weigh: wgpu::BindGroup,
 }
 
@@ -403,9 +588,10 @@ pub struct Spent {
     pub solve: f64,
     /// The transform back.
     pub back: f64,
-    /// The evidence around every pixel.
+    /// The mosaic's energy at every pixel, and its window along the
+    /// columns.
     pub gather: f64,
-    /// Adding a prior to the running sums.
+    /// The window along the rows, and a prior added to the running sums.
     pub weigh: f64,
 }
 
@@ -419,7 +605,8 @@ pub fn bank_on(
     sel: &Selection,
     done: &dyn Fn(f64),
 ) -> Result<(Plane, Plane), String> {
-    run(card, m, tile, p, priors, sel, done, None)
+    run(card, m, tile, p, priors, sel, Terms { done, spent: None, processor: None, held: HELD })
+        .map_err(Why::said)
 }
 
 /// [`bank_on`], and what each kind of pass took. The card is waited for
@@ -434,11 +621,66 @@ pub fn bank_timed(
     sel: &Selection,
 ) -> Result<((Plane, Plane), Spent), String> {
     let mut spent = Spent::default();
-    let chroma = run(card, m, tile, p, priors, sel, &|_| {}, Some(&mut spent))?;
+    let terms = Terms { done: &|_| {}, spent: Some(&mut spent), processor: None, held: HELD };
+    let chroma = run(card, m, tile, p, priors, sel, terms).map_err(Why::said)?;
     Ok((chroma, spent))
 }
 
-#[allow(clippy::too_many_arguments)]
+/// How far the two chrominances a batch's `sums` hold for the tile in
+/// `lane`, in rows `sx` pixels wide, lie from `theirs` at the most:
+/// the tile's chrominances row by row over its kept part, and that
+/// part's width. What is not a number lies as far as can be.
+fn apart(sums: &[f32], lane: usize, sx: usize, theirs: &(Vec<f64>, Vec<f64>, usize)) -> f64 {
+    let (c1, c2, nx) = theirs;
+    let far = |ours: f64, theirs: f64| {
+        Some((ours - theirs).abs()).filter(|d| d.is_finite()).unwrap_or(f64::INFINITY)
+    };
+    c1.par_chunks(*nx)
+        .zip(c2.par_chunks(*nx))
+        .enumerate()
+        .map(|(y, (row1, row2))| {
+            let (from, _) = sums[y * sx * 16..(y * sx + nx) * 16].as_chunks::<16>();
+            from.iter()
+                .zip(row1.iter().zip(row2))
+                .map(|(v, (a, b))| {
+                    let total = f64::from(v[8 + lane]);
+                    far(f64::from(v[lane]) / total, *a).max(far(f64::from(v[4 + lane]) / total, *b))
+                })
+                .fold(0.0, f64::max)
+        })
+        .reduce(|| 0.0, f64::max)
+}
+
+/// What a run is given beside the mosaic and the priors.
+struct Terms<'a> {
+    /// Told the share of the work that is through.
+    done: &'a dyn Fn(f64),
+    /// Where the seconds of each kind of pass go, every pass then being
+    /// waited for by itself.
+    spent: Option<&'a mut Spent>,
+    /// The seconds the processor takes for a prior on the frame: a card
+    /// that takes longer is left ([`too_slow`]).
+    processor: Option<f64>,
+    /// Bytes the card is asked to hold at once, at the most ([`HELD`]).
+    held: u64,
+}
+
+/// [`chroma_bank`] on `card`, under `terms`.
+///
+/// The card holds four tiles' spectra, mosaic and sums for every batch
+/// it is given, and the batches are given in as few parts as
+/// [`Terms::held`] allows: a part goes through all the priors and its
+/// sums come back before the next is sent, and the processor factors
+/// the priors anew for it, which it has the time for while the card
+/// works.
+///
+/// One tile from the middle of the frame is worked out by the processor
+/// as well, prior by prior while the card is at the same prior, and what
+/// the card has for it is held against that ([`NEAR`]): numbers that are
+/// not the picture are not kept, whatever made them. After two priors,
+/// so that a card whose programs give something else is left before it
+/// has worked through the rest; and at the end, where the processor had
+/// the time to take its tile through every prior ([`FREE`]).
 fn run(
     card: &Card,
     m: &Plane,
@@ -446,31 +688,34 @@ fn run(
     p: &XParams,
     priors: &[Prior],
     sel: &Selection,
-    done: &dyn Fn(f64),
-    mut spent: Option<&mut Spent>,
-) -> Result<(Plane, Plane), String> {
+    terms: Terms,
+) -> Result<(Plane, Plane), Why> {
+    let Terms { done, mut spent, processor, held } = terms;
     let (w, h) = (m.width, m.height);
     let (sx, sy) = (p.tile.min(up6(w)), p.tile.min(up6(h)));
     let (tw, th) = (up6(sx + 2 * p.margin), up6(sy + 2 * p.margin));
     let mg = p.margin;
     assert!(sx % 6 == 0 && sy % 6 == 0, "the tiles' step must be a multiple of 6");
     let (qw, qh) = (tw / 6, th / 6);
-    let sets = qw * (qh / 2 + 1);
+    // The rows of sets that are solved, and so the rows of each sixth of
+    // a spectrum that are read.
+    let half = qh / 2 + 1;
+    let sets = qw * half;
     let (Some(along_x), Some(along_y)) = (stages(tw), stages(th)) else {
-        return Err(format!("tiles of {tw}x{th} have no short transform"));
+        return Err(format!("tiles of {tw}x{th} have no short transform").into());
     };
     let origins: Vec<(usize, usize)> =
         (0..h).step_by(sy).flat_map(|y| (0..w).step_by(sx).map(move |x| (x, y))).collect();
     let at: Vec<(isize, isize)> =
         origins.iter().map(|&(x0, y0)| (x0 as isize - mg as isize, y0 as isize - mg as isize)).collect();
     let Some(first) = priors.first() else {
-        return Err("no prior".into());
+        return Err("no prior".to_string().into());
     };
 
     let mut ready = Ready::new(first, &tile.shifted(-(mg as isize), -(mg as isize)), tw, th);
     let (n1, n2) = (ready.from[0].len() / 36, ready.from[1].len() / 36);
     if n1 == 0 || n2 == 0 {
-        return Err("the tile has no carriers".into());
+        return Err("the tile has no carriers".to_string().into());
     }
     // The ways the priors tie a set's bins: one, as a rule.
     let mut shapes: Vec<Blocks> = Vec::new();
@@ -482,15 +727,22 @@ fn run(
     }
     let packed = shapes.iter().map(Blocks::packed).max().unwrap_or(0);
 
-    // What the card has to hold at once, and its largest buffer.
+    // The card's buffers: the largest of them, and how many batches it
+    // holds at once beside the ones every batch goes through.
     let plane = (tw * th) as u64;
     let (factor_bytes, work_bytes, run_bytes) =
         ((sets * packed * 8) as u64, PLANES as u64 * plane * 8, (sx * sy * 64) as u64);
+    let spec_bytes = (tw * 6 * half * 32) as u64;
     let limits = card.device.limits();
-    let largest = factor_bytes.max(work_bytes).max(run_bytes).max(plane * 32);
+    let largest = factor_bytes.max(work_bytes).max(run_bytes).max(spec_bytes);
     if largest > limits.max_storage_buffer_binding_size || largest > limits.max_buffer_size {
-        return Err(format!("{}: a buffer of {} MB is more than it binds", card.name, largest >> 20));
+        return Err(format!("{}: a buffer of {} MB is more than it binds", card.name, largest >> 20).into());
     }
+    let a_batch = spec_bytes + plane * 16 + run_bytes;
+    let always = factor_bytes + (sets * 36 * 8) as u64 + 2 * work_bytes + 2 * plane * 16 + run_bytes;
+    let batches = origins.len().div_ceil(LANES);
+    let parts = batches.div_ceil(((held.saturating_sub(always) / a_batch) as usize).max(1));
+    let a_part = batches.div_ceil(parts) * LANES;
 
     use wgpu::BufferUsages as Use;
     let (storage, uniform) = (Use::STORAGE | Use::COPY_DST, Use::UNIFORM | Use::COPY_DST);
@@ -520,9 +772,9 @@ fn run(
             blocks,
         });
     }
-    let (energy_program, rows_program, weigh_program) = (
+    let (energy_program, columns_program, weigh_program) = (
         card.program("energy", include_str!("gpu/energy.wgsl")),
-        card.program("rows", include_str!("gpu/rows.wgsl")),
+        card.program("columns", include_str!("gpu/columns.wgsl")),
         card.program("weigh", include_str!("gpu/weigh.wgsl")),
     );
     let roots: Vec<[f32; 2]> = [tw, th]
@@ -535,17 +787,18 @@ fn run(
         })
         .collect();
     let kernel: Vec<f32> = gaussian_kernel(sel.sigma).iter().map(|v| *v as f32).collect();
-    let (taps, half) = (kernel.len() as u32, (kernel.len() / 2) as u32);
+    let (taps, reach) = (kernel.len() as u32, (kernel.len() / 2) as u32);
     let roots = card.holding("roots", &roots, Use::STORAGE)?;
     let kernel = card.holding("kernel", &kernel, Use::STORAGE)?;
     let factor = card.room("factor", factor_bytes, storage);
     let powers = card.room("powers", (sets * 36 * 8) as u64, storage);
     let work = [card.room("work", work_bytes, Use::STORAGE), card.room("work", work_bytes, Use::STORAGE)];
-    let rows = card.room("rows", plane * 16, Use::STORAGE);
+    let columns = card.room("columns", plane * 16, Use::STORAGE);
     let energy = card.room("energy", plane * 16, Use::STORAGE);
+    let staging = card.room("back", run_bytes, Use::MAP_READ | Use::COPY_DST);
     let solve_words = card.room("solve", 48, uniform);
     let weigh_words = card.room("weigh", 48, uniform);
-    let rows_words = card.holding("rows", &[tw as u32, th as u32, taps, half], Use::UNIFORM)?;
+    let gather_words = card.holding("gather", &[tw as u32, th as u32, taps, reach], Use::UNIFORM)?;
 
     // The stages of the transform back: along the rows, then along the
     // columns, from one of the two work buffers into the other.
@@ -572,167 +825,31 @@ fn run(
         fft_steps.push((program, group, stage.groups(tw, th)));
     }
     let back = &work[count % 2];
-
-    // Per batch of tiles: their spectra, their mosaic and their sums.
-    let mut batches = Vec::new();
-    for some in at.chunks(LANES) {
-        let specs = spectra(m, &ready.fft, some);
-        let mut lanes = vec![0f32; tw * th * 8];
-        lanes.par_chunks_mut(8).enumerate().for_each(|(i, v)| {
-            for (t, s) in specs.iter().enumerate() {
-                (v[t], v[4 + t]) = (s[i].re as f32, s[i].im as f32);
-            }
-        });
-        drop(specs);
-        let spec = card.holding("spectra", &lanes, Use::STORAGE)?;
-        drop(lanes);
-        let mut window = vec![0f32; tw * th * 4];
-        window.par_chunks_mut(4 * tw).enumerate().for_each(|(y, row)| {
-            for (t, &(ox, oy)) in some.iter().enumerate() {
-                let from = m.row(reflect(oy + y as isize, h));
-                for x in 0..tw {
-                    row[4 * x + t] = from[reflect(ox + x as isize, w)] as f32;
-                }
-            }
-        });
-        let window = card.holding("mosaic", &window, Use::STORAGE)?;
-        let run = card.room("sums", run_bytes, Use::STORAGE | Use::COPY_SRC);
-        batches.push(Batch {
-            solve: solvers
-                .iter()
-                .map(|s| {
-                    card.bound(
-                        &s.program,
-                        &[&solve_words, &factor, &powers, &s.carriers, &s.order, &spec, &work[0]],
-                    )
-                })
-                .collect(),
-            energy: card.bound(&energy_program, &[&rows_words, back, &window, &energy]),
-            rows: card.bound(&rows_program, &[&rows_words, &kernel, &energy, &rows]),
-            weigh: card.bound(&weigh_program, &[&weigh_words, &kernel, &rows, back, &run]),
-            run,
-        });
-    }
     card.asked()?;
 
     let groups_of = |n: usize| n.div_ceil(8) as u32;
     let mut factor_f32 = vec![0f32; sets * packed * 2];
     let mut powers_f32 = vec![0f32; sets * 72];
-    let mut before = None;
-    for (k, q) in priors.iter().enumerate() {
-        // While the card is at the prior before, the processor factors
-        // this one.
-        if k > 0 {
-            ready.set(q);
-        }
-        let Some(shape) = solvers.iter().position(|s| s.blocks == ready.blocks) else {
-            return Err("a prior ties the bins as none was to".into());
-        };
-        let solver = &solvers[shape];
-        // The sets of a row side by side, entry by entry.
-        let per = ready.blocks.packed();
-        let factor_f32 = &mut factor_f32[..sets * per * 2];
-        factor_f32
-            .par_chunks_mut(2 * per * qw)
-            .zip(ready.factors[..sets * per].par_chunks(per * qw))
-            .for_each(|(to, from)| {
-                for (u0, set) in from.chunks_exact(per).enumerate() {
-                    for (e, c) in set.iter().enumerate() {
-                        let o = 2 * (e * qw + u0);
-                        (to[o], to[o + 1]) = (c.re as f32, c.im as f32);
-                    }
-                }
-            });
-        for (to, from) in powers_f32.chunks_exact_mut(72 * qw).zip(ready.powers.chunks(qw)) {
-            for (u0, set) in from.iter().enumerate() {
-                for bin in 0..36 {
-                    let o = 2 * (bin * qw + u0);
-                    (to[o], to[o + 1]) = (set[0][bin] as f32, set[1][bin] as f32);
-                }
-            }
-        }
-        card.queue.write_buffer(&factor, 0, bytemuck::cast_slice(factor_f32));
-        card.queue.write_buffer(&powers, 0, bytemuck::cast_slice(&powers_f32));
-        let own = ready.own.map(|v| (v as f32).to_bits());
-        card.queue.write_buffer(
-            &solve_words,
-            0,
-            words(&[
-                tw as u32, th as u32, qw as u32, qh as u32, n1 as u32, n2 as u32, 0, 0, own[0], own[1],
-                own[2], 0,
-            ]),
-        );
-        let head = if k == 0 { sel.bias } else { 0.0 };
-        card.queue.write_buffer(
-            &weigh_words,
-            0,
-            words(&[
-                tw as u32,
-                th as u32,
-                sx as u32,
-                sy as u32,
-                mg as u32,
-                taps,
-                half,
-                u32::from(k == 0),
-                (ready.logdet as f32).to_bits(),
-                (head as f32).to_bits(),
-                (sel.sharp as f32).to_bits(),
-                0,
-            ]),
-        );
-        let mut last = None;
-        for batch in &batches {
-            // The passes of one batch: which kind, the program, what it
-            // is bound to and its groups of calls.
-            let mut passes = vec![(
-                0,
-                &solver.program,
-                &batch.solve[shape],
-                [qw.div_ceil(64) as u32, (qh / 2 + 1) as u32, 1],
-            )];
-            passes.extend(
-                fft_steps.iter().map(|(program, group, (x, y))| (1, program, group, [*x, *y, PLANES as u32])),
-            );
-            passes.push((2, &energy_program, &batch.energy, [groups_of(tw), groups_of(th), 1]));
-            passes.push((2, &rows_program, &batch.rows, [groups_of(tw), groups_of(th), 1]));
-            passes.push((3, &weigh_program, &batch.weigh, [groups_of(sx), groups_of(sy), 1]));
-            let mut encoder = card.device.create_command_encoder(&Default::default());
-            for (kind, program, group, [x, y, z]) in passes {
-                {
-                    let mut pass = encoder.begin_compute_pass(&Default::default());
-                    pass.set_pipeline(program);
-                    pass.set_bind_group(0, group, &[]);
-                    pass.dispatch_workgroups(x, y, z);
-                }
-                // Timed, every pass is waited for by itself.
-                if let Some(spent) = spent.as_deref_mut() {
-                    let t = Instant::now();
-                    let whole = std::mem::replace(
-                        &mut encoder,
-                        card.device.create_command_encoder(&Default::default()),
-                    );
-                    card.wait(Some(card.queue.submit([whole.finish()])))?;
-                    let slot = [&mut spent.solve, &mut spent.back, &mut spent.gather, &mut spent.weigh];
-                    *slot[kind] += t.elapsed().as_secs_f64();
-                }
-            }
-            last = Some(card.queue.submit([encoder.finish()]));
-        }
-        // The card is let fall one prior behind and no more.
-        if let Some(index) = before.replace(last) {
-            card.wait(index)?;
-            done(k as f64 / priors.len() as f64);
-        }
-    }
-    card.wait(before.flatten())?;
-    done(1.0);
-
-    // The sums of every batch, and each pixel's two chrominances.
-    let staging = card.room("back", run_bytes, Use::MAP_READ | Use::COPY_DST);
     let mut c1 = Plane::zeros(w, h);
     let mut c2 = Plane::zeros(w, h);
-    for (batch, some) in batches.iter().zip(origins.chunks(LANES)) {
+    // The tile the processor works out as well, from the middle of the
+    // frame: the card's numbers are held against the processor's.
+    let both = origins.len() / 2;
+    let compare = |sums: &[f32], tile: &ByPlanes, when: &str| -> Result<(), Why> {
+        let off = apart(sums, both % LANES, sx, &tile.chroma(0));
+        #[cfg(test)]
+        let off = off + SPOILT.get();
+        if off > NEAR {
+            let (x0, y0) = origins[both];
+            return Err(Why::Wrong(format!(
+                "{}: its picture is not the processor's, {off:.1e} off on the tile at {x0}, {y0}{when}",
+                card.name
+            )));
+        }
+        Ok(())
+    };
+    // The sums of a batch as the card has them now, shown to `see`.
+    let sums_of = |batch: &Batch, patience: Duration, see: &mut dyn FnMut(&[f32])| -> Result<(), String> {
         let mut encoder = card.device.create_command_encoder(&Default::default());
         encoder.copy_buffer_to_buffer(&batch.run, 0, &staging, 0, run_bytes);
         card.queue.submit([encoder.finish()]);
@@ -740,41 +857,296 @@ fn run(
         staging.slice(..).map_async(wgpu::MapMode::Read, move |r| {
             let _ = tell.send(r);
         });
-        card.wait(None)?;
+        card.wait(None, patience)?;
         told.recv_timeout(PATIENCE)
             .map_err(|e| format!("{}: {e}", card.name))?
             .map_err(|e| format!("{}: {e}", card.name))?;
         {
             let view = staging.slice(..).get_mapped_range().map_err(|e| format!("{}: {e}", card.name))?;
-            let sums: std::borrow::Cow<[f32]> = match bytemuck::try_cast_slice(&view) {
-                Ok(sums) => sums.into(),
-                Err(_) => bytemuck::pod_collect_to_vec(&view).into(),
-            };
-            for (t, &(x0, y0)) in some.iter().enumerate() {
-                let (nx, ny) = (sx.min(w - x0), sy.min(h - y0));
-                c1.data[y0 * w..(y0 + ny) * w]
-                    .par_chunks_mut(w)
-                    .zip(c2.data[y0 * w..(y0 + ny) * w].par_chunks_mut(w))
-                    .enumerate()
-                    .for_each(|(y, (row1, row2))| {
-                        let (from, _) = sums[y * sx * 16..(y * sx + nx) * 16].as_chunks::<16>();
-                        for ((o1, o2), v) in
-                            row1[x0..x0 + nx].iter_mut().zip(&mut row2[x0..x0 + nx]).zip(from)
-                        {
-                            let total = f64::from(v[8 + t]);
-                            (*o1, *o2) = (f64::from(v[t]) / total, f64::from(v[4 + t]) / total);
-                        }
-                    });
+            match bytemuck::try_cast_slice(&view) {
+                Ok(sums) => see(sums),
+                Err(_) => see(&bytemuck::pod_collect_to_vec::<u8, f32>(&view)),
             }
         }
         staging.unmap();
+        Ok(())
+    };
+    // The longest the card took for a prior so far: what it is waited
+    // for goes by that.
+    let mut longest: Option<f64> = None;
+    let patience = |longest: Option<f64>| {
+        longest.map_or(PATIENCE, |s| {
+            Duration::from_secs_f64((PATIENT * s).clamp(LEAST.as_secs_f64(), PATIENCE.as_secs_f64()))
+        })
+    };
+    let tiles = origins.len();
+
+    for (part, (some_at, some_origins)) in at.chunks(a_part).zip(origins.chunks(a_part)).enumerate() {
+        let (past, on) = (part * a_part, some_at.len());
+        // Per batch of tiles: their spectra, their mosaic and their sums.
+        let mut held = Vec::new();
+        for some in some_at.chunks(LANES) {
+            let specs = spectra(m, &ready.fft, some);
+            // Of each sixth of a spectrum the rows that are solved,
+            // sixth after sixth: the other rows hold their
+            // conjugates and are not read.
+            let mut lanes = vec![0f32; tw * 6 * half * 8];
+            lanes.par_chunks_mut(8 * tw).enumerate().for_each(|(row, to)| {
+                let from = (row % half + (row / half) * qh) * tw;
+                for (x, v) in to.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+                    for (t, s) in specs.iter().enumerate() {
+                        (v[t], v[4 + t]) = (s[from + x].re as f32, s[from + x].im as f32);
+                    }
+                }
+            });
+            drop(specs);
+            let spec = card.holding("spectra", &lanes, Use::STORAGE)?;
+            drop(lanes);
+            let mut window = vec![0f32; tw * th * 4];
+            window.par_chunks_mut(4 * tw).enumerate().for_each(|(y, row)| {
+                for (t, &(ox, oy)) in some.iter().enumerate() {
+                    let from = m.row(reflect(oy + y as isize, h));
+                    for x in 0..tw {
+                        row[4 * x + t] = from[reflect(ox + x as isize, w)] as f32;
+                    }
+                }
+            });
+            let window = card.holding("mosaic", &window, Use::STORAGE)?;
+            let run = card.room("sums", run_bytes, Use::STORAGE | Use::COPY_SRC);
+            held.push(Batch {
+                solve: solvers
+                    .iter()
+                    .map(|s| {
+                        card.bound(
+                            &s.program,
+                            &[&solve_words, &factor, &powers, &s.carriers, &s.order, &spec, &work[0]],
+                        )
+                    })
+                    .collect(),
+                energy: card.bound(&energy_program, &[&gather_words, back, &window, &energy]),
+                columns: card.bound(&columns_program, &[&gather_words, &kernel, &energy, &columns]),
+                weigh: card.bound(&weigh_program, &[&weigh_words, &kernel, &columns, back, &run]),
+                run,
+            });
+        }
+        card.asked()?;
+        // The processor's own sums for the one tile, in the part that
+        // has it, and what a prior of it took the processor last.
+        let mut beside = (past..past + on)
+            .contains(&both)
+            .then(|| ByPlanes::new(m, p, sel, Weigher::of(sel), &[origins[both]], &ready));
+        let mut a_step = 0.0;
+
+        // When each prior of this part was seen to be through, in
+        // seconds from here.
+        let clock = Instant::now();
+        let mut seen: Vec<f64> = Vec::new();
+        // The card is through the prior whose last pass is `index`:
+        // the seconds it was waited for.
+        let mut through = |index: wgpu::SubmissionIndex, longest: &mut Option<f64>| -> Result<f64, Why> {
+            let from = clock.elapsed().as_secs_f64();
+            card.wait(Some(index), patience(*longest))?;
+            let now = clock.elapsed().as_secs_f64();
+            let took = now - seen.last().copied().unwrap_or(0.0);
+            *longest = Some(longest.map_or(took, |s| s.max(took)));
+            seen.push(now);
+            done((past * priors.len() + seen.len() * on) as f64 / (tiles * priors.len()) as f64);
+            // From the second prior on the card's pace is known,
+            // the first having had the programs and the memory to
+            // wait for.
+            if let (Some(processor), [start, .., last]) = (processor, seen.as_slice()) {
+                let recent = (last - start) / (seen.len() - 1) as f64;
+                let left = on * (priors.len() - seen.len()) + (tiles - past - on) * priors.len();
+                if let Some(cards) = too_slow(processor, recent, on, left, tiles, priors.len()) {
+                    return Err(Why::Slower(format!(
+                        "{}: slower than the processor, {cards:.2} s a prior where the processor takes \
+                         {processor:.2}",
+                        card.name
+                    )));
+                }
+            }
+            Ok(now - from)
+        };
+        let mut pending: Option<wgpu::SubmissionIndex> = None;
+        for (k, q) in priors.iter().enumerate() {
+            // While the card is at the prior before, the processor
+            // factors this one.
+            if k > 0 || part > 0 {
+                ready.set(q);
+            }
+            let Some(shape) = solvers.iter().position(|s| s.blocks == ready.blocks) else {
+                return Err("a prior ties the bins as none was to".to_string().into());
+            };
+            let solver = &solvers[shape];
+            // The sets of a row side by side, entry by entry.
+            let per = ready.blocks.packed();
+            let factor_f32 = &mut factor_f32[..sets * per * 2];
+            factor_f32
+                .par_chunks_mut(2 * per * qw)
+                .zip(ready.factors[..sets * per].par_chunks(per * qw))
+                .for_each(|(to, from)| {
+                    for (u0, set) in from.chunks_exact(per).enumerate() {
+                        for (e, c) in set.iter().enumerate() {
+                            let o = 2 * (e * qw + u0);
+                            (to[o], to[o + 1]) = (c.re as f32, c.im as f32);
+                        }
+                    }
+                });
+            for (to, from) in powers_f32.chunks_exact_mut(72 * qw).zip(ready.powers.chunks(qw)) {
+                for (u0, set) in from.iter().enumerate() {
+                    for bin in 0..36 {
+                        let o = 2 * (bin * qw + u0);
+                        (to[o], to[o + 1]) = (set[0][bin] as f32, set[1][bin] as f32);
+                    }
+                }
+            }
+            // After two priors the card is waited for before it is
+            // given more: a card that is left then has nothing more to
+            // work off.
+            if k == 2 && (processor.is_some() || beside.is_some()) {
+                // Its pace can be told now for the first time.
+                let waited = match pending.take() {
+                    Some(index) => through(index, &mut longest)?,
+                    None => 0.0,
+                };
+                // And so can its picture: a card whose programs give
+                // something else is not let work through the rest.
+                if let Some(tile) = &beside {
+                    let mut agrees = Ok(());
+                    let batch = &held[(both - past) / LANES];
+                    sums_of(batch, patience(longest), &mut |sums| {
+                        agrees = compare(sums, tile, " after two priors");
+                    })?;
+                    agrees?;
+                    // The tile goes through the other priors as well
+                    // where the processor has the time for it, which is
+                    // where it waits for the card.
+                    let free = waited >= FREE * a_step;
+                    #[cfg(test)]
+                    let free = free && !HURRIED.get();
+                    if !free {
+                        beside = None;
+                    }
+                }
+            }
+            card.queue.write_buffer(&factor, 0, bytemuck::cast_slice(factor_f32));
+            card.queue.write_buffer(&powers, 0, bytemuck::cast_slice(&powers_f32));
+            let own = ready.own.map(|v| (v as f32).to_bits());
+            card.queue.write_buffer(
+                &solve_words,
+                0,
+                words(&[
+                    tw as u32, th as u32, qw as u32, qh as u32, n1 as u32, n2 as u32, 0, 0, own[0], own[1],
+                    own[2], 0,
+                ]),
+            );
+            let head = if k == 0 { sel.bias } else { 0.0 };
+            card.queue.write_buffer(
+                &weigh_words,
+                0,
+                words(&[
+                    tw as u32,
+                    th as u32,
+                    sx as u32,
+                    sy as u32,
+                    mg as u32,
+                    taps,
+                    reach,
+                    u32::from(k == 0),
+                    (ready.logdet as f32).to_bits(),
+                    (head as f32).to_bits(),
+                    (sel.sharp as f32).to_bits(),
+                    0,
+                ]),
+            );
+            let mut last = None;
+            for batch in &held {
+                // The passes of one batch: which kind, the program,
+                // what it is bound to and its groups of calls.
+                let mut passes =
+                    vec![(0, &solver.program, &batch.solve[shape], [qw.div_ceil(64) as u32, half as u32, 1])];
+                passes.extend(
+                    fft_steps
+                        .iter()
+                        .map(|(program, group, (x, y))| (1, program, group, [*x, *y, PLANES as u32])),
+                );
+                passes.push((2, &energy_program, &batch.energy, [groups_of(tw), groups_of(th), 1]));
+                passes.push((2, &columns_program, &batch.columns, [groups_of(tw), groups_of(th), 1]));
+                passes.push((3, &weigh_program, &batch.weigh, [groups_of(sx), groups_of(sy), 1]));
+                let mut encoder = card.device.create_command_encoder(&Default::default());
+                for (kind, program, group, [x, y, z]) in passes {
+                    {
+                        let mut pass = encoder.begin_compute_pass(&Default::default());
+                        pass.set_pipeline(program);
+                        pass.set_bind_group(0, group, &[]);
+                        pass.dispatch_workgroups(x, y, z);
+                    }
+                    // Timed, every pass is waited for by itself.
+                    if let Some(spent) = spent.as_deref_mut() {
+                        let t = Instant::now();
+                        let whole = std::mem::replace(
+                            &mut encoder,
+                            card.device.create_command_encoder(&Default::default()),
+                        );
+                        card.wait(Some(card.queue.submit([whole.finish()])), PATIENCE)?;
+                        let slot = [&mut spent.solve, &mut spent.back, &mut spent.gather, &mut spent.weigh];
+                        *slot[kind] += t.elapsed().as_secs_f64();
+                    }
+                }
+                last = Some(card.queue.submit([encoder.finish()]));
+            }
+            // While the card is at it, the processor's one tile under
+            // the same prior.
+            if let Some(tile) = &mut beside {
+                let clock = Instant::now();
+                tile.add(&ready);
+                a_step = clock.elapsed().as_secs_f64();
+            }
+            // The card is let fall one prior behind and no more.
+            if let Some(index) = std::mem::replace(&mut pending, last) {
+                through(index, &mut longest)?;
+            }
+        }
+        if let Some(index) = pending.take() {
+            through(index, &mut longest)?;
+        }
+
+        // The sums of every batch, and each pixel's two chrominances.
+        for (b, (batch, some)) in held.iter().zip(some_origins.chunks(LANES)).enumerate() {
+            // The batch of the tile that went through every prior on
+            // the processor as well is held against it once more.
+            let tile = beside.as_ref().filter(|_| b == (both - past) / LANES);
+            let mut agrees = Ok(());
+            sums_of(batch, patience(longest), &mut |sums| {
+                if let Some(tile) = tile {
+                    agrees = compare(sums, tile, "");
+                }
+                for (t, &(x0, y0)) in some.iter().enumerate() {
+                    let (nx, ny) = (sx.min(w - x0), sy.min(h - y0));
+                    c1.data[y0 * w..(y0 + ny) * w]
+                        .par_chunks_mut(w)
+                        .zip(c2.data[y0 * w..(y0 + ny) * w].par_chunks_mut(w))
+                        .enumerate()
+                        .for_each(|(y, (row1, row2))| {
+                            let (from, _) = sums[y * sx * 16..(y * sx + nx) * 16].as_chunks::<16>();
+                            for ((o1, o2), v) in
+                                row1[x0..x0 + nx].iter_mut().zip(&mut row2[x0..x0 + nx]).zip(from)
+                            {
+                                let total = f64::from(v[8 + t]);
+                                (*o1, *o2) = (f64::from(v[t]) / total, f64::from(v[4 + t]) / total);
+                            }
+                        });
+                }
+            })?;
+            agrees?;
+        }
+        card.asked()?;
     }
-    card.asked()?;
     // A card that worked on without saying anything, and did not give
     // numbers, has not done the work.
     let numbers = |plane: &Plane| plane.data.par_iter().all(|v| v.is_finite());
     if !numbers(&c1) || !numbers(&c2) {
-        return Err(format!("{}: what it gave back are not numbers", card.name));
+        return Err(Why::Wrong(format!("{}: what it gave back are not numbers", card.name)));
     }
     Ok((c1, c2))
 }
@@ -873,6 +1245,211 @@ mod tests {
         let priors = [Prior::default()];
         let refused = bank_on(&card, &m, &t, &XParams::default(), &priors, &Selection::default(), &|_| {});
         assert!(refused.is_err_and(|e| e.contains("246")));
+    }
+
+    /// Nine tiles in three batches, the middle one in the second, under
+    /// the priors of [`the_card_gives_the_processors_chrominances`].
+    fn nine_tiles() -> (Plane, XTile, XParams, [Prior; 4], Selection) {
+        let (m, t) = noisy_mosaic(220, 200, 11);
+        let p = XParams { tile: 96, margin: 24, ..XParams::default() };
+        let plain = Prior { noise: 1e-2, lens: 0.5, ..Prior::default() };
+        let coloured = Prior { noise_rb: [1.9, 2.6], ..plain };
+        let priors = [
+            plain,
+            Prior { chroma: [plain.chroma[0] * 4.0, plain.chroma[1] * 4.0], ..coloured },
+            Prior { oriented: Some((0.7, 8.0)), ..coloured },
+            Prior { noise: 0.1, noise_rb: [3.0, 3.0], ..plain },
+        ];
+        (m, t, p, priors, Selection { bias: 0.5, ..Selection::default() })
+    }
+
+    /// The card is left where the rest of its way is longer than the
+    /// processor's whole way by more than [`SLOWER`], and not otherwise:
+    /// 35 tiles under 21 priors, a second a prior on the processor.
+    #[test]
+    fn a_card_is_left_where_the_rest_of_its_way_is_the_longer() {
+        let after = |seen: usize| 35 * (21 - seen);
+        assert_eq!(too_slow(1.0, 0.9, 35, after(2), 35, 21), None);
+        assert_eq!(too_slow(1.0, 1.0, 35, after(2), 35, 21), None);
+        // 19 priors at 1.2 s are 22.8 s and at 1.3 s 24.7 s; the
+        // processor's 21 s, and a tenth more, are 23.1 s.
+        assert_eq!(too_slow(1.0, 1.2, 35, after(2), 35, 21), None);
+        let cards = too_slow(1.0, 1.3, 35, after(2), 35, 21).expect("slower");
+        assert!((cards - 1.3).abs() < 1e-12, "{cards}");
+        // What is spent is spent: with five priors left, a card four
+        // times as slow as the processor is still there before it.
+        assert_eq!(too_slow(1.0, 4.0, 35, after(16), 35, 21), None);
+        assert!(too_slow(1.0, 5.0, 35, after(16), 35, 21).is_some());
+        // In parts: 0.6 s a prior on 16 of the tiles is 1.3125 s on all
+        // of them, with 19 priors of this part and the 19 other tiles
+        // left.
+        let cards = too_slow(1.0, 0.6, 16, 16 * 19 + 19 * 21, 35, 21).expect("slower");
+        assert!((cards - 1.3125).abs() < 1e-12, "{cards}");
+        assert_eq!(too_slow(1.0, 0.5, 16, 16 * 19 + 19 * 21, 35, 21), None);
+    }
+
+    /// A card that failed or was slower is not asked for [`REST`] and is
+    /// asked then; one whose picture was another is not asked again.
+    #[test]
+    fn a_card_that_was_left_is_not_asked_for_a_while() {
+        let at = Instant::now();
+        let later = |seconds: u64| at + Duration::from_secs(seconds);
+        for (why, was) in [
+            (Why::Failed("it".into()), "it failed"),
+            (Why::Slower("it".into()), "it was slower than the processor"),
+        ] {
+            let left = Left { at, ..why.left() };
+            assert_eq!(left.still(later(0)), Some(format!("{was} 0 s ago")));
+            assert_eq!(left.still(later(599)), Some(format!("{was} 599 s ago")));
+            assert_eq!(left.still(later(600)), None);
+            // A clock that is asked of a time before the card was left.
+            assert_eq!(Left { at: later(5), ..left }.still(at), Some(format!("{was} 0 s ago")));
+        }
+        let wrong = Left { at, ..Why::Wrong("it".into()).left() };
+        assert_eq!(wrong.still(later(1_000_000)).as_deref(), Some("its picture was not the processor's"));
+    }
+
+    /// The tile's chrominances are read from its lane of the sums and
+    /// from its kept part of the rows, and what is not a number is far.
+    #[test]
+    fn a_tiles_sums_are_held_against_its_chrominances() {
+        let (sx, nx, lane) = (5, 3, 2);
+        let theirs = (vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6], vec![-0.1, 0.0, 0.1, -0.2, 0.0, 0.2], nx);
+        // The other lanes and the pixels beyond the kept part hold
+        // something else.
+        let mut sums = vec![7.0f32; 2 * sx * 16];
+        for y in 0..2 {
+            for x in 0..nx {
+                let v = &mut sums[(y * sx + x) * 16..][..16];
+                let total = 2.0 + (x + y) as f32;
+                v[8 + lane] = total;
+                v[lane] = theirs.0[y * nx + x] as f32 * total;
+                v[4 + lane] = theirs.1[y * nx + x] as f32 * total;
+            }
+        }
+        assert!(apart(&sums, lane, sx, &theirs) < 1e-7);
+        // The second chrominance of the pixel at (1, 1), whose total is 4.
+        sums[(sx + 1) * 16 + 4 + lane] += 1.0;
+        assert!((apart(&sums, lane, sx, &theirs) - 0.25).abs() < 1e-6);
+        sums[(sx + 1) * 16 + 4 + lane] -= 1.0;
+        for not_a_number in [f32::NAN, f32::INFINITY] {
+            let mut sums = sums.clone();
+            sums[lane] = not_a_number;
+            assert_eq!(apart(&sums, lane, sx, &theirs), f64::INFINITY);
+        }
+        // No weight at all: nothing over nothing.
+        sums[8 + lane] = 0.0;
+        sums[lane] = 0.0;
+        assert_eq!(apart(&sums, lane, sx, &theirs), f64::INFINITY);
+    }
+
+    /// A card that would take longer than the processor is left after
+    /// two priors, and said to be slower; one that would not gives the
+    /// picture it gives unwatched.
+    #[test]
+    fn a_card_slower_than_the_processor_is_left() {
+        let Some(card) = card() else { return };
+        let (m, t, p, priors, sel) = nine_tiles();
+        let watched = |processor: f64| {
+            let through = std::cell::Cell::new(0.0);
+            let terms = Terms {
+                done: &|share| through.set(share),
+                spent: None,
+                processor: Some(processor),
+                held: HELD,
+            };
+            (run(&card, &m, &t, &p, &priors, &sel, terms), through.get())
+        };
+        // A processor that takes no time at all, and one that takes an
+        // hour for a prior.
+        let (left, through) = watched(1e-9);
+        let left = left.err();
+        assert!(
+            matches!(&left, Some(Why::Slower(said)) if said.contains("slower than the processor")),
+            "{left:?}"
+        );
+        assert_eq!(through, 0.5, "left after two priors of four");
+        let (stayed, through) = watched(3600.0);
+        let (s1, s2) = stayed.map_err(Why::said).unwrap();
+        assert_eq!(through, 1.0);
+        let (g1, g2) = bank_on(&card, &m, &t, &p, &priors, &sel, &|_| {}).unwrap();
+        assert!(far(&g1, &s1) == 0.0 && far(&g2, &s2) == 0.0);
+    }
+
+    /// A frame the card does not hold at once goes through it in parts,
+    /// here batch by batch, and is the same picture to the last bit; the
+    /// share that is through goes on from part to part.
+    #[test]
+    fn a_frame_in_parts_is_the_frame_at_once() {
+        let Some(card) = card() else { return };
+        let (m, t, p, priors, sel) = nine_tiles();
+        let (g1, g2) = bank_on(&card, &m, &t, &p, &priors, &sel, &|_| {}).unwrap();
+        let shares = Mutex::new(Vec::new());
+        let terms = Terms {
+            done: &|share| shares.lock().unwrap().push(share),
+            spent: None,
+            processor: None,
+            held: 0,
+        };
+        let (p1, p2) = run(&card, &m, &t, &p, &priors, &sel, terms).map_err(Why::said).unwrap();
+        assert!(far(&g1, &p1) == 0.0 && far(&g2, &p2) == 0.0, "{} {}", far(&g1, &p1), far(&g2, &p2));
+        let shares = shares.into_inner().unwrap();
+        // Three parts of four, four and one tile under four priors.
+        assert_eq!(shares.len(), 12, "{shares:?}");
+        assert!(shares.windows(2).all(|w| w[0] < w[1]) && shares.last() == Some(&1.0), "{shares:?}");
+        assert!((shares[3] - 4.0 / 9.0).abs() < 1e-12 && (shares[7] - 8.0 / 9.0).abs() < 1e-12, "{shares:?}");
+    }
+
+    /// A card that stops answering, at whichever wait, is said to have
+    /// stopped, and nothing comes back; when it answers again it gives
+    /// the picture.
+    #[test]
+    fn a_card_that_stops_answering_gives_nothing() {
+        let Some(card) = card() else { return };
+        let (m, t, p, priors, sel) = nine_tiles();
+        for answers in [0, 1, 2, 3, 5, 7] {
+            ANSWERS.set(Some(answers));
+            let stopped = bank_on(&card, &m, &t, &p, &priors, &sel, &|_| {});
+            ANSWERS.set(None);
+            assert!(stopped.is_err_and(|e| e.contains("a test stopped it")), "after {answers} waits");
+        }
+        let XSeparation { c1, c2, .. } = separate_bank_watched(&m, &t, &p, &priors, &sel, &|_| {});
+        let (g1, g2) = bank_on(&card, &m, &t, &p, &priors, &sel, &|_| {}).unwrap();
+        assert!(far(&c1, &g1) < 2e-5 && far(&c2, &g2) < 2e-5, "{} {}", far(&c1, &g1), far(&c2, &g2));
+    }
+
+    /// Chrominances that are not the processor's on the tile both work
+    /// out are not kept: told after two priors where there are more,
+    /// and at the end where the processor's tile went through all of
+    /// them. Where the processor has no time for its tile beyond two
+    /// priors the picture is the same.
+    #[test]
+    fn a_picture_that_is_not_the_processors_is_not_kept() {
+        let Some(card) = card() else { return };
+        let (m, t, p, priors, sel) = nine_tiles();
+        let on = |priors: &[Prior]| bank_on(&card, &m, &t, &p, priors, &sel, &|_| {});
+        let terms = || Terms { done: &|_| {}, spent: None, processor: None, held: HELD };
+        let (g1, g2) = on(&priors).unwrap();
+        // A hundredth off: far beyond single precision, and well within
+        // what a picture holds.
+        SPOILT.set(0.01);
+        let early = run(&card, &m, &t, &p, &priors, &sel, terms()).err();
+        let late = run(&card, &m, &t, &p, &priors[..2], &sel, terms()).err();
+        HURRIED.set(true);
+        let hurried = run(&card, &m, &t, &p, &priors, &sel, terms()).err();
+        SPOILT.set(0.0);
+        let unspoilt = on(&priors);
+        HURRIED.set(false);
+        let not_the_picture = "its picture is not the processor's, 1.0e-2 off on the tile at 96, 96";
+        for wrong in [&early, &hurried] {
+            assert!(
+                matches!(wrong, Some(Why::Wrong(said)) if said.ends_with(&format!("{not_the_picture} after two priors"))),
+                "{wrong:?}"
+            );
+        }
+        assert!(matches!(&late, Some(Why::Wrong(said)) if said.ends_with(not_the_picture)), "{late:?}");
+        let (h1, h2) = unspoilt.unwrap();
+        assert!(far(&g1, &h1) == 0.0 && far(&g2, &h2) == 0.0);
     }
 
     /// Not a test of the picture alone: what a card takes for the 21

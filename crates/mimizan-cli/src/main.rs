@@ -28,7 +28,7 @@ struct Cli {
     log: String,
     /// Demosaic an X-Trans mosaic on the graphics card (Metal, DirectX 12 or Vulkan). Some
     /// values of the picture come out a step of sixteen bits beside the processor's. Where
-    /// no card answers, the processor does the work
+    /// no card answers or the card is slower than the processor, the processor does the work
     #[arg(long, global = true)]
     gpu: bool,
     #[command(subcommand)]

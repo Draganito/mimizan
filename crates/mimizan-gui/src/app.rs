@@ -5514,10 +5514,11 @@ impl App {
             .on_hover_text(
                 "This program's X-Trans demosaic does most of its arithmetic on the graphics card: \
                  Metal on a Mac, DirectX 12 on Windows, Vulkan on Linux. It is the same demosaic, \
-                 in less time on most cards. The card works in single precision, so some values \
-                 of the picture come out a step of sixteen bits beside the processor's. Where no \
-                 card answers, or the card gives up on the way, the processor does the work and \
-                 the picture is its own. It applies to the next X-Trans file that is opened.",
+                 in less time where the card is the faster of the two. The card works in single \
+                 precision, so some values of the picture come out a step of sixteen bits beside \
+                 the processor's. Where no card answers, the card is slower than the processor \
+                 or gives up on the way, the processor does the work and the picture is its own. \
+                 It applies to the next X-Trans file that is opened.",
             )
             .changed();
         if changed {

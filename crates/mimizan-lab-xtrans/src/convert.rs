@@ -22,8 +22,12 @@ pub struct Settings {
     /// precision where the processor works in double: on a 26 MP frame
     /// three values in a thousand came out one step of sixteen bits
     /// beside the processor's, and eight values more than one, by four
-    /// at most. Where no card answers, or the card gives up on the way,
-    /// the processor does the step and the picture is its own.
+    /// at most. Where no card answers, where the card gives up on the
+    /// way, where it would take longer than the processor or where what
+    /// it gives back is not the processor's picture on the tile both
+    /// work out, the processor does the step and the picture is its
+    /// own; such a card is not asked again for ten minutes, or not at
+    /// all if its picture was another.
     pub card: bool,
 }
 
@@ -181,8 +185,8 @@ pub fn bank(prior: Prior) -> Vec<Prior> {
 }
 
 /// The first step, and the graphics card it was done on if `card` asked
-/// for one and one did it. A card that gives up says why, and the
-/// processor starts the step anew.
+/// for one and one did it. Where the card does not do it, why is said,
+/// and the processor starts the step anew.
 fn first_step(
     m: &Plane,
     tile: &XTile,
@@ -195,7 +199,7 @@ fn first_step(
     let sel = Selection::default();
     #[cfg(feature = "gpu")]
     if card {
-        match xtrans::gpu::available() {
+        match xtrans::gpu::at_hand() {
             Ok(name) => {
                 say(&format!("separating luminance and colour on {name}"));
                 let mut on = Some(name);
@@ -205,7 +209,7 @@ fn first_step(
                         Err(e) => {
                             on = None;
                             say(&format!(
-                                "the graphics card gave up ({}); separating on the processor",
+                                "not on the graphics card ({}); separating on the processor",
                                 brief(&e)
                             ));
                             let sep = xtrans::separate_bank_watched(rest, tile, p, priors, &sel, separated);
@@ -215,7 +219,7 @@ fn first_step(
                 });
                 return (sep, on);
             }
-            Err(e) => say(&format!("no graphics card ({}); separating on the processor", brief(&e))),
+            Err(e) => say(&format!("not on the graphics card ({}); separating on the processor", brief(&e))),
         }
     }
     #[cfg(not(feature = "gpu"))]
@@ -391,6 +395,60 @@ pub fn develop_watched(
 mod tests {
     use super::*;
     use crate::xtrans::FUJI;
+
+    /// A graphics card that stops answering on the way leaves the
+    /// processor's own picture, to the last bit, and says so; and it is
+    /// not asked for the next file.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn a_card_that_fails_on_the_way_leaves_the_processors_picture() {
+        let tile = XTile::from_name(FUJI).unwrap();
+        let mut rng = crate::rng::Rng::new(5);
+        let mut m = Plane::zeros(220, 200);
+        for y in 0..200 {
+            for x in 0..220 {
+                let colour = tile.color_at(x as isize, y as isize) as usize;
+                m.data[y * 220 + x] = [0.35, 0.45, 0.3][colour] + 0.05 * rng.gaussian();
+            }
+        }
+        let p = XParams { tile: 96, margin: 24, ..XParams::default() };
+        let priors = bank(Prior { noise: 1e-2, lens: 0.5, ..Prior::default() });
+        let said = std::sync::Mutex::new(Vec::new());
+        let say = |what: &str| said.lock().unwrap().push(what.to_owned());
+        let (processors, on) = first_step(&m, &tile, &p, &priors, false, &say, &|_| {});
+        assert_eq!(on, None);
+
+        // One wait is answered, be it the one the card is opened with,
+        // and the next is not.
+        xtrans::gpu::stops_after(Some(1));
+        let shares = std::sync::Mutex::new(Vec::new());
+        let (cards, on) =
+            first_step(&m, &tile, &p, &priors, true, &say, &|share| shares.lock().unwrap().push(share));
+        let again = xtrans::gpu::at_hand();
+        xtrans::gpu::stops_after(None);
+        assert_eq!(on, None);
+        let bits = |sep: &xtrans::XSeparation| -> Vec<u64> {
+            sep.lum.data.iter().chain(&sep.c1.data).chain(&sep.c2.data).map(|v| v.to_bits()).collect()
+        };
+        assert!(bits(&cards) == bits(&processors));
+        assert_eq!(shares.lock().unwrap().last(), Some(&1.0));
+        let said = said.into_inner().unwrap();
+        let last = said.last().expect("something said");
+        assert!(
+            last.starts_with("not on the graphics card (") && last.ends_with("separating on the processor")
+        );
+        // Where there is a card, it is the card that stopped on the
+        // way, and it is not asked again at once.
+        if last.contains("a test stopped it") {
+            assert!(
+                said.iter().any(|what| what.starts_with("separating luminance and colour on ")),
+                "{said:?}"
+            );
+            assert!(again.is_err_and(|e| e.starts_with("it failed ") && e.ends_with(" s ago")));
+        } else {
+            assert!(std::env::var_os("MIMIZAN_TEST_CARD").is_none(), "no graphics card: {last}");
+        }
+    }
 
     /// The frame lies inside the crop, loses at most five columns and
     /// rows of it, and mirrors the tile at all four edges, wherever the

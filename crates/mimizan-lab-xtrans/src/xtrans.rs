@@ -207,7 +207,8 @@ use rustfft::num_complex::Complex;
 use rustfft::{Fft, FftPlanner};
 use std::cell::RefCell;
 use std::f64::consts::PI;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 #[cfg(feature = "gpu")]
 pub mod gpu;
@@ -1423,8 +1424,14 @@ impl Sets {
 /// of the mosaic, whose spectra are `specs`. The estimates are left in
 /// `work`.
 fn tiles_lmmse(r: &Ready, specs: &[Vec<C64>], work: &mut Work) {
-    solve_tiles(r, &Sets::of(specs, r.tw, r.th), work, false);
-    for chunk in work.used(specs.len()).chunks_mut(FFT_AT_ONCE) {
+    sets_lmmse(r, &Sets::of(specs, r.tw, r.th), work);
+}
+
+/// [`tiles_lmmse`] on spectra that are laid out set by set already:
+/// under the next prior they are the same.
+fn sets_lmmse(r: &Ready, sets: &Sets, work: &mut Work) {
+    solve_tiles(r, sets, work, false);
+    for chunk in work.used(sets.tiles).chunks_mut(FFT_AT_ONCE) {
         chunk.par_iter_mut().for_each(|z| r.fft.run(z, true));
     }
 }
@@ -2724,7 +2731,14 @@ pub fn separate_bank_watched(
     if gaussian_kernel(sel.sigma).len() / 2 > p.margin {
         return bank_by_planes(m, tile, p, priors, sel, weigher, done);
     }
-    bank_by_columns(m, tile, p, priors, sel, (weigher, true), done)
+    let mut spent = Vec::new();
+    let sep = bank_by_columns(m, tile, p, priors, sel, (weigher, true), done, Some(&mut spent));
+    // What it took is what the processor takes: who asks next need not
+    // measure it ([`bank_pace`]).
+    if let Some(pace) = Pace::of(&spent, tiles_of(m, p), m.data.len()) {
+        pace.keep(pace_of(m, p, sel));
+    }
+    sep
 }
 
 /// How the priors are weighed against each other at a pixel: by how
@@ -3186,6 +3200,11 @@ fn weigh_strips(room_: &mut Weighing, w: &Weighed, z: &[C64], shares: Vec<Share>
 /// otherwise than a transform of its own does, so the numbers are then
 /// those of [`bank_by_planes`] to some 10⁻¹² of the mosaic: far below
 /// one step of sixteen bits, and the frames tried came out the same.
+///
+/// Into `spent` go, for every prior, the seconds its systems took to
+/// factor, its tiles to solve and their kept parts to weigh
+/// ([`bank_pace`]).
+#[allow(clippy::too_many_arguments)]
 fn bank_by_columns(
     m: &Plane,
     tile: &XTile,
@@ -3194,6 +3213,7 @@ fn bank_by_columns(
     sel: &Selection,
     (weigher, paired): (Weigher, bool),
     done: &dyn Fn(f64),
+    mut spent: Option<&mut Vec<[f64; 3]>>,
 ) -> XSeparation {
     let (w, h) = (m.width, m.height);
     let (sx, sy) = (p.tile.min(up6(w)), p.tile.min(up6(h)));
@@ -3226,12 +3246,17 @@ fn bank_by_columns(
     });
     let threads = rayon::current_num_threads();
     for (k, q) in priors.iter().enumerate() {
+        let clock = Instant::now();
         if k > 0 {
             ready.set(q);
         }
+        let factored = clock.elapsed().as_secs_f64();
+        let mut solved = 0.0;
         let head = if k == 0 { sel.bias } else { 0.0 };
         for (some, (at, sets)) in running.chunks_mut(AT_ONCE).zip(at.chunks(AT_ONCE).zip(&sets)) {
+            let solving = Instant::now();
             solve_tiles(&ready, sets, &mut work, true);
+            solved += solving.elapsed().as_secs_f64();
             // A strip for every thread, as far as the tiles can be cut;
             // the tiles that share a buffer are cut alike, and their
             // strips go together.
@@ -3271,6 +3296,9 @@ fn bank_by_columns(
                     .collect();
                 weigh_strips(room, &weighed, z, shares);
             });
+        }
+        if let Some(spent) = spent.as_deref_mut() {
+            spent.push([factored, solved, clock.elapsed().as_secs_f64() - factored - solved]);
         }
         done((k + 1) as f64 / priors.len() as f64);
     }
@@ -3318,71 +3346,9 @@ fn bank_by_planes(
 ) -> XSeparation {
     let (w, h) = (m.width, m.height);
     let (sx, sy) = (p.tile.min(up6(w)), p.tile.min(up6(h)));
-    let (tw, th) = (up6(sx + 2 * p.margin), up6(sy + 2 * p.margin));
-    let mg = p.margin;
-    assert!(sx % 6 == 0 && sy % 6 == 0, "the tiles' step must be a multiple of 6");
-    let at_window = tile.shifted(-(mg as isize), -(mg as isize));
     let origins: Vec<(usize, usize)> =
         (0..h).step_by(sy).flat_map(|y| (0..w).step_by(sx).map(move |x| (x, y))).collect();
-    let g = gaussian_kernel(sel.sigma);
-    // Per tile, over the part of it that is kept: the weights
-    // `exp(−½·sharp·(score − best))` as the priors come. The sums are held
-    // against the best score so far and scaled down when a better one
-    // arrives.
-    struct Running {
-        nx: usize,
-        ny: usize,
-        a1: Vec<f64>,
-        a2: Vec<f64>,
-        total: Vec<f64>,
-        best: Vec<f64>,
-    }
-    let mut running: Vec<Running> = origins
-        .iter()
-        .map(|&(x0, y0)| {
-            let (nx, ny) = (sx.min(w - x0), sy.min(h - y0));
-            let zeros = || vec![0.0; nx * ny];
-            Running { nx, ny, a1: zeros(), a2: zeros(), total: zeros(), best: vec![f64::INFINITY; nx * ny] }
-        })
-        .collect();
-    let at: Vec<(isize, isize)> =
-        origins.iter().map(|&(x0, y0)| (x0 as isize - mg as isize, y0 as isize - mg as isize)).collect();
-    let mut ready = Ready::new(&priors[0], &at_window, tw, th);
-    let first = ready.logdet - sel.bias;
-    let specs = spectra(m, &ready.fft, &at);
-    let mut work = Work::new(origins.len(), true, tw, th);
-    // Per tile of a batch: the energy, and the two passes of its low-pass.
-    let mut planes: Vec<[Plane; 3]> =
-        (0..origins.len().min(AT_ONCE)).map(|_| std::array::from_fn(|_| Plane::zeros(tw, th))).collect();
-    for (k, q) in priors.iter().enumerate() {
-        if k > 0 {
-            ready.set(q);
-        }
-        let head = if k == 0 { sel.bias } else { 0.0 };
-        for (some, (at, specs)) in
-            running.chunks_mut(AT_ONCE).zip(at.chunks(AT_ONCE).zip(specs.chunks(AT_ONCE)))
-        {
-            tiles_lmmse(&ready, specs, &mut work);
-            let (work, level) = (&work, Level { logdet: ready.logdet, head, first });
-            some.par_iter_mut().zip(planes.par_iter_mut()).enumerate().for_each(|(t, (run, planes))| {
-                let [energy, rows, score] = planes;
-                work.energy(t, m, at[t], tw, &mut energy.data);
-                convolve_rows_mod_into(energy, &g, |_, _| 1.0, rows);
-                convolve_cols_signed_into(rows, &g, |_| 1.0, score);
-                let z = work.chroma(t);
-                let mut scores = vec![0.0; run.nx];
-                for y in 0..run.ny {
-                    let (s_row, z_row) = (score.row(y + mg), &z[(y + mg) * tw..][..tw]);
-                    let at = y * run.nx..(y + 1) * run.nx;
-                    weigher.scores(&s_row[mg..mg + run.nx], level, &mut scores);
-                    let (a1, a2) = (&mut run.a1[at.clone()], &mut run.a2[at.clone()]);
-                    let (total, best) = (&mut run.total[at.clone()], &mut run.best[at]);
-                    weigher.weigh(a1, a2, total, best, &scores, &z_row[mg..]);
-                }
-            });
-        }
-        done((k + 1) as f64 / priors.len() as f64);
-    }
+    let running = sums_by_planes(m, tile, p, priors, sel, weigher, &origins, done);
     let mut c1 = Plane::zeros(w, h);
     let mut c2 = Plane::zeros(w, h);
     for (run, &(x0, y0)) in running.iter().zip(&origins) {
@@ -3398,6 +3364,263 @@ fn bank_by_planes(
         }
     }
     from_chroma(m, tile, c1, c2)
+}
+
+/// Per tile, over the part of it that is kept and row by row: the sums
+/// of the weights `exp(−½·sharp·(score − best))` as the priors come.
+/// They are held against the best score so far and scaled down when a
+/// better one arrives.
+struct RowSums {
+    nx: usize,
+    ny: usize,
+    a1: Vec<f64>,
+    a2: Vec<f64>,
+    total: Vec<f64>,
+    best: Vec<f64>,
+}
+
+/// The sums of [`bank_by_planes`] on some tiles of a frame, as the
+/// priors come: each prior is factored by whoever holds the [`Ready`]
+/// and is then added here. So the tiles can be all of a frame, or one
+/// that a picture which came another way is held against ([`gpu`]).
+struct ByPlanes<'a> {
+    m: &'a Plane,
+    weigher: Weigher,
+    g: Vec<f64>,
+    /// The tiles' margin, and the width of their windows.
+    mg: usize,
+    tw: usize,
+    /// The first prior's head start.
+    bias: f64,
+    /// The first prior's `log det G` less its head start, once a prior
+    /// is in.
+    first: Option<f64>,
+    at: Vec<(isize, isize)>,
+    /// The tiles' spectra, [`AT_ONCE`] tiles together.
+    sets: Vec<Sets>,
+    work: Work,
+    /// Per tile of a batch: the energy, and the two passes of its low-pass.
+    planes: Vec<[Plane; 3]>,
+    running: Vec<RowSums>,
+}
+
+impl<'a> ByPlanes<'a> {
+    /// For the tiles of `m` whose kept parts begin at `origins`, with
+    /// the transforms of `ready`.
+    fn new(
+        m: &'a Plane,
+        p: &XParams,
+        sel: &Selection,
+        weigher: Weigher,
+        origins: &[(usize, usize)],
+        ready: &Ready,
+    ) -> ByPlanes<'a> {
+        let (w, h) = (m.width, m.height);
+        let (sx, sy) = (p.tile.min(up6(w)), p.tile.min(up6(h)));
+        let (tw, th) = (ready.tw, ready.th);
+        let mg = p.margin;
+        assert!(sx % 6 == 0 && sy % 6 == 0, "the tiles' step must be a multiple of 6");
+        let running = origins
+            .iter()
+            .map(|&(x0, y0)| {
+                let (nx, ny) = (sx.min(w - x0), sy.min(h - y0));
+                let zeros = || vec![0.0; nx * ny];
+                RowSums {
+                    nx,
+                    ny,
+                    a1: zeros(),
+                    a2: zeros(),
+                    total: zeros(),
+                    best: vec![f64::INFINITY; nx * ny],
+                }
+            })
+            .collect();
+        let at: Vec<(isize, isize)> =
+            origins.iter().map(|&(x0, y0)| (x0 as isize - mg as isize, y0 as isize - mg as isize)).collect();
+        ByPlanes {
+            m,
+            weigher,
+            g: gaussian_kernel(sel.sigma),
+            mg,
+            tw,
+            bias: sel.bias,
+            first: None,
+            sets: at.chunks(AT_ONCE).map(|at| Sets::of(&spectra(m, &ready.fft, at), tw, th)).collect(),
+            at,
+            work: Work::new(origins.len(), true, tw, th),
+            planes: (0..origins.len().min(AT_ONCE))
+                .map(|_| std::array::from_fn(|_| Plane::zeros(tw, th)))
+                .collect(),
+            running,
+        }
+    }
+
+    /// The prior `ready` is set to, as the next one.
+    fn add(&mut self, ready: &Ready) {
+        let ByPlanes { m, weigher, g, mg, tw, at, sets, work, planes, running, .. } = self;
+        let (m, weigher, mg, tw) = (*m, *weigher, *mg, *tw);
+        // The first prior has the head start, and the others are held
+        // against its level.
+        let head = if self.first.is_none() { self.bias } else { 0.0 };
+        let first = *self.first.get_or_insert(ready.logdet - self.bias);
+        let level = Level { logdet: ready.logdet, head, first };
+        for (some, (at, sets)) in running.chunks_mut(AT_ONCE).zip(at.chunks(AT_ONCE).zip(sets.iter())) {
+            sets_lmmse(ready, sets, work);
+            let work = &*work;
+            some.par_iter_mut().zip(planes.par_iter_mut()).enumerate().for_each(|(t, (run, planes))| {
+                let [energy, rows, score] = planes;
+                work.energy(t, m, at[t], tw, &mut energy.data);
+                convolve_rows_mod_into(energy, g, |_, _| 1.0, rows);
+                convolve_cols_signed_into(rows, g, |_| 1.0, score);
+                let z = work.chroma(t);
+                let mut scores = vec![0.0; run.nx];
+                for y in 0..run.ny {
+                    let (s_row, z_row) = (score.row(y + mg), &z[(y + mg) * tw..][..tw]);
+                    let at = y * run.nx..(y + 1) * run.nx;
+                    weigher.scores(&s_row[mg..mg + run.nx], level, &mut scores);
+                    let (a1, a2) = (&mut run.a1[at.clone()], &mut run.a2[at.clone()]);
+                    let (total, best) = (&mut run.total[at.clone()], &mut run.best[at]);
+                    weigher.weigh(a1, a2, total, best, &scores, &z_row[mg..]);
+                }
+            });
+        }
+    }
+
+    /// The two chrominances of the tile `t` under the priors so far, row
+    /// by row over its kept part, and that part's width.
+    #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
+    fn chroma(&self, t: usize) -> (Vec<f64>, Vec<f64>, usize) {
+        let run = &self.running[t];
+        let over = |sums: &[f64]| sums.iter().zip(&run.total).map(|(v, t)| v / t).collect();
+        (over(&run.a1), over(&run.a2), run.nx)
+    }
+}
+
+/// The sums of [`bank_by_planes`] on the tiles of `m` whose kept parts
+/// begin at `origins`.
+#[allow(clippy::too_many_arguments)]
+fn sums_by_planes(
+    m: &Plane,
+    tile: &XTile,
+    p: &XParams,
+    priors: &[Prior],
+    sel: &Selection,
+    weigher: Weigher,
+    origins: &[(usize, usize)],
+    done: &dyn Fn(f64),
+) -> Vec<RowSums> {
+    let (sx, sy) = (p.tile.min(up6(m.width)), p.tile.min(up6(m.height)));
+    let (tw, th) = (up6(sx + 2 * p.margin), up6(sy + 2 * p.margin));
+    let mg = p.margin as isize;
+    let mut ready = Ready::new(&priors[0], &tile.shifted(-mg, -mg), tw, th);
+    let mut sums = ByPlanes::new(m, p, sel, weigher, origins, &ready);
+    for (k, q) in priors.iter().enumerate() {
+        if k > 0 {
+            ready.set(q);
+        }
+        sums.add(&ready);
+        done((k + 1) as f64 / priors.len() as f64);
+    }
+    sums.running
+}
+
+/// What the processor takes for one of the first step's priors
+/// ([`bank_pace`]), in seconds: to factor its systems, to solve a tile,
+/// and to weigh a pixel. A tile is solved whole wherever it lies; of a
+/// tile at the frame's edge only the part inside the frame is weighed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pace {
+    pub factor: f64,
+    pub tile: f64,
+    pub pixel: f64,
+}
+
+/// The pace last measured: when, and of which tiles and evidence
+/// ([`pace_of`]).
+static PACE: Mutex<Option<(Instant, [usize; 3], Pace)>> = Mutex::new(None);
+
+/// How long a pace that was measured is taken to hold: longer than a
+/// file takes, so that of many files one after the other only the first
+/// is measured, and not as long as a machine goes on doing one thing.
+const PACE_HOLDS: Duration = Duration::from_secs(120);
+
+/// The tiles `p` cuts the frame `m` into.
+fn tiles_of(m: &Plane, p: &XParams) -> usize {
+    let (sx, sy) = (p.tile.min(up6(m.width)), p.tile.min(up6(m.height)));
+    m.width.div_ceil(sx) * m.height.div_ceil(sy)
+}
+
+/// What a pace is of: the window a tile is solved in, and the reach of
+/// the evidence. Another tile or another evidence has another pace.
+fn pace_of(m: &Plane, p: &XParams, sel: &Selection) -> [usize; 3] {
+    let (sx, sy) = (p.tile.min(up6(m.width)), p.tile.min(up6(m.height)));
+    [up6(sx + 2 * p.margin), up6(sy + 2 * p.margin), gaussian_kernel(sel.sigma).len()]
+}
+
+impl Pace {
+    /// Seconds for one prior on the frame `m`, cut into tiles as `p`
+    /// has it.
+    pub fn prior(&self, m: &Plane, p: &XParams) -> f64 {
+        self.factor + self.tile * tiles_of(m, p) as f64 + self.pixel * m.data.len() as f64
+    }
+
+    /// The pace of a run on `tiles` tiles and `pixels` pixels that
+    /// `spent` this on each of its priors ([`bank_by_columns`]):
+    /// the mean of the priors after the first, which has the memory to
+    /// wait for. Nothing of a run with one prior.
+    fn of(spent: &[[f64; 3]], tiles: usize, pixels: usize) -> Option<Pace> {
+        let later = spent.get(1..).filter(|later| !later.is_empty())?;
+        let mean = |i: usize| later.iter().map(|s| s[i]).sum::<f64>() / later.len() as f64;
+        Some(Pace { factor: mean(0), tile: mean(1) / tiles as f64, pixel: mean(2) / pixels as f64 })
+    }
+
+    /// Keep it as the pace `of` these tiles, as of now.
+    fn keep(self, of: [usize; 3]) {
+        *PACE.lock().unwrap_or_else(|p| p.into_inner()) = Some((Instant::now(), of, self));
+    }
+
+    /// The pace kept `of` these tiles, while it holds.
+    fn kept(of: [usize; 3]) -> Option<Pace> {
+        let kept = *PACE.lock().unwrap_or_else(|p| p.into_inner());
+        kept.filter(|(at, tiles, _)| *tiles == of && at.elapsed() < PACE_HOLDS).map(|(.., pace)| pace)
+    }
+}
+
+/// How fast [`separate_bank_watched`] is on this machine just now: what
+/// it took the last time, if that was in the last minutes
+/// ([`PACE_HOLDS`]), and else two priors on four tiles from the middle
+/// of `m`, of which the second is timed. Nothing for a frame without
+/// four whole tiles, or where the evidence reaches beyond a tile's
+/// margin.
+pub fn bank_pace(m: &Plane, tile: &XTile, p: &XParams, priors: &[Prior], sel: &Selection) -> Option<Pace> {
+    const ACROSS: usize = 2;
+    let (w, h) = (m.width, m.height);
+    let (sx, sy) = (p.tile.min(up6(w)), p.tile.min(up6(h)));
+    if priors.len() < 2
+        || w < ACROSS * sx
+        || h < ACROSS * sy
+        || gaussian_kernel(sel.sigma).len() / 2 > p.margin
+    {
+        return None;
+    }
+    let of = pace_of(m, p, sel);
+    if let Some(pace) = Pace::kept(of) {
+        return Some(pace);
+    }
+    // From a multiple of the tile, so the mosaic's colours stay where
+    // the tile has them.
+    let (x0, y0) = ((w - ACROSS * sx) / 12 * 6, (h - ACROSS * sy) / 12 * 6);
+    let mut part = Plane::zeros(ACROSS * sx, ACROSS * sy);
+    part.data.par_chunks_mut(ACROSS * sx).enumerate().for_each(|(y, row)| {
+        row.copy_from_slice(&m.row(y0 + y)[x0..x0 + ACROSS * sx]);
+    });
+    let at = tile.shifted(x0 as isize, y0 as isize);
+    let mut spent = Vec::new();
+    let how = (Weigher::of(sel), true);
+    bank_by_columns(&part, &at, p, &priors[..2], sel, how, &|_| {}, Some(&mut spent));
+    let pace = Pace::of(&spent, ACROSS * ACROSS, part.data.len())?;
+    pace.keep(of);
+    Some(pace)
 }
 
 /// The second step: colour that follows one line.
@@ -4246,6 +4469,74 @@ mod tests {
         ]
     }
 
+    /// One tile taken through the priors by itself has the chrominances
+    /// the whole frame has on it, to the last bit: a tile inside the
+    /// frame, and the one at its corner, which is cut on two sides.
+    #[test]
+    fn a_tile_by_itself_is_the_frames_tile() {
+        let (m, t, priors) = edged_mosaic(150, 110, 7);
+        let p = XParams { tile: 48, margin: 24, ..XParams::default() };
+        let sel = Selection { bias: 0.3, ..Selection::default() };
+        let weigher = Weigher::of(&sel);
+        let frame = bank_by_planes(&m, &t, &p, &priors, &sel, weigher, &|_| {});
+        for origin @ (x0, y0) in [(48, 48), (144, 96)] {
+            let mut ready = Ready::new(&priors[0], &t.shifted(-24, -24), 96, 96);
+            let mut tile = ByPlanes::new(&m, &p, &sel, weigher, &[origin], &ready);
+            for (k, q) in priors.iter().enumerate() {
+                if k > 0 {
+                    ready.set(q);
+                }
+                tile.add(&ready);
+            }
+            let (c1, c2, nx) = tile.chroma(0);
+            assert_eq!((nx, c1.len() / nx), (48.min(150 - x0), 48.min(110 - y0)));
+            for (y, (row1, row2)) in c1.chunks(nx).zip(c2.chunks(nx)).enumerate() {
+                assert!(
+                    row1 == &frame.c1.row(y0 + y)[x0..x0 + nx] && row2 == &frame.c2.row(y0 + y)[x0..x0 + nx]
+                );
+            }
+        }
+    }
+
+    /// The pace is the mean of the priors after the first, by tile and
+    /// by pixel, and a frame is its tiles and its pixels.
+    #[test]
+    fn the_pace_is_of_the_priors_after_the_first() {
+        let spent = [[9.0, 9.0, 9.0], [0.25, 2.0, 12.0], [0.75, 6.0, 20.0]];
+        let pace = Pace::of(&spent, 4, 16_000_000).expect("three priors");
+        assert_eq!(pace, Pace { factor: 0.5, tile: 1.0, pixel: 1e-6 });
+        assert_eq!(Pace::of(&spent[..1], 4, 16_000_000), None);
+        assert_eq!(Pace::of(&[], 4, 16_000_000), None);
+        // Six tiles, two of them cut, on 250 x 150 pixels.
+        let p = XParams { tile: 96, margin: 24, ..XParams::default() };
+        assert_eq!(pace.prior(&Plane::zeros(250, 150), &p), 0.5 + 6.0 + 0.0375);
+    }
+
+    /// The processor's pace is measured on a frame of four whole tiles
+    /// and more, and kept: the next that asks gets the same, and after
+    /// the bank has gone over a frame, what that took. A frame too
+    /// small, a single prior or evidence that reaches beyond the margin
+    /// have none.
+    #[test]
+    fn the_processors_pace_is_measured_once() {
+        // Tiles no other test cuts, so that the pace kept is this one's.
+        let p = XParams { tile: 102, margin: 30, ..XParams::default() };
+        let sel = Selection::default();
+        let (m, t, priors) = edged_mosaic(260, 210, 7);
+        assert_eq!(Pace::kept(pace_of(&m, &p, &sel)), None);
+        let pace = bank_pace(&m, &t, &p, &priors, &sel).expect("four whole tiles");
+        assert!(pace.factor > 0.0 && pace.tile > 0.0 && pace.pixel > 0.0, "{pace:?}");
+        assert_eq!(bank_pace(&m, &t, &p, &priors, &sel), Some(pace));
+        separate_bank_watched(&m, &t, &p, &priors, &sel, &|_| {});
+        let after = bank_pace(&m, &t, &p, &priors, &sel).expect("kept");
+        assert!(after != pace && after.factor > 0.0 && after.tile > 0.0 && after.pixel > 0.0, "{after:?}");
+
+        let (small, t) = noisy_mosaic(203, 210, 3);
+        assert_eq!(bank_pace(&small, &t, &p, &priors, &sel), None);
+        assert_eq!(bank_pace(&m, &t, &p, &priors[..1], &sel), None);
+        assert_eq!(bank_pace(&m, &t, &p, &priors, &Selection { sigma: 12.0, ..sel }), None);
+    }
+
     fn chroma_bits(s: &XSeparation) -> Vec<u64> {
         s.c1.data.iter().chain(&s.c2.data).chain(&s.lum.data).map(|v| (v + 0.0).to_bits()).collect()
     }
@@ -4269,7 +4560,7 @@ mod tests {
                 [Weigher::of(&sel), Weigher::Logs { sharp: sel.sharp }, Weigher::Logs { sharp: 7.0 }]
             {
                 let planes = bank_by_planes(&m, &t, &p, &priors, &sel, weigher, &|_| {});
-                let columns = bank_by_columns(&m, &t, &p, &priors, &sel, (weigher, false), &|_| {});
+                let columns = bank_by_columns(&m, &t, &p, &priors, &sel, (weigher, false), &|_| {}, None);
                 assert!(planes.c1.data.iter().chain(&planes.c2.data).all(|v| v.is_finite()));
                 assert!(planes.c1.data.iter().any(|v| v.abs() > 1e-2));
                 assert!(chroma_bits(&planes) == chroma_bits(&columns), "{w}x{h} {p:?} {sel:?} {weigher:?}");
@@ -4286,8 +4577,8 @@ mod tests {
         for (w, h, p, sel) in bank_cases() {
             let (m, t, priors) = edged_mosaic(w, h, 7);
             for weigher in [Weigher::of(&sel), Weigher::Logs { sharp: 7.0 }] {
-                let each = bank_by_columns(&m, &t, &p, &priors, &sel, (weigher, false), &|_| {});
-                let paired = bank_by_columns(&m, &t, &p, &priors, &sel, (weigher, true), &|_| {});
+                let each = bank_by_columns(&m, &t, &p, &priors, &sel, (weigher, false), &|_| {}, None);
+                let paired = bank_by_columns(&m, &t, &p, &priors, &sel, (weigher, true), &|_| {}, None);
                 let far = chroma_far(&each, &paired);
                 assert!(far < 1e-10, "{w}x{h} {p:?} {sel:?} {weigher:?}: {far}");
             }

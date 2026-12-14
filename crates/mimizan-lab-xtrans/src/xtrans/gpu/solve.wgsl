@@ -38,7 +38,8 @@ struct Params {
 @group(0) @binding(3) var<storage, read> carriers: array<vec4<f32>>;
 // The bin at each place.
 @group(0) @binding(4) var<storage, read> order: array<u32>;
-// The mosaic's spectrum, four tiles to a bin.
+// The mosaic's spectrum, four tiles to a bin: of each sixth of its rows
+// the first `qh/2 + 1`, which are the rows this program reads.
 @group(0) @binding(5) var<storage, read> spec: array<Lanes>;
 // Six planes: `C1 + i·C2` of each tile, then `G⁻¹m` of two tiles to a plane.
 @group(0) @binding(6) var<storage, read_write> out: array<vec2<f32>>;
@@ -55,11 +56,14 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let base = v0 * PACKED * p.qw + u0;
     let room = v0 * 36u * p.qw + u0;
+    // The rows of sets that are solved: of each sixth of the spectrum
+    // these rows are held, sixth after sixth, and no others.
+    let held = p.qh / 2u + 1u;
     var hr: array<vec4<f32>, 36>;
     var hi: array<vec4<f32>, 36>;
     for (var n = 0u; n < 36u; n++) {
         let bin = order[n];
-        let y = spec[(v0 + (bin / 6u) * p.qh) * p.tw + u0 + (bin % 6u) * p.qw];
+        let y = spec[(v0 + (bin / 6u) * held) * p.tw + u0 + (bin % 6u) * p.qw];
         hr[n] = y.re;
         hi[n] = y.im;
     }
