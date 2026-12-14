@@ -3,7 +3,8 @@
 #
 # Result (always under dist/, not committed):
 #   dist/mimizan_<version>_amd64.deb                 the programs, cameras/, look/,
-#                                                     desktop file, README, license
+#                                                     desktop file, README, license,
+#                                                     third-party/
 #   dist/mimizan-<version>-x86_64-linux.tar.gz       the same as a plain tarball
 #
 # mimizan-compare is the loupe. It is built and packed with the download.
@@ -54,12 +55,19 @@ mkdir -p "$STAGE/$NAME"
 cp "$CLI" "$GUI" "$COMPARE" "$STAGE/$NAME/"
 cp -r "$PROJECT_DIR/cameras" "$PROJECT_DIR/look" "$STAGE/$NAME/"
 cp "$PROJECT_DIR/README.md" "$PROJECT_DIR/LICENSE" "$STAGE/$NAME/"
+# The libraries of others the programs link, and the license text one of
+# them asks to travel with them.
+cp -r "$PROJECT_DIR/dist/third-party" "$STAGE/$NAME/"
 cp "$PROJECT_DIR/dist/mimizan-gui.desktop" "$STAGE/$NAME/"
 mkdir -p "$STAGE/$NAME/icons"
 cp "$PROJECT_DIR"/dist/icons/mimizan-*.png "$STAGE/$NAME/icons/"
 TARBALL="$PROJECT_DIR/dist/$NAME.tar.gz"
 rm -f "$PROJECT_DIR"/dist/mimizan-*-x86_64-linux.tar.gz
 tar -C "$STAGE" -czf "$TARBALL" "$NAME"
+TAR_LISTING=$(tar -tzf "$TARBALL")
+for f in third-party/THIRD-PARTY.txt third-party/LGPL-2.1.txt LICENSE; do
+    grep -qx "$NAME/$f" <<<"$TAR_LISTING" || { echo "ERROR: $f missing in the tarball"; exit 1; }
+done
 echo "==> $TARBALL ($(du -h "$TARBALL" | cut -f1))"
 
 # --- .deb --------------------------------------------------------------------
@@ -78,7 +86,9 @@ if command -v cargo-deb >/dev/null; then
         ./usr/share/icons/hicolor/256x256/apps/mimizan.png \
         ./usr/share/icons/hicolor/48x48/apps/mimizan.png \
         ./usr/share/doc/mimizan/README.md \
-        ./usr/share/doc/mimizan/LICENSE.txt
+        ./usr/share/doc/mimizan/LICENSE.txt \
+        ./usr/share/doc/mimizan/third-party/THIRD-PARTY.txt \
+        ./usr/share/doc/mimizan/third-party/LGPL-2.1.txt
     do
         grep -q " $f\$" <<<"$LISTING" || { echo "ERROR: $f missing in deb"; exit 1; }
     done

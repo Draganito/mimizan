@@ -2,6 +2,12 @@
 # Started by hand on main, it builds the same three as artifacts and
 # publishes nothing.
 #
+# Nothing is published unless the tag is the version in Cargo.toml and CI
+# (ci.yml: the tests on Linux, Windows and macOS) has passed on the tagged
+# commit. The tag is pushed with main, so that CI run is already on its
+# way; the packages build beside it and wait for it. Where CI fails, it is
+# run again or the fault is fixed, and the `ci` job here is run again.
+#
 # The cache: a cache saved by a tag's run belongs to that tag, and no later
 # run can read it; a tag reads what main saved. So every workflow that
 # builds the dist profile (this one, Store, Mac App Store) reads one cache
@@ -20,6 +26,37 @@ permissions:
   contents: read
 
 jobs:
+  # The tag names the version the programs will say they are.
+  version:
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: The tag is the version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: bash dist/check_release_tag.sh "$TAG"
+
+  # CI on the tagged commit, waited for.
+  ci:
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: CI has passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: bash dist/wait_for_ci.sh "$REPO" "$SHA"
+
   linux:
     runs-on: ubuntu-22.04
     steps:
@@ -90,7 +127,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [linux, windows, macos]
+    needs: [version, ci, linux, windows, macos]
     # By hand on main there is no tag to publish under.
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest

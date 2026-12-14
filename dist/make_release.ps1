@@ -2,7 +2,8 @@
 #
 # Result (always under dist/, not committed):
 #   dist/mimizan-<version>-x86_64-windows.zip
-#     mimizan.exe, mimizan-gui.exe, mimizan-compare.exe, cameras/, look/, README, license
+#     mimizan.exe, mimizan-gui.exe, mimizan-compare.exe, cameras/, look/, README, license,
+#     third-party/
 #   dist/mimizan-<version>-x64.msixupload
 #     the Store package (make_msix.ps1), which does not carry the loupe
 #     and is built again without the demosaics of others
@@ -67,6 +68,12 @@ Copy-Item -LiteralPath (Join-Path $ProjectDir "cameras") -Destination $Root -Rec
 Copy-Item -LiteralPath (Join-Path $ProjectDir "look") -Destination $Root -Recurse
 foreach ($doc in @("README.md", "LICENSE")) {
     Copy-Item -LiteralPath (Join-Path $ProjectDir $doc) -Destination $Root
+}
+# The libraries of others the programs link, and the license text one of
+# them asks to travel with them.
+Copy-Item -LiteralPath (Join-Path $ProjectDir "dist\third-party") -Destination $Root -Recurse
+foreach ($rel in @("third-party\THIRD-PARTY.txt", "third-party\LGPL-2.1.txt", "LICENSE")) {
+    if (-not (Test-Path -LiteralPath (Join-Path $Root $rel))) { throw "ERROR: $rel missing in the archive" }
 }
 
 $Dist = Join-Path $ProjectDir "dist"

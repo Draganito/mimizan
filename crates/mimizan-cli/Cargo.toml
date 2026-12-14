@@ -76,4 +76,5 @@ assets = [
     ["../../dist/icons/mimizan-256.png", "usr/share/icons/hicolor/256x256/apps/mimizan.png", "644"],
     ["../../README.md", "usr/share/doc/mimizan/", "644"],
     ["../../LICENSE", "usr/share/doc/mimizan/LICENSE.txt", "644"],
+    ["../../dist/third-party/*.txt", "usr/share/doc/mimizan/third-party/", "644"],
 ]
