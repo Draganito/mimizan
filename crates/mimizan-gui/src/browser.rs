@@ -872,6 +872,10 @@ pub struct Persisted {
     pub strip_negative_plate: Option<bool>,
     /// Docked windows open: 0 Negative, 1 Print, 2 Enlarger. `None` means all.
     pub panels: Option<[bool; 3]>,
+    /// The quick guide stands in the Negative window while a picture is
+    /// open. `None` on a fresh install means yes: it stays beside the
+    /// first pictures until it is put away once.
+    pub guide: Option<bool>,
     /// Height of the strip panel in points (the user drags its top edge).
     pub strip_height: Option<f32>,
     /// The process a file opens in when it has no recipe: the plate

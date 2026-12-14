@@ -29,6 +29,7 @@ mod drives;
 mod edit;
 mod filter_strip;
 mod fuji;
+mod guide;
 mod histogram;
 mod lamp_bar;
 mod paper_strip;

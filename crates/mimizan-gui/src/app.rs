@@ -1024,6 +1024,9 @@ pub struct App {
     shared_recipe_owed: bool,
     sort: Sort,
     show_strip: bool,
+    /// The quick guide stands in the Negative window in place of the
+    /// negative. Without a picture it stands there whatever this says.
+    help: bool,
     /// Strip tiles inverted (the film), not the print: one choice per
     /// process, monochrome and plate.
     strip_negative: bool,
@@ -1453,6 +1456,7 @@ impl App {
             shared_recipe_owed: false,
             sort: persisted.sort,
             show_strip: persisted.strip.unwrap_or(true),
+            help: persisted.guide.unwrap_or(true),
             strip_negative: persisted.strip_negative.unwrap_or(true),
             strip_negative_plate: persisted.strip_negative_plate.unwrap_or(false),
             plate_default: persisted.plate.unwrap_or(false),
@@ -1649,6 +1653,7 @@ impl App {
             strip_negative: Some(self.strip_negative),
             strip_negative_plate: Some(self.strip_negative_plate),
             panels: Some(self.panels),
+            guide: Some(self.help),
             strip_height: Some(self.strip_height),
             plate: Some(self.plate_default),
             bayer_amaze: Some(self.bayer_amaze),
@@ -4632,6 +4637,8 @@ impl App {
             ui.set_min_height(toolbar::ROW_H);
             self.toolbar_windows(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                self.toolbar_help(ui);
+                toolbar::sep(ui);
                 ui.add_enabled_ui(editing, |ui| self.toolbar_history(ui));
                 ui.add_space(8.0);
                 // The note takes only what is left and is cut, never painted over the controls.
@@ -4657,6 +4664,45 @@ impl App {
                 }
             });
         });
+    }
+
+    /// The quick guide is what the Negative window shows: asked for, or
+    /// because there is no picture to show the negative of.
+    ///
+    /// A window that photographs itself for a document shows the negative,
+    /// whatever the settings say, unless `MIMIZAN_SCREENSHOT_GUIDE` asks
+    /// for the guide. The settings keep what they said.
+    fn guide_shown(&self) -> bool {
+        let help = if self.screenshot_to.is_some() {
+            std::env::var_os("MIMIZAN_SCREENSHOT_GUIDE").is_some()
+        } else {
+            self.help
+        };
+        guide_stands(help, self.session.is_some())
+    }
+
+    /// *Help* and F1: the guide into the Negative window, opening that
+    /// window if it is closed, or the negative back into it.
+    fn toggle_help(&mut self) {
+        let (help, window) = help_toggled(self.help, self.session.is_some(), self.panels[0]);
+        self.help = help;
+        self.panels[0] = window;
+        self.persist();
+    }
+
+    /// The way to the guide, at the right end where help is looked for.
+    fn toolbar_help(&mut self, ui: &mut egui::Ui) {
+        let up = self.panels[0] && !self.waiting[0] && self.guide_shown();
+        if ui
+            .add(Chip::toggle("Help", up))
+            .on_hover_text(
+                "The quick guide (F1): the way from the file to the print in four steps. It stands in \
+                 the Negative window, beside the picture, until it is put away.",
+            )
+            .clicked()
+        {
+            self.toggle_help();
+        }
     }
 
     fn toolbar_windows(&mut self, ui: &mut egui::Ui) {
@@ -5089,29 +5135,36 @@ impl App {
         }
     }
 
+    /// The quick guide in the Negative window. With a picture open, the
+    /// way back to the negative stands under it. Without one, the box
+    /// for the graphics card does: an X-Trans file is demosaiced as it
+    /// is first opened, so the box is here before there is a file.
+    fn guide_panel(&mut self, ui: &mut egui::Ui) {
+        crate::guide::show(ui, COMMAND_KEY);
+        ui.add_space(8.0);
+        if self.session.is_some() {
+            if ui
+                .button("Show the negative")
+                .on_hover_text("Put the guide away. Help or F1 brings it back.")
+                .clicked()
+            {
+                self.toggle_help();
+            }
+        } else {
+            ui.separator();
+            ui.add_space(4.0);
+            self.card_box(ui);
+        }
+    }
+
     /// Left panel: what the file is, the histograms, the development
     /// settings that recompute the negative, the log, the cores.
     fn analysis_panel(&mut self, ui: &mut egui::Ui) {
-        let Some(s) = self.session.clone() else {
-            ui.label("Open a RAW file or drop it here.");
-            ui.add_space(8.0);
-            // The sentences on the demosaics of others are in the build
-            // that has them.
-            let mut text = String::from("Bayer sensors: Nikon Z f (NEF) and other rawler-supported cameras, in either process, the monochrome negative or the three-colour plate. Monochrome sensors (DNG without CFA) pass through without separation, and so does a linear DNG, which has its three channels already. A Fuji X-Trans RAF is written out as that kind of DNG the first time it is opened.");
-            #[cfg(feature = "ports")]
-            text.push_str(" The demosaic is this program's own, and Markesteijn is the other reading, in Development: 1-pass or 3-pass, and on the 3-pass a false-colour suppression from 0 to 5. Switching writes that same DNG again, once the control is released.");
-            #[cfg(not(feature = "ports"))]
-            text.push_str(" The demosaic is this program's own.");
-            text.push_str(" A Bayer file opens on the separation, the bands measured for a pixel-sharp picture, every pixel a sum of photosites. That is the only separation.");
-            #[cfg(feature = "ports")]
-            text.push_str(" *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic* and *DHT demosaic* are there so a Bayer file can be set beside the separation, and if you would rather take a demosaicer's path. One of them can be on, and they stay off until one is turned on. Nothing is written beside the RAW.");
-            ui.label(RichText::new(text).weak());
-            // An X-Trans file is demosaiced as it is first opened: the
-            // box is here before there is a file.
-            ui.add_space(8.0);
-            self.card_box(ui);
+        if self.guide_shown() {
+            self.guide_panel(ui);
             return;
-        };
+        }
+        let Some(s) = self.session.clone() else { return };
         let n = &s.negative;
         let info = &n.info;
         // Value cells never widen the panel: long text is elided (the full
@@ -7102,6 +7155,16 @@ impl App {
                     egui::FontId::proportional(28.0),
                     Color32::from_gray(90),
                 );
+                // Where to begin, for whoever closed the guide.
+                if self.busy.is_none() {
+                    painter.text(
+                        stage.center() + Vec2::new(0.0, 30.0),
+                        egui::Align2::CENTER_CENTER,
+                        "Drop a RAW file here, or press Film strip.",
+                        egui::FontId::proportional(14.0),
+                        Color32::from_gray(120),
+                    );
+                }
             }
             return;
         };
@@ -9287,7 +9350,8 @@ impl App {
         let mut open = self.panels;
         let mut hide = [false; 3];
         if let Some(r) = docks.left {
-            hide[0] = show_dock(ui, "dock-negative", r, "Negative", None, |ui| {
+            let title = if self.guide_shown() { "Quick guide" } else { "Negative" };
+            hide[0] = show_dock(ui, "dock-negative", r, title, None, |ui| {
                 negative_body(ui, |ui| self.analysis_panel(ui));
             })
             .0;
@@ -9425,6 +9489,9 @@ impl App {
                 self.paste_look();
             }
         }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1)) {
+            self.toggle_help();
+        }
         let numbered = ctx.input_mut(panel_keys);
         if numbered.contains(&true) {
             for (shown, pressed) in self.panels.iter_mut().zip(numbered) {
@@ -9453,6 +9520,62 @@ impl App {
             if redo {
                 self.redo();
             }
+        }
+    }
+}
+
+/// Whether the Negative window shows the quick guide: when it was asked
+/// for, and whenever there is no picture, whose negative it would show.
+fn guide_stands(help: bool, picture: bool) -> bool {
+    help || !picture
+}
+
+/// *Help* pressed: `(help, window)` after it, from what they were, with
+/// `window` the Negative window being open. Where the guide is up it is
+/// put away: the negative comes back, or, without a picture, the window
+/// closes. Where it is not up it comes up, and the window opens for it.
+fn help_toggled(help: bool, picture: bool, window: bool) -> (bool, bool) {
+    if window && guide_stands(help, picture) {
+        (false, picture)
+    } else {
+        (true, true)
+    }
+}
+
+#[cfg(test)]
+mod guide_tests {
+    use super::{guide_stands, help_toggled};
+
+    /// Without a picture the Negative window has the guide and nothing
+    /// else. With one it has the negative, until the guide is asked for.
+    #[test]
+    fn the_guide_stands_where_there_is_no_picture_or_it_was_asked_for() {
+        assert!(guide_stands(false, false));
+        assert!(guide_stands(true, false));
+        assert!(guide_stands(true, true));
+        assert!(!guide_stands(false, true));
+    }
+
+    /// Help brings the guide up beside the picture and opens the window
+    /// for it; pressed again, the negative is back and the window stays.
+    /// Without a picture there is no negative to go back to: the window
+    /// closes, and Help opens it again.
+    #[test]
+    fn help_brings_the_guide_and_puts_it_away() {
+        // A picture, the negative shown: the guide comes.
+        assert_eq!(help_toggled(false, true, true), (true, true));
+        // And goes: the negative is back in the open window.
+        assert_eq!(help_toggled(true, true, true), (false, true));
+        // The window closed, whatever it would show: it opens on the guide.
+        assert_eq!(help_toggled(false, true, false), (true, true));
+        assert_eq!(help_toggled(true, true, false), (true, true));
+        // No picture: the guide is up, so the window closes, and opens again.
+        assert_eq!(help_toggled(false, false, true), (false, false));
+        assert_eq!(help_toggled(false, false, false), (true, true));
+        // Twice is where it began, with a picture and an open window.
+        for help in [false, true] {
+            let (once, window) = help_toggled(help, true, true);
+            assert_eq!(help_toggled(once, true, window), (help, true));
         }
     }
 }
