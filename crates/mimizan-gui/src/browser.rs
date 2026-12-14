@@ -15,7 +15,6 @@
 
 use mimizan_core::calib::CameraFile;
 use mimizan_core::decode::Exposure;
-use mimizan_core::pipeline;
 use mimizan_core::plate::{PlateFilters, PlateSpace};
 use mimizan_core::thumb::{binned, browser_plate, Thumb};
 use serde::{Deserialize, Serialize};
@@ -739,14 +738,12 @@ fn make_thumb(job: &ThumbJob, cache: Option<&Path>, cameras_dir: &Path) -> Resul
             ));
         }
     }
-    // A 6×6 mosaic is demosaiced for the tile, the same reading an open
-    // uses, and the file is left as it is. The tile is cached afterwards.
+    // A 6×6 mosaic is not demosaiced for the tile: that is the half
+    // minute and the memory of an open, for every file of the folder. Its
+    // cells of one tile are binned like any mosaic, and the samples read
+    // are the ones the check above counted.
     let mosaic = mimizan_cli::xtrans_dng::is_mosaic(&job.path);
-    let frame = if mosaic {
-        mimizan_cli::xtrans_dng::open_frame(&job.path, mimizan_cli::xtrans_dng::Reading::Own, &|_| {})?
-    } else {
-        pipeline::decode(&job.path).map_err(|e| e.to_string())?
-    };
+    let (frame, (width, height)) = mimizan_cli::xtrans_dng::open_small(&job.path)?;
     let wb = frame.wb_as_shot.unwrap_or([1.0; 3]);
     let weights = CameraFile::find(cameras_dir, &frame.clean_make, &frame.clean_model)
         .and_then(|p| CameraFile::load(&p).ok())
@@ -757,8 +754,8 @@ fn make_thumb(job: &ThumbJob, cache: Option<&Path>, cameras_dir: &Path) -> Resul
         make: frame.clean_make.clone(),
         model: frame.clean_model.clone(),
         exposure: frame.exposure.clone(),
-        width: frame.crop.w,
-        height: frame.crop.h,
+        width,
+        height,
         xtrans: mosaic,
     };
     if let Some(d) = cache {

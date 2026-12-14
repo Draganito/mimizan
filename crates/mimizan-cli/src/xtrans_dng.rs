@@ -71,6 +71,26 @@ pub fn open_frame(path: &Path, reading: Reading, say: &dyn Fn(&str)) -> Result<R
     mimizan_core::pipeline::decode(path).map_err(|e| e.to_string())
 }
 
+/// The frame a small picture of the file is made from, and the size the
+/// file opens at. An X-Trans mosaic is not demosaiced for it: it comes as
+/// the means of its 6×6 cells, three channels at a sixth of the size, in
+/// the time the file takes to read. Anything else is the ordinary decode.
+pub fn open_small(path: &Path) -> Result<(RawFrame, (usize, usize)), String> {
+    if !is_mosaic(path) {
+        let frame = mimizan_core::pipeline::decode(path).map_err(|e| e.to_string())?;
+        let size = (frame.crop.w, frame.crop.h);
+        return Ok((frame, size));
+    }
+    let source = decode::raw_source(path).map_err(|e| e.to_string())?;
+    let (img, exposure, exif_orientation) =
+        decode::guarded(|| read_image(&source)).map_err(|e| e.to_string())?;
+    let cells = convert::cells(&img)?;
+    let size = (cells.frame.width, cells.frame.height);
+    let frame =
+        rgb_frame(&img, cells.width, cells.height, cells.data, cells.balance, exposure, exif_orientation)?;
+    Ok((frame, size))
+}
+
 fn demosaic(path: &Path, reading: Reading, say: &dyn Fn(&str)) -> Result<RawFrame, String> {
     say("reading the X-Trans mosaic");
     let source = decode::raw_source(path).map_err(|e| e.to_string())?;
@@ -282,6 +302,50 @@ mod tests {
         assert!(is_mosaic(&repo("docs/xtrans/pixel/raw/kodim01.dng")));
         assert!(!is_mosaic(&repo("docs/bayer/pixel/raw/kodim01.dng")));
         assert!(!is_mosaic(std::path::Path::new("no-such-file.dng")));
+    }
+
+    /// The small picture of an X-Trans mosaic is its cells, without a
+    /// demosaic: a sixth of the frame, three channels, and the colours of
+    /// the same picture's Bayer mosaic binned as far.
+    #[test]
+    fn an_xtrans_mosaic_is_small_without_a_demosaic() {
+        let t = std::time::Instant::now();
+        let (small, size) = open_small(&repo("docs/xtrans/pixel/raw/kodim01.dng")).unwrap();
+        assert!(t.elapsed().as_secs() < 20, "took {:?}", t.elapsed());
+        assert_eq!(small.kind, SensorKind::Rgb);
+        assert_eq!((small.width, small.height), (size.0 / 6, size.1 / 6));
+        assert!(size.0 > 760 && size.0 <= 768 && size.1 > 504 && size.1 <= 512, "{size:?}");
+        let RawData::Integer(data) = &small.data else { panic!("not whole numbers") };
+        assert_eq!(data.len(), small.width * small.height * 3);
+        let mean = |c: usize| {
+            data.iter().skip(c).step_by(3).map(|v| f64::from(*v)).sum::<f64>()
+                / (small.width * small.height) as f64
+                / f64::from(WHITE)
+        };
+        // The same picture as a Bayer mosaic: the mean of each colour's
+        // photosites.
+        let (bayer, _) = open_small(&repo("docs/bayer/pixel/raw/kodim01.dng")).unwrap();
+        let SensorKind::Bayer(phase) = bayer.kind else { panic!("not a Bayer mosaic") };
+        let mut sum = [0.0; 3];
+        let mut n = [0.0; 3];
+        for y in 0..bayer.height {
+            for x in 0..bayer.width {
+                let c = match phase.color_at(x, y) {
+                    mimizan_core::cfa::Color::R => 0,
+                    mimizan_core::cfa::Color::G => 1,
+                    mimizan_core::cfa::Color::B => 2,
+                };
+                let range = bayer.white_at(x, y) - bayer.black_at(x, y);
+                sum[c] += (bayer.data.get(y * bayer.width + x) - bayer.black_at(x, y)) / range;
+                n[c] += 1.0;
+            }
+        }
+        // The two mosaics have their red, green and blue photosites in
+        // different places of the picture, so the means differ a little.
+        for c in 0..3 {
+            let want = sum[c] / n[c];
+            assert!((mean(c) - want).abs() < 0.03 * want, "colour {c}: {} for {want}", mean(c));
+        }
     }
 
     #[test]

@@ -184,6 +184,125 @@ pub fn bank(prior: Prior) -> Vec<Prior> {
     priors
 }
 
+/// The file's levels: white, and black for every photosite of its tile.
+struct Levels {
+    white: f64,
+    /// The mean of `blacks`.
+    black: f64,
+    blacks: Vec<f64>,
+    width: usize,
+    height: usize,
+}
+
+impl Levels {
+    /// Black at photosite `x`, `y` of the file.
+    fn at(&self, x: usize, y: usize) -> f64 {
+        self.blacks[(y % self.height) * self.width + x % self.width]
+    }
+}
+
+/// The file's photosites as it holds them, and its levels.
+fn mosaic_of(img: &RawImage) -> Result<(&[u16], Levels), String> {
+    let RawImageData::Integer(raw) = &img.data else {
+        return Err("the mosaic is not in whole numbers".into());
+    };
+    if img.cpp != 1 || raw.len() != img.width * img.height {
+        return Err("the mosaic does not have one value per photosite".into());
+    }
+    let white = f64::from(*img.whitelevel.0.first().ok_or("the file gives no white level")?);
+    // The black level may differ from photosite to photosite of its tile.
+    let levels = &img.blacklevel;
+    if levels.cpp != 1 || levels.levels.len() != levels.width * levels.height || levels.levels.is_empty() {
+        return Err("the file's black levels are not per photosite".into());
+    }
+    let blacks: Vec<f64> = levels.levels.iter().map(|l| f64::from(l.as_f32())).collect();
+    let black = blacks.iter().sum::<f64>() / blacks.len() as f64;
+    if !(white.is_finite() && black.is_finite() && white > black && black >= 0.0 && white <= 65535.0) {
+        return Err(format!("black {black} and white {white} are no range"));
+    }
+    Ok((raw, Levels { white, black, blacks, width: levels.width, height: levels.height }))
+}
+
+/// The camera's balance, green at 1, where the file gives one.
+fn file_balance(img: &RawImage) -> Option<[f64; 3]> {
+    let from_file = [img.wb_coeffs[0], img.wb_coeffs[1], img.wb_coeffs[2]].map(f64::from);
+    from_file
+        .iter()
+        .all(|v| v.is_finite() && *v > 0.0)
+        .then(|| [from_file[0] / from_file[1], 1.0, from_file[2] / from_file[1]])
+}
+
+/// What [`cells`] gives: the frame at a sixth of its size.
+#[derive(Clone, Debug)]
+pub struct Cells {
+    /// Cells across and down: a sixth of the frame, whole cells only.
+    pub width: usize,
+    pub height: usize,
+    /// Red, green and blue of every cell, row by row, as
+    /// [`Developed::data`] holds them: not balanced, 0 at black to [`WHITE`].
+    pub data: Vec<u16>,
+    /// As [`Developed::balance`].
+    pub balance: [f64; 3],
+    /// The frame [`develop`] would give, which is the picture's size.
+    pub frame: Frame,
+}
+
+/// The frame without a demosaic, for a small picture of the file: every
+/// cell of six by six photosites is the mean of its eight red, its twenty
+/// green and its eight blue ones. A cell holds every colour, so the mean
+/// needs nothing between the photosites worked out; what it cannot show
+/// is anything finer than a cell. It takes the time of reading the file
+/// and holds no more than the file's photosites.
+pub fn cells(img: &RawImage) -> Result<Cells, String> {
+    let frame = frame_of(img)?;
+    let (raw, levels) = mosaic_of(img)?;
+    let (width, height, data, means) = cells_of(raw, img.width, &frame, &levels);
+    let balance = file_balance(img).unwrap_or_else(|| {
+        let mean = means.map(|v| v.max(1e-6));
+        [mean[1] / mean[0], 1.0, mean[1] / mean[2]]
+    });
+    Ok(Cells { width, height, data, balance, frame })
+}
+
+/// The cells of `frame` in `raw`, which is `stride` photosites wide, and
+/// the mean of each colour over all of them, 0 at black and 1 at white.
+fn cells_of(
+    raw: &[u16],
+    stride: usize,
+    frame: &Frame,
+    levels: &Levels,
+) -> (usize, usize, Vec<u16>, [f64; 3]) {
+    let (cw, ch) = (frame.width / 6, frame.height / 6);
+    let range = levels.white - levels.black;
+    let mut data = vec![0u16; cw * ch * 3];
+    let sums = data
+        .par_chunks_mut(3 * cw.max(1))
+        .enumerate()
+        .map(|(cy, row)| {
+            let mut line = [0.0; 3];
+            for (cx, px) in row.chunks_mut(3).enumerate() {
+                let mut sum = [0.0; 3];
+                let mut n = [0.0; 3];
+                for y in 6 * cy..6 * cy + 6 {
+                    for x in 6 * cx..6 * cx + 6 {
+                        let (fx, fy) = (frame.x + x, frame.y + y);
+                        let c = frame.tile.color_at(x as isize, y as isize) as usize;
+                        sum[c] += (f64::from(raw[fy * stride + fx]) - levels.at(fx, fy)) / range;
+                        n[c] += 1.0;
+                    }
+                }
+                for c in 0..3 {
+                    let mean = sum[c] / n[c];
+                    line[c] += mean;
+                    px[c] = (mean * f64::from(WHITE)).round().clamp(0.0, f64::from(WHITE)) as u16;
+                }
+            }
+            line
+        })
+        .reduce(|| [0.0; 3], |a, b| [a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
+    (cw, ch, data, sums.map(|s| s / (cw * ch).max(1) as f64))
+}
+
 /// The first step, and the graphics card it was done on if `card` asked
 /// for one and one did it. Where the card does not do it, why is said,
 /// and the processor starts the step anew.
@@ -249,24 +368,9 @@ pub fn develop_watched(
     separated: &dyn Fn(f64),
 ) -> Result<Developed, String> {
     let frame = frame_of(img)?;
-    let RawImageData::Integer(raw) = &img.data else {
-        return Err("the mosaic is not in whole numbers".into());
-    };
-    if img.cpp != 1 || raw.len() != img.width * img.height {
-        return Err("the mosaic does not have one value per photosite".into());
-    }
-    let white = f64::from(*img.whitelevel.0.first().ok_or("the file gives no white level")?);
-    // The black level may differ from photosite to photosite of its tile.
-    let levels = &img.blacklevel;
-    if levels.cpp != 1 || levels.levels.len() != levels.width * levels.height || levels.levels.is_empty() {
-        return Err("the file's black levels are not per photosite".into());
-    }
-    let blacks: Vec<f64> = levels.levels.iter().map(|l| f64::from(l.as_f32())).collect();
-    let black_at = |x: usize, y: usize| blacks[(y % levels.height) * levels.width + x % levels.width];
-    let black = blacks.iter().sum::<f64>() / blacks.len() as f64;
-    if !(white.is_finite() && black.is_finite() && white > black && black >= 0.0 && white <= 65535.0) {
-        return Err(format!("black {black} and white {white} are no range"));
-    }
+    let (raw, levels) = mosaic_of(img)?;
+    let (white, black) = (levels.white, levels.black);
+    let black_at = |x: usize, y: usize| levels.at(x, y);
     let Frame { x: fx, y: fy, width: w, height: h, tile } = frame;
 
     // The photosites, 0 at black and 1 at white.
@@ -285,10 +389,10 @@ pub fn develop_watched(
         .sum();
 
     // The balance: the camera's, or the one that makes the frame grey.
-    let from_file = [img.wb_coeffs[0], img.wb_coeffs[1], img.wb_coeffs[2]].map(f64::from);
-    let balance_from_file = from_file.iter().all(|v| v.is_finite() && *v > 0.0);
-    let balance = if balance_from_file {
-        [from_file[0] / from_file[1], 1.0, from_file[2] / from_file[1]]
+    let from_file = file_balance(img);
+    let balance_from_file = from_file.is_some();
+    let balance = if let Some(balance) = from_file {
+        balance
     } else {
         let mut sums = [(0.0, 0.0); 3];
         for y in 0..h {
@@ -467,6 +571,45 @@ mod tests {
             }
         }
         assert!(frame(&sensor, (0, 0, 20, 400)).is_none());
+    }
+
+    /// Every cell is the mean of its own photosites of each colour, black
+    /// taken off, whatever the frame's corner; a photosite outside the
+    /// last whole cell is in none.
+    #[test]
+    fn a_cell_is_the_mean_of_its_photosites_of_each_colour() {
+        let sensor = XTile::from_name(FUJI).unwrap();
+        let (stride, rows) = (70, 52);
+        let f = frame(&sensor, (3, 2, 64, 47)).expect("a frame");
+        let levels = Levels { white: 1023.0, black: 64.0, blacks: vec![64.0], width: 1, height: 1 };
+        // Red, green and blue flat, each at its own level, and twice that
+        // in the cells of the right half.
+        let level = [200u16, 300, 150];
+        let mut raw = vec![0u16; stride * rows];
+        for y in 0..f.height {
+            for x in 0..f.width {
+                let c = f.tile.color_at(x as isize, y as isize) as usize;
+                let twice = x / 6 >= f.width / 12;
+                raw[(f.y + y) * stride + f.x + x] = if twice { 2 * level[c] } else { level[c] };
+            }
+        }
+        let (cw, ch, data, means) = cells_of(&raw, stride, &f, &levels);
+        assert_eq!((cw, ch), (f.width / 6, f.height / 6));
+        assert_eq!(data.len(), cw * ch * 3);
+        let want = |c: usize, twice: bool| {
+            let v = f64::from(if twice { 2 * level[c] } else { level[c] });
+            ((v - 64.0) / (1023.0 - 64.0) * f64::from(WHITE)).round()
+        };
+        for cy in 0..ch {
+            for cx in 0..cw {
+                for c in 0..3 {
+                    let got = f64::from(data[(cy * cw + cx) * 3 + c]);
+                    assert!((got - want(c, cx >= f.width / 12)).abs() <= 1.0, "cell {cx},{cy} colour {c}");
+                }
+            }
+        }
+        // Green stands above red and red above blue, as in the mosaic.
+        assert!(means[1] > means[0] && means[0] > means[2], "{means:?}");
     }
 
     #[test]
