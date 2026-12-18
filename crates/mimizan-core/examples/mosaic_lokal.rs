@@ -369,33 +369,16 @@ fn around(num: &[f64], den: &[f64], nx: usize, ny: usize, reach: isize) -> Vec<f
 impl Pic {
     fn new(rgb: &Rgb, noise: NoiseModel, stem: &str, kind: usize) -> Pic {
         let mosaic = kodak::mosaic_rgb(rgb, BayerPhase::RGGB, noise, stem).mosaic;
-        Pic::of(&rgb.luminance(), &mosaic, stem, kind, &|_, _| true)
+        Pic::of(&rgb.luminance(), &mosaic, stem, kind)
     }
 
-    /// An RGGB mosaic against the luminance it should give. Only the cells
-    /// `counts` names are judged.
-    fn of(
-        truth: &Plane,
-        mosaic: &Mosaic,
-        stem: &str,
-        kind: usize,
-        counts: &dyn Fn(std::ops::Range<usize>, std::ops::Range<usize>) -> bool,
-    ) -> Pic {
+    /// An RGGB mosaic against the luminance it should give.
+    fn of(truth: &Plane, mosaic: &Mosaic, stem: &str, kind: usize) -> Pic {
         let phase = BayerPhase::RGGB;
         let (w, h) = (truth.width, truth.height);
         let (nx, ny) = (cells(w), cells(h));
-        let mut sse = sets().map(|p| cell_sse(&separate_dubois(mosaic, phase, &p).lum, truth, nx, ny));
-        let mut n = 0.0;
-        for cy in 0..ny {
-            for cx in 0..nx {
-                let (xs, ys) = (cell_span(cx, nx, w), cell_span(cy, ny, h));
-                if counts(xs.clone(), ys.clone()) {
-                    n += (xs.len() * ys.len()) as f64;
-                } else {
-                    sse.iter_mut().for_each(|s| s[cy * nx + cx] = 0.0);
-                }
-            }
-        }
+        let sse = sets().map(|p| cell_sse(&separate_dubois(mosaic, phase, &p).lum, truth, nx, ny));
+        let n = ((w - 2 * BORDER) * (h - 2 * BORDER)) as f64;
         let b = blocks(mosaic, nx, ny);
         let (shared, across): (f64, f64) = (b.shared.iter().sum(), b.across.iter().sum());
         let whole = if across > 0.0 { shared / across } else { f64::NAN };
@@ -405,6 +388,39 @@ impl Pic {
         }
         let spread = around(&b.far, &b.near, nx, ny, 1);
         Pic { stem: stem.to_string(), kind, n, nx, ny, sse, whole, steps, spread }
+    }
+
+    /// The same picture of `w`×`h` pixels, judged only in the cells
+    /// `counts` names.
+    fn only(
+        &self,
+        w: usize,
+        h: usize,
+        counts: &dyn Fn(std::ops::Range<usize>, std::ops::Range<usize>) -> bool,
+    ) -> Pic {
+        let mut sse = self.sse.clone();
+        let mut n = 0.0;
+        for cy in 0..self.ny {
+            for cx in 0..self.nx {
+                let (xs, ys) = (cell_span(cx, self.nx, w), cell_span(cy, self.ny, h));
+                if counts(xs.clone(), ys.clone()) {
+                    n += (xs.len() * ys.len()) as f64;
+                } else {
+                    sse.iter_mut().for_each(|s| s[cy * self.nx + cx] = 0.0);
+                }
+            }
+        }
+        Pic {
+            stem: self.stem.clone(),
+            kind: self.kind,
+            n,
+            nx: self.nx,
+            ny: self.ny,
+            sse,
+            whole: self.whole,
+            steps: self.steps.clone(),
+            spread: self.spread.clone(),
+        }
     }
 
     fn total(&self, set: usize) -> f64 {
@@ -997,7 +1013,8 @@ fn print_shift(names: &[PathBuf], rules: &[Rule]) {
     }
     print!(" {:>14} {:>12}  ", "picture's best", "cell's best");
     println!("{:>8} {:>7} {:>7}", "ring", "open", "soft");
-    let mut means: [Vec<Vec<f64>>; 3] = Default::default();
+    let mut rows: [Vec<Vec<f64>>; 3] = Default::default();
+    let mut still_share = Vec::new();
     for name in names {
         let exposure = match Exposure::read(name) {
             Ok(e) => e,
@@ -1022,11 +1039,8 @@ fn print_shift(names: &[PathBuf], rules: &[Rule]) {
                     ys.clone()
                         .all(|y| xs.clone().all(|x| exposure.still[(y0 + y) * exposure.w + x0 + x] == 255))
                 };
-                [
-                    Pic::of(&truth, &mosaic, &stem, 0, &still),
-                    Pic::of(&truth, &mosaic, &stem, 0, &|_, _| true),
-                    Pic::of(&truth, &scene, &stem, 0, &still),
-                ]
+                let all = Pic::of(&truth, &mosaic, &stem, 0);
+                [all.only(tw, th, &still), all, Pic::of(&truth, &scene, &stem, 0).only(tw, th, &still)]
             })
             .collect();
         let judged = |k: usize| tiles.iter().map(|t| &t[k]).filter(|p| p.n > 0.0).collect::<Vec<&Pic>>();
@@ -1061,16 +1075,55 @@ fn print_shift(names: &[PathBuf], rules: &[Rule]) {
                 }
                 println!();
             }
-            means[k].push(row);
+            rows[k].push(row);
+        }
+        still_share.push(pixels(0) / pixels(1));
+    }
+    let all: Vec<usize> = (0..still_share.len()).collect();
+    let half: Vec<usize> = all.iter().copied().filter(|&i| still_share[i] >= HALF).collect();
+    print_shift_over("the exposures", &rows, &all);
+    if half.len() < all.len() {
+        print_shift_over("the exposures with half of their cells still", &rows, &half);
+    }
+}
+
+/// The share of its cells an exposure must have held still in to be among
+/// those the second summary of `--shift` is taken over.
+const HALF: f64 = 0.5;
+
+/// What `--shift` says of the exposures `of` together: the mean of every
+/// row, and of the row `exposure` the median, the ends and how many fall.
+fn print_shift_over(title: &str, rows: &[Vec<Vec<f64>>; 3], of: &[usize]) {
+    if of.len() < 2 {
+        return;
+    }
+    println!("mean of {title}, {} of them:", of.len());
+    let columns = rows[0][0].len();
+    for (label, rows) in JUDGED.iter().zip(rows) {
+        let row: Vec<f64> = (0..columns).map(|k| mean(of.iter().map(|&i| rows[i][k]))).collect();
+        print_raw_row(&format!("  {label}"), &row);
+    }
+    let sorted: Vec<Vec<f64>> = (0..columns)
+        .map(|k| {
+            let mut v: Vec<f64> = of.iter().map(|&i| rows[0][i][k]).collect();
+            v.sort_by(f64::total_cmp);
+            v
+        })
+        .collect();
+    let n = of.len();
+    let row = |f: &dyn Fn(&[f64]) -> f64| sorted.iter().map(|v| f(v)).collect::<Vec<f64>>();
+    println!("`{}` of {title}:", JUDGED[0]);
+    print_raw_row("  median", &row(&|v| (v[(n - 1) / 2] + v[n / 2]) / 2.0));
+    print_raw_row("  lowest", &row(&|v| v[0]));
+    print_raw_row("  highest", &row(&|v| v[n - 1]));
+    print!("  that fall:");
+    let labels = COLUMNS.iter().chain(&["picture's best", "cell's best", "ring", "open", "soft"]);
+    for (label, v) in labels.zip(&sorted[2..]) {
+        if !label.ends_with("best") {
+            print!("  {label} {}", v.iter().filter(|&&g| g < -MOVED).count());
         }
     }
-    if means[0].len() > 1 {
-        println!("mean of the exposures:");
-        for (label, rows) in JUDGED.iter().zip(&means) {
-            let row: Vec<f64> = (0..rows[0].len()).map(|k| mean(rows.iter().map(|r| r[k]))).collect();
-            print_raw_row(&format!("  {label}"), &row);
-        }
-    }
+    println!();
 }
 
 fn print_raw_row(label: &str, row: &[f64]) {
