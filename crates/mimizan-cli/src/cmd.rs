@@ -6,6 +6,7 @@ use anyhow::{bail, Context, Result};
 use mimizan_core::calib::CameraFile;
 use mimizan_core::cfa::BayerPhase;
 use mimizan_core::decode::{RawlerDecoder, SensorKind};
+use mimizan_core::dubois::Bands;
 use mimizan_core::icc::GrayTrc;
 use mimizan_core::ingest::{ingest, IngestParams, WhiteBalance};
 use mimizan_core::mix::{ColorFilter, WeightSpace, Weights};
@@ -27,6 +28,8 @@ pub struct NegativeArgs {
     pub camera: Option<PathBuf>,
     /// `None` is the recipe's mode, else the default.
     pub mask: Option<String>,
+    /// `None` is the recipe's set of bands, else the default.
+    pub bands: Option<String>,
     pub weights: Option<String>,
     pub weights_space: String,
     pub filter: Option<String>,
@@ -124,12 +127,23 @@ pub fn parse_mask(s: &str) -> Result<MaskMode> {
     }
 }
 
-/// Tell the user when `--cutoff` or `--rounds` were given but the chosen
-/// mask mode does not read them.
+/// `pixel-sharp` or `open`.
+pub fn parse_bands(s: &str) -> Result<Bands> {
+    Bands::parse(s).ok_or_else(|| {
+        let names: Vec<&str> = Bands::ALL.iter().map(|b| b.name()).collect();
+        anyhow::anyhow!("unknown bands '{s}' ({})", names.join("|"))
+    })
+}
+
+/// Tell the user when `--cutoff`, `--rounds` or `--bands` were given but
+/// the chosen mask mode does not read them.
 pub fn warn_inert_flags(p: &SeparateParams, cutoff: f64, rounds: usize) {
     let d = SeparateParams::default();
     if p.mask == MaskMode::Dubois && cutoff != d.cutoff {
-        warn!("--cutoff has no effect with --mask dubois (its bands are fixed)");
+        warn!("--cutoff has no effect with --mask dubois (--bands names its bands)");
+    }
+    if p.mask != MaskMode::Dubois && p.dubois != d.dubois {
+        warn!("the bands are those of --mask dubois and have no effect with another mask");
     }
     if p.mask != MaskMode::Adaptive && rounds != d.rounds_max {
         warn!("--rounds has no effect without --mask adaptive");
@@ -220,10 +234,13 @@ pub fn negative(a: &NegativeArgs) -> Result<()> {
         })
         .transpose()?;
     let develop = recipe.as_ref().and_then(|r| r.develop);
-    if let Some(d) = develop.filter(|_| a.wb.is_none() || a.mask.is_none()) {
+    if let Some(d) = develop.filter(|_| a.wb.is_none() || a.mask.is_none() || a.bands.is_none()) {
         info!(
-            "recipe development: white balance {:?}, mask {:?}, pixel-sharp {}",
-            d.wb, d.mask, d.pixel_sharp
+            "recipe development: white balance {:?}, mask {:?}, pixel-sharp {}, bands {}",
+            d.wb,
+            d.mask,
+            d.pixel_sharp,
+            d.bands.name()
         );
     }
     let develop = develop.unwrap_or_default();
@@ -234,13 +251,15 @@ pub fn negative(a: &NegativeArgs) -> Result<()> {
         Some(wb) => parse_wb(wb)?,
         None => develop.wb,
     };
-    if let Some(mask) = &a.mask {
-        params.separate.mask = parse_mask(mask)?;
-    } else {
-        let separate = develop.separate_params();
-        params.separate.mask = separate.mask;
-        params.separate.dubois = separate.dubois;
+    params.separate.mask = match &a.mask {
+        Some(mask) => parse_mask(mask)?,
+        None => develop.separate_params().mask,
     };
+    params.separate.dubois = match &a.bands {
+        Some(bands) => parse_bands(bands)?,
+        None => develop.bands,
+    }
+    .params();
     params.separate.cutoff = a.cutoff;
     params.separate.rounds_max = a.rounds;
     warn_inert_flags(&params.separate, a.cutoff, a.rounds);

@@ -715,13 +715,13 @@ fn open(
         }
     });
     let develop = develop_for_open(own, path, || recipe_beside(path));
-    // A Bayer file separates with the one set of bands. A demosaic that
-    // ran has three channels already. An X-Trans file has no Bayer
-    // separation.
+    // A Bayer file separates with the Dubois mask and the bands its
+    // development names. A demosaic that ran has three channels already,
+    // and an X-Trans file has no Bayer separation: neither has bands.
     let develop = if matches!(frame.kind, SensorKind::Bayer(_)) {
         develop.with_pixel_sharp(true)
     } else {
-        mimizan_core::recipe::Develop { pixel_sharp: false, ..develop }
+        mimizan_core::recipe::Develop { pixel_sharp: false, bands: Default::default(), ..develop }
     };
     let mut session =
         develop_frame(path.to_path_buf(), frame, decode_ms, camera_file, camera_file_path, develop, status)?;
@@ -2194,9 +2194,13 @@ mod tests {
     fn a_file_opens_with_its_own_development() {
         use mimizan_core::ingest::WhiteBalance;
         use mimizan_core::separate::MaskMode;
-        let card =
-            Develop { wb: WhiteBalance::Manual([2.2, 1.0, 1.4]), mask: MaskMode::Off, pixel_sharp: false };
-        let gray = Develop { wb: WhiteBalance::GrayWorld, mask: MaskMode::Adaptive, pixel_sharp: false };
+        let card = Develop {
+            wb: WhiteBalance::Manual([2.2, 1.0, 1.4]),
+            mask: MaskMode::Off,
+            bands: mimizan_core::dubois::Bands::Open,
+            ..Develop::default()
+        };
+        let gray = Develop { wb: WhiteBalance::GrayWorld, mask: MaskMode::Adaptive, ..Develop::default() };
         let beside = || Some(Recipe { develop: Some(gray), ..Recipe::on_paper() });
         let (raw, dng) = (Path::new("/f/a.nef"), Path::new("/f/a.mimizan.dng"));
         assert_eq!(develop_for_open(None, raw, || None), Develop::default());

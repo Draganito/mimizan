@@ -9,6 +9,7 @@
 //! 16-bit files; that is why the export never needs to see the history.
 
 use crate::burn::Stroke;
+use crate::dubois::Bands;
 use crate::error::{Error, Result};
 use crate::ingest::WhiteBalance;
 use crate::mix::Weights;
@@ -287,7 +288,8 @@ pub struct Recipe {
 /// depend on before the mix. In the file `wb` is `"as-shot"`,
 /// `"gray-world"`, `"none"` or the three multipliers `[r, g, b]`, and
 /// `mask` is `"dubois"`, `"adaptive"` or `"off"`, the words of the
-/// command's `--wb` and `--mask`.
+/// command's `--wb` and `--mask`. `bands` is `"pixel-sharp"` or `"open"`,
+/// the words of `--bands`, and is written only when it is not the first.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Develop {
@@ -298,10 +300,15 @@ pub struct Develop {
     /// colour.
     #[serde(default = "Develop::default_mask", with = "mask_in_file")]
     pub mask: MaskMode,
-    /// Forces the Dubois mask. The bands are the one separation either way.
-    /// A file that does not say leaves it off.
+    /// Forces the Dubois mask. It does not choose the bands. A file that
+    /// does not say leaves it off.
     #[serde(default, skip_serializing_if = "is_false")]
     pub pixel_sharp: bool,
+    /// The set of bands the Dubois mask separates with. A file that does
+    /// not say has the pixel-sharp ones, and a program from before this
+    /// field refuses a recipe that names another set.
+    #[serde(default, skip_serializing_if = "Bands::is_default")]
+    pub bands: Bands,
 }
 
 fn is_false(v: &bool) -> bool {
@@ -312,7 +319,12 @@ impl Default for Develop {
     /// As shot, and the pixel-adaptive Dubois separation: what a file
     /// opens with and what `mimizan negative` does without flags.
     fn default() -> Self {
-        Self { wb: Self::default_wb(), mask: Self::default_mask(), pixel_sharp: false }
+        Self {
+            wb: Self::default_wb(),
+            mask: Self::default_mask(),
+            pixel_sharp: false,
+            bands: Bands::default(),
+        }
     }
 }
 
@@ -336,8 +348,8 @@ impl Develop {
         Ok(())
     }
 
-    /// This development with the Dubois mask forced on. The bands are the
-    /// one separation either way. Off leaves the mask and clears the flag.
+    /// This development with the Dubois mask forced on. The bands stay
+    /// the ones it names. Off leaves the mask and clears the flag.
     pub fn with_pixel_sharp(self, on: bool) -> Self {
         if on {
             Self { pixel_sharp: true, mask: MaskMode::Dubois, ..self }
@@ -346,13 +358,13 @@ impl Develop {
         }
     }
 
-    /// The separation this development asks for. One parameter set. The
-    /// flag forces the Dubois mask and does not select another set.
+    /// The separation this development asks for. The flag forces the
+    /// Dubois mask, and `bands` names the set that mask separates with.
     pub fn separate_params(&self) -> SeparateParams {
-        let mut p = SeparateParams { mask: self.mask, ..SeparateParams::default() };
+        let mut p =
+            SeparateParams { mask: self.mask, dubois: self.bands.params(), ..SeparateParams::default() };
         if self.pixel_sharp {
             p.mask = MaskMode::Dubois;
-            p.dubois = crate::dubois::DuboisParams::pixel_sharp();
         }
         p
     }
@@ -883,7 +895,12 @@ mod tests {
         // The default is what the command does without flags.
         assert_eq!(
             Develop::default(),
-            Develop { wb: WhiteBalance::AsShot, mask: MaskMode::Dubois, pixel_sharp: false }
+            Develop {
+                wb: WhiteBalance::AsShot,
+                mask: MaskMode::Dubois,
+                pixel_sharp: false,
+                bands: Bands::PixelSharp
+            }
         );
         // Every balance and every mode, in the command's words.
         let cases = [
@@ -897,7 +914,7 @@ mod tests {
             ),
         ];
         for (wb, mask, text) in cases {
-            let r = Recipe { develop: Some(Develop { wb, mask, pixel_sharp: false }), ..Recipe::default() };
+            let r = Recipe { develop: Some(Develop { wb, mask, ..Develop::default() }), ..Recipe::default() };
             r.validate().unwrap();
             let json = serde_json::to_string(&r).unwrap();
             assert!(json.contains(&format!(r#""develop":{text}"#)), "{json}");
@@ -916,8 +933,7 @@ mod tests {
         // A word that is none of them is refused, not read as a default.
         assert!(read(r#"{"wb":"daylight"}"#).is_err());
         assert!(read(r#"{"mask":"on"}"#).is_err());
-        // One separation. The flag forces the Dubois mask; it is not a
-        // second parameter set.
+        // The flag forces the Dubois mask; it does not choose the bands.
         assert!(!serde_json::to_string(&Develop::default()).unwrap().contains("pixel_sharp"));
         let sharp = Develop::default().with_pixel_sharp(true);
         let asked = serde_json::to_string(&sharp).unwrap();
@@ -928,6 +944,28 @@ mod tests {
         assert_eq!(sep.dubois, crate::dubois::DuboisParams::pixel_sharp());
         assert_eq!(sep.dubois, crate::dubois::DuboisParams::default());
         assert_eq!(Develop::default().separate_params().dubois, crate::dubois::DuboisParams::default());
+        // The bands are named only when they are not the pixel-sharp ones,
+        // so a recipe from before reads as it did and is written as it was.
+        assert!(!serde_json::to_string(&sharp).unwrap().contains("bands"));
+        assert_eq!(read(r#"{"bands":"pixel-sharp"}"#).unwrap().develop, Some(Develop::default()));
+        let open = Develop { bands: Bands::Open, ..Develop::default() };
+        let asked = serde_json::to_string(&open).unwrap();
+        assert_eq!(asked, r#"{"wb":"as-shot","mask":"dubois","bands":"open"}"#);
+        assert_eq!(serde_json::from_str::<Develop>(&asked).unwrap(), open);
+        assert_eq!(read(r#"{"bands":"open"}"#).unwrap().develop, Some(open));
+        assert_eq!(open.separate_params().dubois, crate::dubois::DuboisParams::open());
+        assert_ne!(open.separate_params().dubois, crate::dubois::DuboisParams::pixel_sharp());
+        // The flag leaves them, and they are the Dubois mask's alone.
+        let both = open.with_pixel_sharp(true);
+        assert_eq!(both.bands, Bands::Open);
+        assert_eq!(both.separate_params().dubois, crate::dubois::DuboisParams::open());
+        assert_eq!(both.with_pixel_sharp(false).bands, Bands::Open);
+        assert!(read(r#"{"bands":"soft"}"#).is_err());
+        for bands in Bands::ALL {
+            assert_eq!(Bands::parse(bands.name()), Some(bands));
+        }
+        assert_eq!(Bands::parse("Open"), Some(Bands::Open));
+        assert_eq!(Bands::parse("wide"), None);
         assert!(read(r#"{"wb":[1.0,1.0]}"#).is_err());
         // Multipliers must be positive numbers.
         for bad in [[0.0, 1.0, 1.0], [1.0, -1.0, 1.0], [1.0, 1.0, f64::NAN]] {

@@ -4,6 +4,7 @@ use crate::calib::CameraFile;
 use crate::decode::RawFrame;
 #[cfg(feature = "decode-rawler")]
 use crate::decode::RawlerDecoder;
+use crate::dubois::Bands;
 use crate::error::Result;
 use crate::ingest::{ingest, ingest_rgb, Channels, IngestParams, IngestReport, Mosaic, NoiseModel};
 use crate::mix::{mix, mix_into, ColorFilter, WeightSpace, Weights};
@@ -84,6 +85,11 @@ pub struct NegativeInfo {
     /// the illuminant-independent form.
     pub weights_raw: Weights,
     pub mask: MaskMode,
+    /// The set of bands the `dubois` mask separated with, when it is not
+    /// the pixel-sharp one. A file without the field has the pixel-sharp
+    /// bands.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bands: Option<Bands>,
     /// Refinement rounds the separation ran.
     pub rounds: usize,
     /// Chroma cutoff of the Kaiser low-pass. The `dubois` mask has its own
@@ -199,6 +205,8 @@ pub fn negative_from_frame(frame: &RawFrame, p: &NegativeParams, decode_ms: u128
         filter: p.filter,
         weights_raw: weights.balanced_to_raw(mosaic.wb),
         mask: p.separate.mask,
+        bands: Bands::of(&p.separate.dubois)
+            .filter(|b| mosaic.phase.is_some() && p.separate.mask == MaskMode::Dubois && !b.is_default()),
         rounds: 0,
         cutoff: p.separate.cutoff,
         report: mosaic.report.clone(),
@@ -308,6 +316,7 @@ fn negative_from_channels(
         filter: p.filter,
         weights_raw: weights.balanced_to_raw(channels.wb),
         mask: p.separate.mask,
+        bands: None,
         rounds: 0,
         cutoff: p.separate.cutoff,
         report: channels.report.clone(),

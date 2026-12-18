@@ -896,8 +896,8 @@ pub struct Persisted {
     /// Bayer files open through DHT, computed as the file opens, with
     /// no DNG. `None` means off.
     pub bayer_dht: Option<bool>,
-    /// A Bayer file separates with the one set of bands. Kept so an older
-    /// settings file still reads. The window does not offer it as a switch.
+    /// A Bayer file is the separation. Kept so an older settings file
+    /// still reads. The window does not offer it as a switch.
     pub pixel_sharp: Option<bool>,
     /// X-Trans opens through Markesteijn. `None` means the program's own demosaic.
     pub xtrans_markesteijn: Option<bool>,

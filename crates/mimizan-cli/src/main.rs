@@ -76,6 +76,12 @@ enum Cmd {
         /// Without the flag: the recipe's (--recipe), else dubois
         #[arg(long)]
         mask: Option<String>,
+        /// Bands of the dubois separation: pixel-sharp | open (the colour bands
+        /// wider: the luminance takes less of each photosite's noise, and a fine
+        /// regular pattern can come out worse).
+        /// Without the flag: the recipe's (--recipe), else pixel-sharp
+        #[arg(long)]
+        bands: Option<String>,
         /// Override weights "r,g,b" (sum 1)
         #[arg(long)]
         weights: Option<String>,
@@ -120,9 +126,9 @@ enum Cmd {
         #[arg(long, value_name = "SPACE", default_value = "srgb")]
         plate_space: String,
         /// Recipe JSON as the desktop writes it next to the RAW: its
-        /// development (white balance, mask), its mix and its plate
+        /// development (white balance, mask, bands), its mix and its plate
         /// (process, filters, primaries) develop this negative.
-        /// --wb, --mask, --weights and --plate override them.
+        /// --wb, --mask, --bands, --weights and --plate override them.
         #[arg(long)]
         recipe: Option<PathBuf>,
         /// Linear DNG instead of the negative TIFF: the three balanced
@@ -280,6 +286,7 @@ fn main() -> Result<()> {
             cameras,
             camera,
             mask,
+            bands,
             weights,
             weights_space,
             filter,
@@ -300,6 +307,7 @@ fn main() -> Result<()> {
             cameras,
             camera,
             mask,
+            bands,
             weights,
             weights_space,
             filter,

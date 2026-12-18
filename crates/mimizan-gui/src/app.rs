@@ -26,6 +26,7 @@ use egui::{
 };
 use egui_file_dialog::{DialogState, FileDialog, OpeningMode};
 use mimizan_core::burn::{self, Light, Stroke};
+use mimizan_core::dubois::Bands;
 use mimizan_core::ingest::WhiteBalance;
 use mimizan_core::mix::{ColorFilter, Weights};
 use mimizan_core::paper::{self, SplitGrade};
@@ -1049,8 +1050,8 @@ pub struct App {
     bayer_dcb: bool,
     /// Bayer files open through DHT, the same way.
     bayer_dht: bool,
-    /// A Bayer file separates with the one set of bands. One of the five
-    /// demosaics turns this off while it is the reading.
+    /// A Bayer file is the separation. One of the five demosaics turns
+    /// this off while it is the reading.
     pixel_sharp: bool,
     /// X-Trans opens through Markesteijn. Off, the program's own demosaic.
     xtrans_markesteijn: bool,
@@ -1226,6 +1227,8 @@ pub struct App {
     wb_choice: WbChoice,
     wb_manual: [f64; 3],
     mask_mode: MaskMode,
+    /// The set of bands a Bayer file is separated with: *Open bands*.
+    bands: Bands,
     /// The plate's taking filters for the current edit, or why there are none.
     plate_resolved: Option<PlateResolved>,
 
@@ -1432,8 +1435,8 @@ impl App {
             ported && persisted.bayer_dcb.unwrap_or(false),
             ported && persisted.bayer_dht.unwrap_or(false),
         );
-        // The separation is the one set of bands. A saved demosaic is the
-        // one reading that is not that separation.
+        // A Bayer file is the separation. A saved demosaic is the one
+        // reading that is not.
         let pixel_sharp = !(bayer_amaze || bayer_rcd || bayer_lmmse || bayer_dcb || bayer_dht);
         // Where the program's own X-Trans demosaic works is one choice for
         // every file this window opens.
@@ -1545,6 +1548,7 @@ impl App {
             wb_choice: WbChoice::AsShot,
             wb_manual: [2.0, 1.0, 1.5],
             mask_mode: Develop::default().mask,
+            bands: Develop::default().bands,
             plate_resolved: None,
             texture: None,
             tex_size: [0, 0],
@@ -2231,6 +2235,7 @@ impl App {
     /// as the panel keeps them.
     fn show_development(&mut self, d: Develop) {
         self.mask_mode = if self.pixel_sharp { MaskMode::Dubois } else { d.mask };
+        self.bands = d.bands;
         self.wb_choice = match d.wb {
             WhiteBalance::AsShot => WbChoice::AsShot,
             WhiteBalance::GrayWorld => WbChoice::GrayWorld,
@@ -2250,7 +2255,8 @@ impl App {
             WbChoice::None => WhiteBalance::None,
             WbChoice::Manual => WhiteBalance::Manual(self.wb_manual),
         };
-        Develop { wb, mask: self.mask_mode, pixel_sharp: false }.with_pixel_sharp(self.pixel_sharp)
+        Develop { wb, mask: self.mask_mode, pixel_sharp: false, bands: self.bands }
+            .with_pixel_sharp(self.pixel_sharp)
     }
 
     /// Read a grey card at `(nx, ny)`, a fraction of the picture on the
@@ -5384,6 +5390,9 @@ impl App {
                     });
                     self.wb_manual[1] = 1.0;
                 }
+                if !s.is_channels() {
+                    self.bands_box(ui);
+                }
                 let differs = self.develop_params() != s.develop;
                 if ui.add_enabled(differs && self.busy.is_none(), egui::Button::new("Apply")).clicked() {
                     // Sent at the start of the next frame, when this panel's
@@ -5402,6 +5411,26 @@ impl App {
             });
         });
         ui.collapsing("CPU", |ui| self.cpu_section(ui));
+    }
+
+    /// *Open bands*: the set of bands the separation of this Bayer file
+    /// is made with. Off, it is the pixel-sharp set. Apply recomputes, and
+    /// the recipe beside the file carries the choice.
+    fn bands_box(&mut self, ui: &mut egui::Ui) {
+        let mut open = self.bands == Bands::Open;
+        let changed = ui
+            .checkbox(&mut open, "Open bands")
+            .on_hover_text(
+                "Separate this Bayer file with wider colour bands. The luminance and the green then \
+                 take less of the noise of each photosite; behind a red filter little changes. A fine \
+                 regular pattern, a fabric or a screen, can come out worse. Measured on pixel-shift \
+                 series at ISO 100. Off until it is turned on, and kept in the recipe beside the \
+                 file. Apply recomputes.",
+            )
+            .changed();
+        if changed {
+            self.bands = if open { Bands::Open } else { Bands::PixelSharp };
+        }
     }
 
     /// What the picture on the stage is: the demosaic that made it, the

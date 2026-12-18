@@ -679,7 +679,7 @@ mod tests {
     /// nowhere in one tile, the result is the chrominance of the whole
     /// mosaic held to the ceiling: to the bit where every filter is
     /// finite, closely under the block mask. The luminance is that of the
-    /// mosaic as it is.
+    /// mosaic as it is. The Dubois mask with either set of bands.
     #[test]
     fn the_tiles_give_the_chrominance_of_the_held_mosaic() {
         use crate::ingest::{ingest, IngestParams, WhiteBalance};
@@ -730,8 +730,10 @@ mod tests {
         let mut held = as_it_is.clone();
         held.plane.data.iter_mut().for_each(|v| *v = v.min(ceiling));
 
-        for mask in MODES {
-            let sp = SeparateParams { mask, ..Default::default() };
+        let open = crate::dubois::DuboisParams::open();
+        let wider = SeparateParams { dubois: open, ..Default::default() };
+        for sp in MODES.map(|mask| SeparateParams { mask, ..Default::default() }).into_iter().chain([wider]) {
+            let mask = sp.mask;
             let sep = separate(&mosaic, &sp).unwrap();
             let plain = separate(&as_it_is, &sp).unwrap();
             let whole = separate(&held, &sp).unwrap();
@@ -781,9 +783,11 @@ mod tests {
     }
 
     /// A frame wider and taller than one tile of the first separation, odd
-    /// on both sides. Dubois and Off, every phase: the tiled separation
-    /// matches a separation of the whole mosaic, to the bit. The last tile
-    /// is a strip past the margin, so it is not inside the first window.
+    /// on both sides. Dubois with either set of bands and Off, every
+    /// phase: the tiled separation matches a separation of the whole
+    /// mosaic, to the bit, so no set leaves a seam where two tiles meet.
+    /// The last tile is a strip past the margin, so it is not inside the
+    /// first window.
     #[test]
     fn the_first_separation_matches_the_whole_mosaic_to_the_bit() {
         use crate::ingest::{ingest, IngestParams, WhiteBalance};
@@ -791,12 +795,20 @@ mod tests {
         let (w, h) = (FIRST_TILE + 129, FIRST_TILE + 155);
         assert!(w > FIRST_TILE + tile_margin(MaskMode::Off) && h > FIRST_TILE + tile_margin(MaskMode::Off));
         assert!(w % 2 == 1 && h % 2 == 1);
-        let differ = |what: &str, phase: BayerPhase, mask: MaskMode, a: &[f64], b: &[f64]| {
-            assert_eq!(a.len(), b.len(), "{phase} {mask:?} {what}");
+        let differ = |what: &str, phase: BayerPhase, sp: &SeparateParams, a: &[f64], b: &[f64]| {
+            let set = if sp.dubois == SeparateParams::default().dubois { "" } else { " open" };
+            assert_eq!(a.len(), b.len(), "{phase} {:?}{set} {what}", sp.mask);
             if let Some(i) = a.iter().zip(b).position(|(a, b)| a != b) {
-                panic!("{phase} {mask:?} {what} at {i}: {} vs {}", a[i], b[i]);
+                panic!("{phase} {:?}{set} {what} at {i}: {} vs {}", sp.mask, a[i], b[i]);
             }
         };
+        let open = crate::dubois::DuboisParams::open();
+        let sets = [
+            SeparateParams::default(),
+            SeparateParams { dubois: open, ..SeparateParams::default() },
+            SeparateParams { mask: MaskMode::Off, ..SeparateParams::default() },
+        ];
+        assert_eq!(sets[0].mask, MaskMode::Dubois);
         for phase in BayerPhase::ALL {
             let raw: Vec<u16> = (0..w * h)
                 .map(|i| {
@@ -814,14 +826,16 @@ mod tests {
             let mut mosaic = ingest(&raw_frame(w, h, phase, raw), &p).unwrap();
             mosaic.colour_ceiling = None;
             assert_eq!((mosaic.plane.width, mosaic.plane.height), (w, h));
-            for mask in [MaskMode::Dubois, MaskMode::Off] {
-                let sp = SeparateParams { mask, ..SeparateParams::default() };
-                let tiled = separate(&mosaic, &sp).unwrap();
-                let whole = separate_linear(&mosaic, phase, &sp);
-                differ("C1", phase, mask, &tiled.c1.data, &whole.c1.data);
-                differ("C2", phase, mask, &tiled.c2.data, &whole.c2.data);
-                differ("luminance", phase, mask, &tiled.lum.data, &whole.lum.data);
+            for sp in &sets {
+                let tiled = separate(&mosaic, sp).unwrap();
+                let whole = separate_linear(&mosaic, phase, sp);
+                differ("C1", phase, sp, &tiled.c1.data, &whole.c1.data);
+                differ("C2", phase, sp, &tiled.c2.data, &whole.c2.data);
+                differ("luminance", phase, sp, &tiled.lum.data, &whole.lum.data);
             }
+            // The two sets are not one: the test would pass on either twice.
+            let (a, b) = (separate(&mosaic, &sets[0]).unwrap(), separate(&mosaic, &sets[1]).unwrap());
+            assert!(a.c1.data != b.c1.data, "{phase}: open gives the pixel-sharp C1");
         }
     }
 
