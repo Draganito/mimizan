@@ -13,6 +13,12 @@
 //! 3×3 blocks (`128 px`) or the 5×5 (`192 px`). `whole` sums over all the
 //! blocks of the picture and is the `ga1` of `mosaic_weich`.
 //!
+//! `two` adds a second reading to `128 px`, the `spread` of the C1 copy:
+//! its energy at 0.20–0.32 c/px from its carrier against that at
+//! 0.06–0.13, both taken as square rings and summed over the same 3×3
+//! blocks. A flat spectrum reads 4.4. The cells whose `spread` is below a
+//! cut take one triple of cuts on `128 px`, the others take another.
+//!
 //! Every picture is taken seven ways: blurred with a Gaussian of 0, 0.5,
 //! 0.75 and 1 px, and three ways with its sharpness mixed. `mid` keeps an
 //! ellipse of a fifth of the area in the middle sharp and has the rest
@@ -22,7 +28,9 @@
 //! The three cuts of a reading, from which a cell gets `ring`, `open` and
 //! `soft`, lie on a grid of 0.01 from 0.30 to 1.00. They are the ones
 //! that raise the mean of two collections' mean gains most, over all
-//! seven ways, and they are judged on the third collection. The original
+//! seven ways, and they are judged on the third collection. For `two`
+//! the cut of `spread` is tried at 17 quantiles of the cells, 0.10 to
+//! 0.90, and the triples of the two classes are chosen in turn. The original
 //! is the judge, the same luminance PSNR as `mimizan bench kodak` (sRGB
 //! 0..255, border 16, RGGB), and it also says what the best single set of
 //! a picture and the best set of every cell would reach.
@@ -62,6 +70,32 @@
 //! the mean. On `field 4` all eight get `soft` and gain +0.895 to +3.793,
 //! from 51.6 to 70.8 dB.
 //!
+//! `spread` was picked among 30 numbers of a cell by how it orders the
+//! cells of all three collections where a wider set gains and where it
+//! loses; the cuts of a fold never saw the collection that judges them.
+//! The folds cut `spread` at 4.35, 2.45 and 3.23 and all the collections
+//! at 3.02. Below the cut `ring` and `open` start at 0.30 or 0.36, the
+//! lower edge of the grid or near it, and `soft` at 0.75 to 0.80; from
+//! the cut on `ring` starts at 0.59 to 0.72 and `open` and `soft` at 0.91
+//! or 0.92. `128 px` against `two` over the seven ways: Kodak +0.648 and
+//! +0.667, McMaster +1.216 and +1.253, Urban100 +0.351 and +0.393. On the
+//! pictures as they are: −0.033 and −0.013, +0.541 and +0.564, −0.103 and
+//! −0.033. On Urban100 `mid`, `rim` and `ramp` go from −0.023, −0.096
+//! and −0.007 to +0.054, −0.021 and +0.078, the 0.75 and 1 px pictures
+//! from +0.912 and +1.722 to +0.871 and +1.704, the rows that fall from
+//! 252 to 188 of 700 and the worst row from −1.159 to −0.557. On Kodak 44
+//! and 46 rows fall, on McMaster 2 and 4, and its worst row goes from
+//! −0.019 to −0.174.
+//!
+//! On the Nikon files, `128 px` against `two`, mean of the eight:
+//! `blocks` −0.106 and −0.059, `field 1` −0.061 and −0.028, `field 2`
+//! +0.057 and +0.057, `field 4` +1.800 and +1.705. The Z 5 file on
+//! `blocks` goes from −0.439 to −0.253, the Z 6 file from −0.178 to
+//! −0.091, the Z f file from −0.118 to −0.040. On `field 4` the Z 6 II
+//! file goes from +1.462 to +1.101 and the Z 7 file from +1.196 to
+//! +0.947. On `blocks` `ring` taken for the whole picture loses on all
+//! eight, 0.214 to 0.463 dB.
+//!
 //! The softness of the fields is a Gaussian laid over the camera's own.
 //! A cell that takes another set than its neighbour leaves a seam, which
 //! this does not judge, and nothing here measures the colour.
@@ -91,6 +125,10 @@ const MOVED: f64 = 0.0005;
 const KINDS: [&str; 7] = ["0", "0.5", "0.75", "1", "mid", "rim", "ramp"];
 /// The readings: the whole picture, then blocks around the cell.
 const READS: [&str; 4] = ["whole", "64 px", "128 px", "192 px"];
+/// The reading the rule with two classes of cells uses.
+const TWO_READ: usize = 2;
+/// The columns: one rule per reading, then the rule with two classes.
+const COLUMNS: [&str; 5] = ["whole", "64 px", "128 px", "192 px", "two"];
 
 /// The grid of the cuts: 0.30, 0.31, … 1.00.
 const CUT_FROM: f64 = 0.30;
@@ -165,10 +203,19 @@ fn fft2(fft: &dyn rustfft::Fft<f64>, data: &mut [Complex<f64>], n: usize) {
     }
 }
 
-/// For every block, in the two strips at 0.06–0.13 c/px: what the two C2
-/// copies share, and the copy across its carrier. The mean of each of the
-/// four photosite kinds is taken out of a block first.
-fn blocks(mosaic: &Mosaic, nx: usize, ny: usize) -> (Vec<f64>, Vec<f64>) {
+/// What is summed over every block. The mean of each of the four
+/// photosite kinds is taken out of a block first.
+struct Blocks {
+    /// In the two strips at 0.06–0.13 c/px: what the two C2 copies share.
+    shared: Vec<f64>,
+    /// In the same strips: the copy across its carrier.
+    across: Vec<f64>,
+    /// The C1 copy at 0.06–0.13 c/px from its carrier, and at 0.20–0.32.
+    near: Vec<f64>,
+    far: Vec<f64>,
+}
+
+fn blocks(mosaic: &Mosaic, nx: usize, ny: usize) -> Blocks {
     const STRIP: f64 = 0.05;
     let half = (N / 2) as isize;
     let m = &mosaic.plane;
@@ -177,7 +224,8 @@ fn blocks(mosaic: &Mosaic, nx: usize, ny: usize) -> (Vec<f64>, Vec<f64>) {
     let fft = FftPlanner::<f64>::new().plan_fft_forward(N);
     let hann: Vec<f64> =
         (0..N).map(|i| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / N as f64).cos()).collect();
-    let (mut shared, mut across) = (vec![0.0; nx * ny], vec![0.0; nx * ny]);
+    let zeros = || vec![0.0; nx * ny];
+    let mut out = Blocks { shared: zeros(), across: zeros(), near: zeros(), far: zeros() };
     let mut data = vec![Complex::new(0.0, 0.0); N * N];
     for by in 0..ny {
         for bx in 0..nx {
@@ -201,7 +249,7 @@ fn blocks(mosaic: &Mosaic, nx: usize, ny: usize) -> (Vec<f64>, Vec<f64>) {
             let at = |du: isize, dv: isize| {
                 data[dv.rem_euclid(N as isize) as usize * N + du.rem_euclid(N as isize) as usize]
             };
-            let (mut s, mut a_sum) = (0.0, 0.0);
+            let block = by * nx + bx;
             for dv in -half..half {
                 for du in -half..half {
                     let (fu, fv) = (du.abs() as f64 / N as f64, dv.abs() as f64 / N as f64);
@@ -211,17 +259,22 @@ fn blocks(mosaic: &Mosaic, nx: usize, ny: usize) -> (Vec<f64>, Vec<f64>) {
                     // Copy a is crossed by a horizontal offset, copy b by a vertical one.
                     for (off, other, copy) in [(fu, fv, a.norm_sqr()), (fv, fu, b.norm_sqr())] {
                         if other <= STRIP && (0.06..0.13).contains(&off) {
-                            s += x;
-                            a_sum += copy;
+                            out.shared[block] += x;
+                            out.across[block] += copy;
                         }
+                    }
+                    let d = at(du + half, dv + half).norm_sqr();
+                    let r = fu.max(fv);
+                    if (0.06..0.13).contains(&r) {
+                        out.near[block] += d;
+                    } else if (0.20..0.32).contains(&r) {
+                        out.far[block] += d;
                     }
                 }
             }
-            shared[by * nx + bx] = s;
-            across[by * nx + bx] = a_sum;
         }
     }
-    (shared, across)
+    out
 }
 
 /// One picture taken one way, cell by cell.
@@ -234,8 +287,32 @@ struct Pic {
     ny: usize,
     /// Squared error of each set in each cell, sRGB 0..255: `[set][cell]`.
     sse: [Vec<f64>; 4],
-    shared: Vec<f64>,
-    across: Vec<f64>,
+    /// The reading of the whole picture.
+    whole: f64,
+    /// The step of the grid each reading has reached in each cell:
+    /// `[reading][cell]`.
+    steps: Vec<Vec<usize>>,
+    /// `spread` of each cell.
+    spread: Vec<f64>,
+}
+
+/// `num` against `den`, each summed over the blocks up to `reach` away
+/// from every cell.
+fn around(num: &[f64], den: &[f64], nx: usize, ny: usize, reach: isize) -> Vec<f64> {
+    let mut out = Vec::with_capacity(nx * ny);
+    for cy in 0..ny as isize {
+        for cx in 0..nx as isize {
+            let (mut s, mut a) = (0.0, 0.0);
+            for y in (cy - reach).max(0)..=(cy + reach).min(ny as isize - 1) {
+                for x in (cx - reach).max(0)..=(cx + reach).min(nx as isize - 1) {
+                    s += num[y as usize * nx + x as usize];
+                    a += den[y as usize * nx + x as usize];
+                }
+            }
+            out.push(if a > 0.0 { s / a } else { f64::NAN });
+        }
+    }
+    out
 }
 
 impl Pic {
@@ -247,8 +324,15 @@ impl Pic {
         let (nx, ny) = (cells(w), cells(h));
         let n = ((w - 2 * BORDER) * (h - 2 * BORDER)) as f64;
         let sse = sets().map(|p| cell_sse(&separate_dubois(&mosaic, phase, &p).lum, &truth, nx, ny));
-        let (shared, across) = blocks(&mosaic, nx, ny);
-        Pic { stem: stem.to_string(), kind, n, nx, ny, sse, shared, across }
+        let b = blocks(&mosaic, nx, ny);
+        let (shared, across): (f64, f64) = (b.shared.iter().sum(), b.across.iter().sum());
+        let whole = if across > 0.0 { shared / across } else { f64::NAN };
+        let mut steps = vec![vec![step_of(whole); nx * ny]];
+        for reach in 0..3 {
+            steps.push(around(&b.shared, &b.across, nx, ny, reach).into_iter().map(step_of).collect());
+        }
+        let spread = around(&b.far, &b.near, nx, ny, 1);
+        Pic { stem: stem.to_string(), kind, n, nx, ny, sse, whole, steps, spread }
     }
 
     fn total(&self, set: usize) -> f64 {
@@ -259,30 +343,6 @@ impl Pic {
     fn gain(&self, sse: f64) -> f64 {
         let today = self.total(0);
         db(sse, self.n) - db(today, self.n)
-    }
-
-    /// The reading of every cell.
-    fn readings(&self, read: usize) -> Vec<f64> {
-        let ratio = |s: f64, a: f64| if a > 0.0 { s / a } else { f64::NAN };
-        if read == 0 {
-            let r = ratio(self.shared.iter().sum(), self.across.iter().sum());
-            return vec![r; self.nx * self.ny];
-        }
-        let reach = (read - 1) as isize;
-        let mut out = Vec::with_capacity(self.nx * self.ny);
-        for cy in 0..self.ny as isize {
-            for cx in 0..self.nx as isize {
-                let (mut s, mut a) = (0.0, 0.0);
-                for y in (cy - reach).max(0)..=(cy + reach).min(self.ny as isize - 1) {
-                    for x in (cx - reach).max(0)..=(cx + reach).min(self.nx as isize - 1) {
-                        s += self.shared[y as usize * self.nx + x as usize];
-                        a += self.across[y as usize * self.nx + x as usize];
-                    }
-                }
-                out.push(ratio(s, a));
-            }
-        }
-        out
     }
 
     /// What the best single set of the picture gives, and what the best set
@@ -310,6 +370,8 @@ fn step_of(r: f64) -> usize {
 /// `CUTS + 1` is never.
 type Cuts = [usize; 3];
 
+const NEVER: Cuts = [CUTS + 1; 3];
+
 fn cut_value(step: usize) -> f64 {
     if step > CUTS {
         f64::INFINITY
@@ -318,8 +380,52 @@ fn cut_value(step: usize) -> f64 {
     }
 }
 
-/// One picture under one reading: for each set, the squared error of all
-/// the cells below each step of the grid.
+fn set_of(step: usize, cuts: Cuts) -> usize {
+    cuts.iter().filter(|c| step >= **c).count()
+}
+
+/// A rule: a reading and its three cuts. With a finite `spread`, the cells
+/// whose `spread` is below it take the cuts `low` and the others the cuts
+/// `high`; otherwise every cell takes `low`.
+#[derive(Clone, Copy)]
+struct Rule {
+    read: usize,
+    spread: f64,
+    low: Cuts,
+    high: Cuts,
+}
+
+impl Rule {
+    fn is_low(&self, spread: f64) -> bool {
+        !self.spread.is_finite() || spread < self.spread
+    }
+
+    /// dB over today's set when every cell takes the set the rule names.
+    fn gain(&self, pic: &Pic) -> f64 {
+        let steps = &pic.steps[self.read];
+        let sse: f64 = (0..steps.len())
+            .map(|c| {
+                let cuts = if self.is_low(pic.spread[c]) { self.low } else { self.high };
+                pic.sse[set_of(steps[c], cuts)][c]
+            })
+            .sum();
+        pic.gain(sse)
+    }
+
+    fn text(&self) -> String {
+        let cuts = |c: Cuts| {
+            format!("ring {:.2}, open {:.2}, soft {:.2}", cut_value(c[0]), cut_value(c[1]), cut_value(c[2]))
+        };
+        if self.spread.is_finite() {
+            format!("spread below {:.2}: {}; from there: {}", self.spread, cuts(self.low), cuts(self.high))
+        } else {
+            cuts(self.low)
+        }
+    }
+}
+
+/// Some cells of one picture under one reading: for each set, the squared
+/// error of the cells below each step of the grid.
 struct Table {
     below: [Vec<f64>; 4],
     today: f64,
@@ -327,12 +433,14 @@ struct Table {
 }
 
 impl Table {
-    fn new(pic: &Pic, read: usize) -> Table {
-        let steps: Vec<usize> = pic.readings(read).into_iter().map(step_of).collect();
+    fn new(pic: &Pic, read: usize, keep: impl Fn(usize) -> bool) -> Table {
+        let steps = &pic.steps[read];
         let below = [0, 1, 2, 3].map(|set| {
             let mut at = vec![0.0; CUTS + 1];
             for (c, step) in steps.iter().enumerate() {
-                at[*step] += pic.sse[set][c];
+                if keep(c) {
+                    at[*step] += pic.sse[set][c];
+                }
             }
             let mut below = vec![0.0; CUTS + 2];
             for k in 0..=CUTS {
@@ -343,14 +451,19 @@ impl Table {
         Table { today: pic.total(0), n: pic.n, below }
     }
 
-    /// dB over today's set when every cell takes the set its step names.
-    fn gain(&self, cuts: Cuts) -> f64 {
+    /// Squared error of these cells when each takes the set its step names.
+    fn sse(&self, cuts: Cuts) -> f64 {
         let b = &self.below;
-        let sse = b[0][cuts[0]]
+        b[0][cuts[0]]
             + (b[1][cuts[1]] - b[1][cuts[0]])
             + (b[2][cuts[2]] - b[2][cuts[1]])
-            + (b[3][CUTS + 1] - b[3][cuts[2]]);
-        db(sse, self.n) - db(self.today, self.n)
+            + (b[3][CUTS + 1] - b[3][cuts[2]])
+    }
+
+    /// dB over today's set of the picture, `rest` being the squared error
+    /// of its other cells.
+    fn gain(&self, cuts: Cuts, rest: f64) -> f64 {
+        db(self.sse(cuts) + rest, self.n) - db(self.today, self.n)
     }
 }
 
@@ -367,13 +480,22 @@ fn mean(v: impl Iterator<Item = f64>) -> f64 {
     }
 }
 
-/// The three cuts that raise the mean of the collections' mean gains most.
-fn fit(train: &[&[Table]]) -> Cuts {
-    let score = |cuts: Cuts| mean(train.iter().map(|tables| mean(tables.iter().map(|t| t.gain(cuts)))));
+/// The three cuts that raise the mean of the collections' mean gains most,
+/// and that mean. `rest` is the squared error of the cells that are not in
+/// the tables: `[collection][picture]`.
+fn fit(train: &[Vec<Table>], rest: &[Vec<f64>]) -> (Cuts, f64) {
+    let score = |cuts: Cuts| {
+        mean(
+            train
+                .iter()
+                .zip(rest)
+                .map(|(tables, rest)| mean(tables.iter().zip(rest).map(|(t, r)| t.gain(cuts, *r)))),
+        )
+    };
     (1..=CUTS + 1)
         .into_par_iter()
         .map(|ring| {
-            let mut best = ([CUTS + 1; 3], 0.0);
+            let mut best = (NEVER, f64::NEG_INFINITY);
             for open in ring..=CUTS + 1 {
                 for soft in open..=CUTS + 1 {
                     let g = score([ring, open, soft]);
@@ -384,12 +506,65 @@ fn fit(train: &[&[Table]]) -> Cuts {
             }
             best
         })
-        .reduce(|| ([CUTS + 1; 3], 0.0), |x, y| if y.1 > x.1 { y } else { x })
-        .0
+        .reduce(|| (NEVER, f64::NEG_INFINITY), |x, y| if y.1 > x.1 { y } else { x })
 }
 
-fn cuts_text(cuts: Cuts) -> String {
-    format!("ring {:.2}, open {:.2}, soft {:.2}", cut_value(cuts[0]), cut_value(cuts[1]), cut_value(cuts[2]))
+/// The rule of one reading for all the cells.
+fn fit_one(train: &[&[Pic]], read: usize) -> Rule {
+    let tables: Vec<Vec<Table>> =
+        train.iter().map(|pics| pics.par_iter().map(|p| Table::new(p, read, |_| true)).collect()).collect();
+    let rest: Vec<Vec<f64>> = train.iter().map(|pics| vec![0.0; pics.len()]).collect();
+    Rule { read, spread: f64::INFINITY, low: fit(&tables, &rest).0, high: NEVER }
+}
+
+/// The rule of one reading with two classes of cells. The cut of `spread`
+/// is tried at 17 quantiles of the cells, from the tenth part to nine
+/// tenths; the cuts of the two classes are chosen in turn until they stay.
+fn fit_two(train: &[&[Pic]], read: usize) -> Rule {
+    let mut spreads: Vec<f64> = train
+        .iter()
+        .flat_map(|pics| pics.iter().flat_map(|p| p.spread.iter().copied()))
+        .filter(|f| f.is_finite())
+        .collect();
+    spreads.sort_by(f64::total_cmp);
+    let mut best = (Rule { read, spread: f64::INFINITY, low: NEVER, high: NEVER }, f64::NEG_INFINITY);
+    for q in 0..17 {
+        let spread = spreads[(spreads.len() - 1) * (2 + q) / 20];
+        let class = |low: bool| -> Vec<Vec<Table>> {
+            train
+                .iter()
+                .map(|pics| {
+                    pics.par_iter().map(|p| Table::new(p, read, |c| (p.spread[c] < spread) == low)).collect()
+                })
+                .collect()
+        };
+        let (lows, highs) = (class(true), class(false));
+        let rest = |tables: &[Vec<Table>], cuts: Cuts| -> Vec<Vec<f64>> {
+            tables.iter().map(|t| t.iter().map(|t| t.sse(cuts)).collect()).collect()
+        };
+        let mut rule = Rule { read, spread, low: NEVER, high: NEVER };
+        let mut score = f64::NEG_INFINITY;
+        for _ in 0..4 {
+            let low = fit(&lows, &rest(&highs, rule.high)).0;
+            let (high, s) = fit(&highs, &rest(&lows, low));
+            let stays = low == rule.low && high == rule.high;
+            (rule.low, rule.high, score) = (low, high, s);
+            if stays {
+                break;
+            }
+        }
+        if score > best.1 {
+            best = (rule, score);
+        }
+    }
+    best.0
+}
+
+/// The rules of all the columns.
+fn fit_all(train: &[&[Pic]]) -> Vec<Rule> {
+    let mut rules: Vec<Rule> = (0..READS.len()).map(|read| fit_one(train, read)).collect();
+    rules.push(fit_two(train, TWO_READ));
+    rules
 }
 
 /// The seven ways a picture is taken.
@@ -448,8 +623,12 @@ fn pics_of(file: &Path) -> Vec<Pic> {
 struct Set {
     name: &'static str,
     pics: Vec<Pic>,
-    /// `[reading][picture]`.
-    tables: Vec<Vec<Table>>,
+}
+
+fn print_rules(rules: &[Rule]) {
+    for (label, rule) in COLUMNS.iter().zip(rules) {
+        println!("  {label:<8} {}", rule.text());
+    }
 }
 
 fn print_folds(all: &[Set]) {
@@ -457,24 +636,17 @@ fn print_folds(all: &[Set]) {
         "== cuts chosen on two collections, judged on the third: mean dB over today's set, by the way the picture is taken"
     );
     for (held, set) in all.iter().enumerate() {
-        let cuts: Vec<Cuts> = (0..READS.len())
-            .map(|read| {
-                let train: Vec<&[Table]> = all
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, _)| *i != held)
-                    .map(|(_, s)| s.tables[read].as_slice())
-                    .collect();
-                fit(&train)
-            })
-            .collect();
+        let train: Vec<&[Pic]> =
+            all.iter().enumerate().filter(|(i, _)| *i != held).map(|(_, s)| s.pics.as_slice()).collect();
+        let rules = fit_all(&train);
         println!("\n{}", set.name);
-        for (read, c) in cuts.iter().enumerate() {
-            println!("  {:<7} {}", READS[read], cuts_text(*c));
-        }
+        print_rules(&rules);
+        // `[column][picture]`.
+        let gains: Vec<Vec<f64>> =
+            rules.iter().map(|r| set.pics.par_iter().map(|p| r.gain(p)).collect()).collect();
         print!("  {:<6} {:>8}", "", "today");
-        for r in READS {
-            print!(" {r:>8}");
+        for c in COLUMNS {
+            print!(" {c:>8}");
         }
         println!(" {:>14} {:>12}", "picture's best", "cell's best");
         let line = |label: &str, keep: &dyn Fn(&Pic) -> bool| {
@@ -483,8 +655,8 @@ fn print_folds(all: &[Set]) {
                 "  {label:<6} {:>8.3}",
                 mean(rows.iter().map(|i| db(set.pics[*i].total(0), set.pics[*i].n)))
             );
-            for (read, c) in cuts.iter().enumerate() {
-                print!(" {:>+8.3}", mean(rows.iter().map(|i| set.tables[read][*i].gain(*c))));
+            for g in &gains {
+                print!(" {:>+8.3}", mean(rows.iter().map(|i| g[*i])));
             }
             println!(
                 " {:>+14.3} {:>+12.3}",
@@ -497,21 +669,13 @@ fn print_folds(all: &[Set]) {
         }
         line("all", &|_| true);
         print!("  {:<6} {:>8}", "fell", "");
-        for (read, c) in cuts.iter().enumerate() {
-            print!(" {:>8}", set.tables[read].iter().filter(|t| t.gain(*c) < -MOVED).count());
+        for g in &gains {
+            print!(" {:>8}", g.iter().filter(|g| **g < -MOVED).count());
         }
         println!("   of {}", set.pics.len());
-        for (read, c) in cuts.iter().enumerate() {
-            let (i, g) = set.tables[read]
-                .iter()
-                .map(|t| t.gain(*c))
-                .enumerate()
-                .min_by(|x, y| x.1.total_cmp(&y.1))
-                .expect("rows");
-            println!(
-                "  worst by {:<7} {} {} {g:+.3}",
-                READS[read], set.pics[i].stem, KINDS[set.pics[i].kind]
-            );
+        for (label, g) in COLUMNS.iter().zip(&gains) {
+            let (i, g) = g.iter().enumerate().min_by(|x, y| x.1.total_cmp(y.1)).expect("rows");
+            println!("  worst by {label:<8} {} {} {g:+.3}", set.pics[i].stem, KINDS[set.pics[i].kind]);
         }
     }
 }
@@ -581,13 +745,13 @@ fn field(mosaic: &Mosaic, phase: BayerPhase, sigma: f64) -> Rgb {
     Rgb { r: plane(Color::R), g: plane(Color::G), b: plane(Color::B) }
 }
 
-fn print_raw(files: &[PathBuf], cuts: &[Cuts]) {
+fn print_raw(files: &[PathBuf], rules: &[Rule]) {
     println!(
         "\n== camera files at a quarter, colours on one spot, with the cuts of all the collections (dB over today's set)"
     );
     print!("{:<26} {:>8} {:>6}", "", "today", "reads");
-    for r in READS {
-        print!(" {r:>8}");
+    for c in COLUMNS {
+        print!(" {c:>8}");
     }
     print!(" {:>14} {:>12}  ", "picture's best", "cell's best");
     println!("{:>8} {:>7} {:>7}", "ring", "open", "soft");
@@ -616,8 +780,8 @@ fn print_raw(files: &[PathBuf], cuts: &[Cuts]) {
         for (i, (way, rgb)) in ways.into_iter().enumerate() {
             let pic = Pic::new(&rgb, full.noise, &stem, 0);
             let (whole, cell) = pic.best();
-            let mut row = vec![db(pic.total(0), pic.n), pic.readings(0)[0]];
-            row.extend(cuts.iter().enumerate().map(|(read, c)| Table::new(&pic, read).gain(*c)));
+            let mut row = vec![db(pic.total(0), pic.n), pic.whole];
+            row.extend(rules.iter().map(|r| r.gain(&pic)));
             row.extend([whole, cell]);
             row.extend((1..4).map(|set| pic.gain(pic.total(set))));
             print_raw_row(&format!("{stem} {way}"), &row);
@@ -636,11 +800,11 @@ fn print_raw(files: &[PathBuf], cuts: &[Cuts]) {
 
 fn print_raw_row(label: &str, row: &[f64]) {
     print!("{label:<26} {:>8.3} {:>6.3}", row[0], row[1]);
-    for g in &row[2..2 + READS.len()] {
+    for g in &row[2..2 + COLUMNS.len()] {
         print!(" {g:>+8.3}");
     }
-    print!(" {:>+14.3} {:>+12.3}  ", row[2 + READS.len()], row[3 + READS.len()]);
-    for g in &row[4 + READS.len()..] {
+    print!(" {:>+14.3} {:>+12.3}  ", row[2 + COLUMNS.len()], row[3 + COLUMNS.len()]);
+    for g in &row[4 + COLUMNS.len()..] {
         print!(" {g:>+7.3}");
     }
     println!();
@@ -658,16 +822,14 @@ fn main() {
         }
         let pics: Vec<Pic> = png_files(dir).par_iter().flat_map_iter(|f| pics_of(f)).collect();
         eprintln!("{name}: {} pictures", pics.len() / KINDS.len());
-        let tables =
-            (0..READS.len()).map(|read| pics.par_iter().map(|p| Table::new(p, read)).collect()).collect();
-        all.push(Set { name, pics, tables });
+        all.push(Set { name, pics });
     }
     if args.iter().any(|a| a == "--rows") {
         println!("set\tbild\tkind\ttoday\twhole");
         for set in &all {
             for p in &set.pics {
                 let today = db(p.total(0), p.n);
-                println!("{}\t{}\t{}\t{today:.4}\t{:.6}", set.name, p.stem, KINDS[p.kind], p.readings(0)[0]);
+                println!("{}\t{}\t{}\t{today:.4}\t{:.6}", set.name, p.stem, KINDS[p.kind], p.whole);
             }
         }
         return;
@@ -679,15 +841,11 @@ fn main() {
     if all.len() == 3 {
         print_folds(&all);
     }
-    let cuts: Vec<Cuts> = (0..READS.len())
-        .map(|read| fit(&all.iter().map(|s| s.tables[read].as_slice()).collect::<Vec<_>>()))
-        .collect();
+    let rules = fit_all(&all.iter().map(|s| s.pics.as_slice()).collect::<Vec<_>>());
     println!("\n== cuts chosen on all the collections");
-    for (read, c) in cuts.iter().enumerate() {
-        println!("  {:<7} {}", READS[read], cuts_text(*c));
-    }
+    print_rules(&rules);
     if let Some(i) = args.iter().position(|a| a == "--raw") {
         let files: Vec<PathBuf> = args[i + 1..].iter().map(PathBuf::from).collect();
-        print_raw(&files, &cuts);
+        print_raw(&files, &rules);
     }
 }
