@@ -117,14 +117,20 @@
 //! That truth is not apart from the mosaic. At a red or a blue photosite
 //! of the mosaic the truth has its red or blue from the mosaic itself,
 //! at a green one one of its two greens, each a quarter of its luminance
-//! with the noise it had. A luminance that takes less of the photosite it
-//! stands on comes nearer to that truth without being nearer to the
-//! scene. `greens` and `reds, blues` are `exposure` at the green and at
-//! the other photosites of the mosaic alone. `apart` is the green
-//! photosites against a truth that has nothing of the mosaic: red and
-//! blue are from other frames there, and the green of the other frame is
-//! counted twice. Its truth has more noise, which lowers every gain, and
-//! none of it is the mosaic's. `apart` and `greens` differ by that other
+//! with the noise it had. A luminance takes most of the noise of the
+//! photosite it stands on, and the quarter of it the truth holds is taken
+//! off its error. A set that takes less of that noise is nearer to the
+//! scene by more than this truth says: its squared error falls by less
+//! here than against the scene, by half the variance of the noise times
+//! the part it takes less (`mosaic_farbe -- --judges` shows it on a
+//! series made up of a collection). `greens` and `reds, blues` are
+//! `exposure` at the green and at the other photosites of the mosaic
+//! alone. `apart` is the green photosites against a truth that has
+//! nothing of the mosaic: red and blue are from other frames there, and
+//! the green of the other frame is counted twice. Its squared error
+//! changes as the one against the scene does. Its truth has more noise,
+//! which lowers every gain in dB, and it has the green photosites alone,
+//! where the noise is smallest. `apart` and `greens` differ by that other
 //! green alone, and from the two follows what part of the noise of the
 //! photosite it stands on a luminance takes, and the variance of that
 //! noise. `as a scene` samples the mosaic from the truth as from a
@@ -159,8 +165,8 @@
 //! still say the same within 0.01 dB, and none of them falls. Of 1306
 //! tiles 11 fall with `128 px` and 11 with `two`.
 //!
-//! That row does not carry it. At the green photosites the three sets
-//! gain +0.072, +0.137 and +0.073, at the red and blue ones +0.445,
+//! By photosite: at the green photosites the three sets gain +0.072,
+//! +0.137 and +0.073, at the red and blue ones +0.445,
 //! +0.643 and +0.709. On `apart`: `ring` +0.080 in the mean, +0.075 in
 //! the median, and 3 of the 109 fall, the lowest −0.061; `open` +0.178,
 //! +0.159, 3 fall, −0.276; `soft` +0.165, +0.149, 8 fall, −0.454; `128
@@ -184,9 +190,10 @@
 //! grows by 0.005, 0.018 and 0.034, on 100 or 101 of the 109. The two
 //! were not told apart.
 //!
-//! A wider set moves that noise from the luminance to the chrominance,
-//! which nothing here measures. `apart` has no red or blue photosite, and
-//! what the sets do there against a truth of its own is not known. All
+//! What a wider set does to the chrominance, the plates and the negative
+//! behind a filter is in `mosaic_farbe`. `apart` has no red or blue
+//! photosite; what the sets do there is known from `exposure` alone,
+//! which says too little of a set that takes less noise. All
 //! 109 are one camera at one sensitivity, and 108 one lens. The nine are
 //! five scenes: three of them are one tree, two one station, two one
 //! building. Four of the nine were named before any was judged, by 70 %
