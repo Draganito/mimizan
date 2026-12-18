@@ -23,7 +23,9 @@
 //! 0.75 and 1 px, and three ways with its sharpness mixed. `mid` keeps an
 //! ellipse of a fifth of the area in the middle sharp and has the rest
 //! 1 px soft, `rim` is the other way round, and `ramp` goes from sharp at
-//! the left edge to 1.5 px soft at the right.
+//! the left edge to 1.5 px soft at the right. Two more ways have no part
+//! in a cut and are only judged: `bin 2` and `bin 4` take 2×2 and 4×4
+//! pixels of the picture as one.
 //!
 //! The three cuts of a reading, from which a cell gets `ring`, `open` and
 //! `soft`, lie on a grid of 0.01 from 0.30 to 1.00. They are the ones
@@ -96,12 +98,52 @@
 //! +0.947. On `blocks` `ring` taken for the whole picture loses on all
 //! eight, 0.214 to 0.463 dB.
 //!
+//! Why the rule loses on the sharp quarters: it is the quarter. The same
+//! cuts lose on the collections' own pictures once they are binned, `128
+//! px` and `two`: Kodak −0.046 and −0.116 on `bin 2`, −0.043 and −0.144 on
+//! `bin 4`; Urban100 −0.165 and −0.076, −0.119 and −0.057. McMaster gains,
+//! +0.259 and +0.303, +0.212 and +0.160. The best set of every cell
+//! reaches +0.111 and +0.142 on Kodak, +0.072 and +0.066 on Urban100. What
+//! in a cell makes the wider set lose there was not measured.
+//!
+//! `--shift` judges an exposure at its own size. The truth is a
+//! pixel-shift series, four exposures with the sensor moved by one
+//! photosite, put together by `bench/pixel-shift/assemble.py`: every
+//! photosite has its red, its two greens and its blue from the camera,
+//! and the mosaic is the first of the four. An exposure is judged in
+//! tiles of about 2048 px, and `whole` reads the tile. `exposure` counts
+//! the cells in which the scene held still, `all cells` every cell, and
+//! `as a scene` samples the mosaic from the truth as from a collection
+//! picture, so that mosaic and truth carry the same noise.
+//!
+//! Nine exposures of raw.pixls.us, of five scenes and four cameras, none
+//! with a part in a cut. Four were named before any was judged, by 70 %
+//! of the 16 px blocks holding still: a Sony A7R III indoors, two Pentax
+//! K-3 III of one building, a Pentax K-70. Mean of the four on `exposure`:
+//! `whole` +0.226, `128 px` +0.173, `two` +0.225, the best set of every
+//! cell +0.436; `ring`, `open` and `soft` for the whole exposure +0.233,
+//! +0.400 and +0.416. Five Pentax K-1 II exposures of two scenes, with a
+//! fifth to a third of their cells still, were added after that: `128 px`
+//! +0.038 to +0.369. No tile of the nine falls with any reading. Mean of
+//! the nine: `128 px` +0.174, `two` +0.186, `soft` for the whole exposure
+//! +0.372; `as a scene` +0.255, +0.237 and +0.246. One wider set for the
+//! whole exposure beats `128 px` and `two` on every one of the nine, by
+//! 0.06 to 0.34 dB. The same nine files at a quarter lose as the Nikon
+//! files do: `blocks` −0.104 and −0.034, `ring` −0.209.
+//!
+//! The truth of a series carries the noise of four exposures, and the
+//! two rows `exposure` and `as a scene` differ by up to 0.35 dB in what a
+//! set gains; which of the two is nearer to a truth without noise is not
+//! known. The scenes are few and the nine are not nine: three of them are
+//! one tree, two one station, two one building.
+//!
 //! The softness of the fields is a Gaussian laid over the camera's own.
 //! A cell that takes another set than its neighbour leaves a seam, which
 //! this does not judge, and nothing here measures the colour.
 //!
 //!     cargo run --release -p mimizan-core --example mosaic_lokal
 //!     cargo run --release -p mimizan-core --example mosaic_lokal -- --raw testdata/nikon/*.NEF
+//!     cargo run --release -p mimizan-core --example mosaic_lokal -- --shift testdata/shift/a7r3_indoor
 //!     cargo run --release -p mimizan-core --example mosaic_lokal -- --rows
 
 use mimizan_core::cfa::{BayerPhase, Color};
@@ -122,7 +164,11 @@ const STEP: usize = 32;
 /// A picture rose or fell when it moved by more than this, dB.
 const MOVED: f64 = 0.0005;
 
-const KINDS: [&str; 7] = ["0", "0.5", "0.75", "1", "mid", "rim", "ramp"];
+const KINDS: [&str; 9] = ["0", "0.5", "0.75", "1", "mid", "rim", "ramp", "bin 2", "bin 4"];
+/// The first seven ways choose the cuts; the binned ones are only judged.
+const FITTED: usize = 7;
+/// A camera exposure is judged in tiles of about this many pixels a side.
+const TILE: usize = 2048;
 /// The readings: the whole picture, then blocks around the cell.
 const READS: [&str; 4] = ["whole", "64 px", "128 px", "192 px"];
 /// The reading the rule with two classes of cells uses.
@@ -169,6 +215,11 @@ fn db(sse: f64, n: f64) -> f64 {
 /// reaching to the border.
 fn cells(len: usize) -> usize {
     (len - N) / STEP + 1
+}
+
+/// The pixels of cell `c` of `n` along one side of `len` pixels.
+fn cell_span(c: usize, n: usize, len: usize) -> std::ops::Range<usize> {
+    BORDER + c * STEP..if c + 1 == n { len - BORDER } else { BORDER + (c + 1) * STEP }
 }
 
 fn cell_sse(lum: &Plane, truth: &Plane, nx: usize, ny: usize) -> Vec<f64> {
@@ -317,14 +368,35 @@ fn around(num: &[f64], den: &[f64], nx: usize, ny: usize, reach: isize) -> Vec<f
 
 impl Pic {
     fn new(rgb: &Rgb, noise: NoiseModel, stem: &str, kind: usize) -> Pic {
-        let truth = rgb.luminance();
+        let mosaic = kodak::mosaic_rgb(rgb, BayerPhase::RGGB, noise, stem).mosaic;
+        Pic::of(&rgb.luminance(), &mosaic, stem, kind, &|_, _| true)
+    }
+
+    /// An RGGB mosaic against the luminance it should give. Only the cells
+    /// `counts` names are judged.
+    fn of(
+        truth: &Plane,
+        mosaic: &Mosaic,
+        stem: &str,
+        kind: usize,
+        counts: &dyn Fn(std::ops::Range<usize>, std::ops::Range<usize>) -> bool,
+    ) -> Pic {
         let phase = BayerPhase::RGGB;
-        let mosaic = kodak::mosaic_rgb(rgb, phase, noise, stem).mosaic;
         let (w, h) = (truth.width, truth.height);
         let (nx, ny) = (cells(w), cells(h));
-        let n = ((w - 2 * BORDER) * (h - 2 * BORDER)) as f64;
-        let sse = sets().map(|p| cell_sse(&separate_dubois(&mosaic, phase, &p).lum, &truth, nx, ny));
-        let b = blocks(&mosaic, nx, ny);
+        let mut sse = sets().map(|p| cell_sse(&separate_dubois(mosaic, phase, &p).lum, truth, nx, ny));
+        let mut n = 0.0;
+        for cy in 0..ny {
+            for cx in 0..nx {
+                let (xs, ys) = (cell_span(cx, nx, w), cell_span(cy, ny, h));
+                if counts(xs.clone(), ys.clone()) {
+                    n += (xs.len() * ys.len()) as f64;
+                } else {
+                    sse.iter_mut().for_each(|s| s[cy * nx + cx] = 0.0);
+                }
+            }
+        }
+        let b = blocks(mosaic, nx, ny);
         let (shared, across): (f64, f64) = (b.shared.iter().sum(), b.across.iter().sum());
         let whole = if across > 0.0 { shared / across } else { f64::NAN };
         let mut steps = vec![vec![step_of(whole); nx * ny]];
@@ -345,14 +417,16 @@ impl Pic {
         db(sse, self.n) - db(today, self.n)
     }
 
+    /// Squared error when every cell takes its best set.
+    fn cell_best(&self) -> f64 {
+        (0..self.nx * self.ny).map(|c| (0..4).map(|s| self.sse[s][c]).fold(f64::INFINITY, f64::min)).sum()
+    }
+
     /// What the best single set of the picture gives, and what the best set
     /// of every cell gives.
     fn best(&self) -> (f64, f64) {
         let whole = (0..4).map(|s| self.total(s)).fold(f64::INFINITY, f64::min);
-        let cell: f64 = (0..self.nx * self.ny)
-            .map(|c| (0..4).map(|s| self.sse[s][c]).fold(f64::INFINITY, f64::min))
-            .sum();
-        (self.gain(whole), self.gain(cell))
+        (self.gain(whole), self.gain(self.cell_best()))
     }
 }
 
@@ -400,16 +474,20 @@ impl Rule {
         !self.spread.is_finite() || spread < self.spread
     }
 
-    /// dB over today's set when every cell takes the set the rule names.
-    fn gain(&self, pic: &Pic) -> f64 {
+    /// Squared error when every cell takes the set the rule names.
+    fn sse(&self, pic: &Pic) -> f64 {
         let steps = &pic.steps[self.read];
-        let sse: f64 = (0..steps.len())
+        (0..steps.len())
             .map(|c| {
                 let cuts = if self.is_low(pic.spread[c]) { self.low } else { self.high };
                 pic.sse[set_of(steps[c], cuts)][c]
             })
-            .sum();
-        pic.gain(sse)
+            .sum()
+    }
+
+    /// dB over today's set when every cell takes the set the rule names.
+    fn gain(&self, pic: &Pic) -> f64 {
+        pic.gain(self.sse(pic))
     }
 
     fn text(&self) -> String {
@@ -567,7 +645,24 @@ fn fit_all(train: &[&[Pic]]) -> Vec<Rule> {
     rules
 }
 
-/// The seven ways a picture is taken.
+/// `n`×`n` pixels as one: the picture a perfect lens would give a sensor
+/// of that many fewer pixels.
+fn binned(rgb: &Rgb, n: usize) -> Rgb {
+    let bin = |p: &Plane| {
+        let (w, h) = (p.width / n, p.height / n);
+        let mut out = Plane::zeros(w, h);
+        for y in 0..h {
+            for x in 0..w {
+                let sum: f64 = (0..n * n).map(|i| p.at(n * x + i % n, n * y + i / n)).sum();
+                out.set(x, y, sum / (n * n) as f64);
+            }
+        }
+        out
+    };
+    Rgb { r: bin(&rgb.r), g: bin(&rgb.g), b: bin(&rgb.b) }
+}
+
+/// The ways a picture is taken.
 fn kinds(sharp: &Rgb) -> Vec<Rgb> {
     let blurred = |sigma: f64| Rgb {
         r: gaussian_blur(&sharp.r, sigma),
@@ -607,7 +702,7 @@ fn kinds(sharp: &Rgb) -> Vec<Rgb> {
         wt[i + 1] = t - i as f64;
         wt
     });
-    vec![sharp.clone(), b05, b075, b10, mid, rim, ramp]
+    vec![sharp.clone(), b05, b075, b10, mid, rim, ramp, binned(sharp, 2), binned(sharp, 4)]
 }
 
 fn pics_of(file: &Path) -> Vec<Pic> {
@@ -622,7 +717,10 @@ fn pics_of(file: &Path) -> Vec<Pic> {
 
 struct Set {
     name: &'static str,
+    /// The ways that choose the cuts.
     pics: Vec<Pic>,
+    /// The binned ways.
+    binned: Vec<Pic>,
 }
 
 fn print_rules(rules: &[Rule]) {
@@ -664,7 +762,7 @@ fn print_folds(all: &[Set]) {
                 mean(rows.iter().map(|i| set.pics[*i].best().1))
             );
         };
-        for (kind, label) in KINDS.iter().enumerate() {
+        for (kind, label) in KINDS.iter().enumerate().take(FITTED) {
             line(label, &|p| p.kind == kind);
         }
         line("all", &|_| true);
@@ -676,6 +774,19 @@ fn print_folds(all: &[Set]) {
         for (label, g) in COLUMNS.iter().zip(&gains) {
             let (i, g) = g.iter().enumerate().min_by(|x, y| x.1.total_cmp(y.1)).expect("rows");
             println!("  worst by {label:<8} {} {} {g:+.3}", set.pics[i].stem, KINDS[set.pics[i].kind]);
+        }
+        println!("  binned, not in any cut:");
+        for (kind, label) in KINDS.iter().enumerate().skip(FITTED) {
+            let rows: Vec<&Pic> = set.binned.iter().filter(|p| p.kind == kind).collect();
+            print!("  {label:<6} {:>8.3}", mean(rows.iter().map(|p| db(p.total(0), p.n))));
+            for r in &rules {
+                print!(" {:>+8.3}", mean(rows.iter().map(|p| r.gain(p))));
+            }
+            println!(
+                " {:>+14.3} {:>+12.3}",
+                mean(rows.iter().map(|p| p.best().0)),
+                mean(rows.iter().map(|p| p.best().1))
+            );
         }
     }
 }
@@ -798,6 +909,170 @@ fn print_raw(files: &[PathBuf], rules: &[Rule]) {
     }
 }
 
+/// The truth and the mosaic of one exposure, as `bench/pixel-shift/assemble.py`
+/// writes them.
+struct Exposure {
+    w: usize,
+    h: usize,
+    /// R, G, B of every photosite, 16 bit each, big end first.
+    truth: Vec<u8>,
+    /// The first exposure of the series, 16 bit.
+    mosaic: Vec<u8>,
+    /// 255 where the scene held still.
+    still: Vec<u8>,
+}
+
+/// A binary PGM (`P5`) or PPM (`P6`): width, height and the samples.
+fn read_pnm(path: &Path, magic: &str, top: usize) -> Result<(usize, usize, Vec<u8>), String> {
+    let mut bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut at = 0;
+    let mut head = Vec::new();
+    while head.len() < 4 && at < bytes.len() {
+        let from = at;
+        while at < bytes.len() && !bytes[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        head.push(String::from_utf8_lossy(&bytes[from..at]).into_owned());
+        at += 1;
+    }
+    let number = |i: usize| head.get(i).and_then(|t| t.parse::<usize>().ok());
+    match (head.first().map(String::as_str), number(1), number(2), number(3)) {
+        (Some(m), Some(w), Some(h), Some(t)) if m == magic && t == top => {
+            bytes.drain(..at);
+            Ok((w, h, bytes))
+        }
+        _ => Err(format!("{}: not a {magic} file with values up to {top}", path.display())),
+    }
+}
+
+impl Exposure {
+    fn read(name: &Path) -> Result<Exposure, String> {
+        let file = |ext: &str| PathBuf::from(format!("{}.{ext}", name.display()));
+        let (w, h, truth) = read_pnm(&file("ppm"), "P6", 65535)?;
+        let (mw, mh, mosaic) = read_pnm(&file("pgm"), "P5", 65535)?;
+        let (sw, sh, still) = read_pnm(&file("still.pgm"), "P5", 255)?;
+        if (mw, mh, sw, sh) != (w, h, w, h)
+            || truth.len() != 6 * w * h
+            || mosaic.len() != 2 * w * h
+            || still.len() != w * h
+        {
+            return Err(format!("{}: the three files do not fit", name.display()));
+        }
+        Ok(Exposure { w, h, truth, mosaic, still })
+    }
+
+    /// The `tw`×`th` pixels from `(x0, y0)` on: the truth and the mosaic.
+    fn tile(&self, x0: usize, y0: usize, tw: usize, th: usize) -> (Rgb, Mosaic) {
+        let word = |b: &[u8], i: usize| f64::from(u16::from_be_bytes([b[2 * i], b[2 * i + 1]])) / 65535.0;
+        let mut truth = Rgb::new(tw, th);
+        let mut mosaic =
+            kodak::mosaic_rgb(&truth, BayerPhase::RGGB, NoiseModel::default(), "exposure").mosaic;
+        for y in 0..th {
+            for x in 0..tw {
+                let i = (y0 + y) * self.w + x0 + x;
+                truth.set(
+                    x,
+                    y,
+                    word(&self.truth, 3 * i),
+                    word(&self.truth, 3 * i + 1),
+                    word(&self.truth, 3 * i + 2),
+                );
+                mosaic.plane.set(x, y, word(&self.mosaic, i));
+            }
+        }
+        (truth, mosaic)
+    }
+}
+
+/// The three ways an exposure with a pixel-shift truth is judged.
+const JUDGED: [&str; 3] = ["exposure", "all cells", "as a scene"];
+
+fn print_shift(names: &[PathBuf], rules: &[Rule]) {
+    println!(
+        "\n== exposures at their own size against a pixel-shift series, with the cuts of all the collections (dB over today's set)"
+    );
+    print!("{:<26} {:>8} {:>6}", "", "today", "reads");
+    for c in COLUMNS {
+        print!(" {c:>8}");
+    }
+    print!(" {:>14} {:>12}  ", "picture's best", "cell's best");
+    println!("{:>8} {:>7} {:>7}", "ring", "open", "soft");
+    let mut means: [Vec<Vec<f64>>; 3] = Default::default();
+    for name in names {
+        let exposure = match Exposure::read(name) {
+            Ok(e) => e,
+            Err(e) => {
+                println!("{e}, left out");
+                continue;
+            }
+        };
+        let stem = name.file_name().unwrap().to_string_lossy().into_owned();
+        let across = |len: usize| ((len as f64 / TILE as f64).round() as usize).max(1);
+        let (tx, ty) = (across(exposure.w), across(exposure.h));
+        // Even, so that every tile starts on a red photosite.
+        let (tw, th) = ((exposure.w / tx) & !1, (exposure.h / ty) & !1);
+        let tiles: Vec<[Pic; 3]> = (0..tx * ty)
+            .into_par_iter()
+            .map(|t| {
+                let (x0, y0) = (t % tx * tw, t / tx * th);
+                let (rgb, mosaic) = exposure.tile(x0, y0, tw, th);
+                let truth = rgb.luminance();
+                let scene = kodak::mosaic_rgb(&rgb, BayerPhase::RGGB, NoiseModel::default(), &stem).mosaic;
+                let still = |xs: std::ops::Range<usize>, ys: std::ops::Range<usize>| {
+                    ys.clone()
+                        .all(|y| xs.clone().all(|x| exposure.still[(y0 + y) * exposure.w + x0 + x] == 255))
+                };
+                [
+                    Pic::of(&truth, &mosaic, &stem, 0, &still),
+                    Pic::of(&truth, &mosaic, &stem, 0, &|_, _| true),
+                    Pic::of(&truth, &scene, &stem, 0, &still),
+                ]
+            })
+            .collect();
+        let judged = |k: usize| tiles.iter().map(|t| &t[k]).filter(|p| p.n > 0.0).collect::<Vec<&Pic>>();
+        let pixels = |k: usize| judged(k).iter().map(|p| p.n).sum::<f64>();
+        if judged(0).is_empty() {
+            println!("{stem}: nothing held still, left out");
+            continue;
+        }
+        println!(
+            "{stem}: {}x{}, {} tiles, {:.1} % of the cells held still",
+            exposure.w,
+            exposure.h,
+            tiles.len(),
+            100.0 * pixels(0) / pixels(1)
+        );
+        for (k, label) in JUDGED.iter().enumerate() {
+            let pics = judged(k);
+            let sum = |f: &dyn Fn(&Pic) -> f64| pics.iter().map(|p| f(p)).sum::<f64>();
+            let (n, today) = (sum(&|p| p.n), sum(&|p| p.total(0)));
+            let gain = |sse: f64| db(sse, n) - db(today, n);
+            let mut row = vec![db(today, n), mean(pics.iter().map(|p| p.whole))];
+            row.extend(rules.iter().map(|r| gain(sum(&|p| r.sse(p)))));
+            let totals = [1, 2, 3].map(|set| sum(&|p| p.total(set)));
+            row.push(gain(totals.iter().copied().fold(today, f64::min)));
+            row.push(gain(sum(&|p| p.cell_best())));
+            row.extend(totals.map(gain));
+            print_raw_row(&format!("  {label}"), &row);
+            if k == 0 {
+                print!("  tiles that fall, of {}:", pics.len());
+                for (label, r) in COLUMNS.iter().zip(rules) {
+                    print!("  {label} {}", pics.iter().filter(|p| r.gain(p) < -MOVED).count());
+                }
+                println!();
+            }
+            means[k].push(row);
+        }
+    }
+    if means[0].len() > 1 {
+        println!("mean of the exposures:");
+        for (label, rows) in JUDGED.iter().zip(&means) {
+            let row: Vec<f64> = (0..rows[0].len()).map(|k| mean(rows.iter().map(|r| r[k]))).collect();
+            print_raw_row(&format!("  {label}"), &row);
+        }
+    }
+}
+
 fn print_raw_row(label: &str, row: &[f64]) {
     print!("{label:<26} {:>8.3} {:>6.3}", row[0], row[1]);
     for g in &row[2..2 + COLUMNS.len()] {
@@ -820,9 +1095,10 @@ fn main() {
             eprintln!("{dir}: not there, left out");
             continue;
         }
-        let pics: Vec<Pic> = png_files(dir).par_iter().flat_map_iter(|f| pics_of(f)).collect();
-        eprintln!("{name}: {} pictures", pics.len() / KINDS.len());
-        all.push(Set { name, pics });
+        let (pics, binned): (Vec<Pic>, Vec<Pic>) =
+            png_files(dir).par_iter().flat_map_iter(|f| pics_of(f)).partition(|p| p.kind < FITTED);
+        eprintln!("{name}: {} pictures", pics.len() / FITTED);
+        all.push(Set { name, pics, binned });
     }
     if args.iter().any(|a| a == "--rows") {
         println!("set\tbild\tkind\ttoday\twhole");
@@ -844,8 +1120,15 @@ fn main() {
     let rules = fit_all(&all.iter().map(|s| s.pics.as_slice()).collect::<Vec<_>>());
     println!("\n== cuts chosen on all the collections");
     print_rules(&rules);
-    if let Some(i) = args.iter().position(|a| a == "--raw") {
-        let files: Vec<PathBuf> = args[i + 1..].iter().map(PathBuf::from).collect();
+    // The names that follow a flag, up to the next flag.
+    let after = |flag: &str| -> Option<Vec<PathBuf>> {
+        let i = args.iter().position(|a| a == flag)?;
+        Some(args[i + 1..].iter().take_while(|a| !a.starts_with("--")).map(PathBuf::from).collect())
+    };
+    if let Some(files) = after("--raw") {
         print_raw(&files, &rules);
+    }
+    if let Some(names) = after("--shift") {
+        print_shift(&names, &rules);
     }
 }
