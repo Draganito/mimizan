@@ -41,6 +41,9 @@ For the examples `mosaic_satz`, `mosaic_ort` and `mosaic_weich` of `mimizan-core
   none has a part in a cut; the row that counts is `exposure`, and of `ring`, `open` and `soft` for the whole
   exposure and of `128 px` and `two` it is asked on how many series they fall below today's set, and their
   mean, median and lowest gain; the same once more over the series with at least half of their cells still.
-  Series that show one scene are not sorted out beforehand.
+  Series that show one scene are not sorted out beforehand. None was refused. The rows `greens`,
+  `reds, blues` and `apart` were added after the first 18 had been seen on `exposure`: the truth of
+  `exposure` holds the first frame, which is the mosaic, and `apart` is the row whose truth does not. What
+  came of it is in the header of `crates/mimizan-core/examples/mosaic_lokal.rs`.
 
 Synthetic scenes are generated with `mimizan synth` and need no files here.
