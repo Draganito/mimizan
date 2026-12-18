@@ -32,5 +32,15 @@ For the examples `mosaic_satz`, `mosaic_ort` and `mosaic_weich` of `mimizan-core
   `Pentax/K-3 Mark III/IMGP9855` and `IMGP9856`, `Pentax/K-70/IMGP0771`, and
   `Pentax/K-1 Mark II/_IMG2390`, `_IMG2393`, `_K1I9782`, `_K1I9783`, `_K1I9784`. `Pentax/K-1/IMGP8552`,
   `IMGP8555` and `Pentax/K-1 Mark II/_K1I9781` are refused: their frames are not in register.
+- `shift/ps200_001` … `ps200_109` — the 109 series of PixelShift200 (Qian, Wang, Gu, Dong, Heidrich, Ghanem and
+  Ren, ICCP 2022; CC BY 4.0; Sony A7R III), `PixelShift200_RawFiles/ARW/pixelshift_N_1.ARW` to `_4.ARW` of
+  <https://huggingface.co/datasets/guochengqian/PixelShift200>, fetched and put together by
+  `sh bench/pixel-shift/pixelshift200.sh testdata/shift` (37 GB of ARW, 42 GB put together). What is asked of
+  them was written down before the first was judged: all 109 go through `assemble.py` as it stands, and the
+  ones it refuses are left out and named; every other one is judged with the cuts of all the collections and
+  none has a part in a cut; the row that counts is `exposure`, and of `ring`, `open` and `soft` for the whole
+  exposure and of `128 px` and `two` it is asked on how many series they fall below today's set, and their
+  mean, median and lowest gain; the same once more over the series with at least half of their cells still.
+  Series that show one scene are not sorted out beforehand.
 
 Synthetic scenes are generated with `mimizan synth` and need no files here.
