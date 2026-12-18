@@ -15,4 +15,15 @@ Not in git (size). Expected files for the real-sample checks:
 - `kodak/kodim01.png` … `kodim24.png` — Kodak PhotoCD test pictures (768×512, 8-bit sRGB,
   free for unrestricted use; <https://r0k.us/graphics/kodak/>) for `mimizan bench kodak`.
 
+For the examples `mosaic_satz`, `mosaic_ort` and `mosaic_weich` of `mimizan-core`:
+
+- `mcmaster/mcm01.png` … `mcm18.png` — the McMaster pictures (500×500, 8-bit sRGB), `1.tif` … `18.tif` of
+  <https://github.com/cszn/FFDNet/tree/master/testsets/McMaster> written as PNG.
+- `urban100/urb001.png` … `urb100.png` — Urban100 (Huang, Singh and Ahuja 2015), `img_001.png` … `img_100.png`
+  of `Urban100_HR.tar.gz` at <https://huggingface.co/datasets/eugenesiow/Urban100>.
+- `nikon/*.NEF` — any Bayer NEF for `mosaic_weich -- --raw`. The run of 18 December 2026 used eight files of
+  <https://raw.pixls.us/data/Nikon/> (CC0): `Z f/DSC_0040`, `Z 5/DSC_0517`, `Z 6/DSC_0750`, `Z 6_2/CZP_0299`,
+  `Z 7/3-Nikon-Z7-RAW-14bit-lossless-compressed-L`, `Z 7_2/Z72_0027`,
+  `Z 8/Nikon_Z8_raw_14_bit_lossless_compression` and `Z 9/Nikon_-_NIKON_Z_9_-_14bit_compressed_(Lossless)`.
+
 Synthetic scenes are generated with `mimizan synth` and need no files here.
