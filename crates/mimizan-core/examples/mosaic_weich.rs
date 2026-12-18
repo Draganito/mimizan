@@ -112,7 +112,8 @@
 //! Six of the eight quarters read under 0.50 and keep today's set. Z 5
 //! and Z 6 read 0.719 and 0.741, get `open` and lose 0.591 and 0.770.
 //! Both show a sharp subject in front of a background out of focus. One
-//! reading for the whole picture is not enough there.
+//! reading for the whole picture is not enough there. `mosaic_lokal`
+//! takes that up.
 //!
 //! # Camera files
 //!
