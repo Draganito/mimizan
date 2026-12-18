@@ -98,13 +98,13 @@
 //! +0.947. On `blocks` `ring` taken for the whole picture loses on all
 //! eight, 0.214 to 0.463 dB.
 //!
-//! Why the rule loses on the sharp quarters: it is the quarter. The same
-//! cuts lose on the collections' own pictures once they are binned, `128
-//! px` and `two`: Kodak −0.046 and −0.116 on `bin 2`, −0.043 and −0.144 on
-//! `bin 4`; Urban100 −0.165 and −0.076, −0.119 and −0.057. McMaster gains,
-//! +0.259 and +0.303, +0.212 and +0.160. The best set of every cell
-//! reaches +0.111 and +0.142 on Kodak, +0.072 and +0.066 on Urban100. What
-//! in a cell makes the wider set lose there was not measured.
+//! A quarter is sharper than an exposure at its own size, and binning
+//! takes its noise away. The same cuts lose on the collections' own
+//! pictures once they are binned, `128 px` and `two`: Kodak −0.046 and
+//! −0.116 on `bin 2`, −0.043 and −0.144 on `bin 4`; Urban100 −0.165 and
+//! −0.076, −0.119 and −0.057. McMaster gains, +0.259 and +0.303, +0.212
+//! and +0.160. The best set of every cell reaches +0.111 and +0.142 on
+//! Kodak, +0.072 and +0.066 on Urban100.
 //!
 //! `--shift` judges an exposure at its own size. The truth is a
 //! pixel-shift series, four exposures with the sensor moved by one
@@ -112,30 +112,87 @@
 //! photosite has its red, its two greens and its blue from the camera,
 //! and the mosaic is the first of the four. An exposure is judged in
 //! tiles of about 2048 px, and `whole` reads the tile. `exposure` counts
-//! the cells in which the scene held still, `all cells` every cell, and
-//! `as a scene` samples the mosaic from the truth as from a collection
-//! picture, so that mosaic and truth carry the same noise.
+//! the cells in which the scene held still and `all cells` every cell.
+//!
+//! That truth is not apart from the mosaic. At a red or a blue photosite
+//! of the mosaic the truth has its red or blue from the mosaic itself,
+//! at a green one one of its two greens, each a quarter of its luminance
+//! with the noise it had. A luminance that takes less of the photosite it
+//! stands on comes nearer to that truth without being nearer to the
+//! scene. `greens` and `reds, blues` are `exposure` at the green and at
+//! the other photosites of the mosaic alone. `apart` is the green
+//! photosites against a truth that has nothing of the mosaic: red and
+//! blue are from other frames there, and the green of the other frame is
+//! counted twice. Its truth has more noise, which lowers every gain, and
+//! none of it is the mosaic's. `apart` and `greens` differ by that other
+//! green alone, and from the two follows what part of the noise of the
+//! photosite it stands on a luminance takes, and the variance of that
+//! noise. `as a scene` samples the mosaic from the truth as from a
+//! collection picture; mosaic and truth then carry the same noise at
+//! every photosite.
 //!
 //! Nine exposures of raw.pixls.us, of five scenes and four cameras, none
-//! with a part in a cut. Four were named before any was judged, by 70 %
-//! of the 16 px blocks holding still: a Sony A7R III indoors, two Pentax
-//! K-3 III of one building, a Pentax K-70. Mean of the four on `exposure`:
-//! `whole` +0.226, `128 px` +0.173, `two` +0.225, the best set of every
-//! cell +0.436; `ring`, `open` and `soft` for the whole exposure +0.233,
-//! +0.400 and +0.416. Five Pentax K-1 II exposures of two scenes, with a
-//! fifth to a third of their cells still, were added after that: `128 px`
-//! +0.038 to +0.369. No tile of the nine falls with any reading. Mean of
-//! the nine: `128 px` +0.174, `two` +0.186, `soft` for the whole exposure
-//! +0.372; `as a scene` +0.255, +0.237 and +0.246. One wider set for the
-//! whole exposure beats `128 px` and `two` on every one of the nine, by
-//! 0.06 to 0.34 dB. The same nine files at a quarter lose as the Nikon
+//! with a part in a cut: a Sony A7R III indoors, two Pentax K-3 III of
+//! one building, a Pentax K-70, five Pentax K-1 II of a tree and a
+//! station with a fifth to a third of their cells still. Mean of the nine
+//! on `exposure`: `128 px` +0.174, `two` +0.186, and `ring`, `open` and
+//! `soft` for the whole exposure +0.228, +0.354 and +0.372. At the green
+//! photosites that is +0.074, +0.188 and +0.175, at the red and blue ones
+//! +0.390, +0.530 and +0.585. On `apart`: `128 px` +0.063, `two` +0.091,
+//! `ring` +0.073, `open` +0.193, `soft` +0.212, the best set of every cell
+//! +0.226. No exposure of the nine falls on either row, and one wider set
+//! for the whole exposure beats `128 px` and `two` on every one. Of their
+//! 70 tiles none falls on `exposure`, and on `apart` 3 fall with `128 px`
+//! and 2 with `two`. The same nine files at a quarter lose as the Nikon
 //! files do: `blocks` −0.104 and −0.034, `ring` −0.209.
 //!
-//! The truth of a series carries the noise of four exposures, and the
-//! two rows `exposure` and `as a scene` differ by up to 0.35 dB in what a
-//! set gains; which of the two is nearer to a truth without noise is not
-//! known. The scenes are few and the nine are not nine: three of them are
-//! one tree, two one station, two one building.
+//! The 109 series of PixelShift200 (Qian et al. 2022; a Sony A7R III at
+//! ISO 100, 108 of them with one 50 mm lens at f/1.4 to f/8): prints and
+//! charts on an easel, still lifes, offices, plants, walls and buildings.
+//! `assemble.py` took all 109, and what was asked of them was written
+//! down before the first was judged (`testdata/README.md`). On the row
+//! named there, `exposure`, none falls with `ring`, `open` or `soft` for
+//! the whole exposure, mean +0.262, +0.396 and +0.400, median +0.259,
+//! +0.372 and +0.363, lowest +0.028, +0.143 and +0.004; `128 px` +0.187
+//! in the mean, +0.152 in the median and −0.031 on the one that falls,
+//! `two` +0.177, +0.128 and +0.003. The 97 with half of their cells
+//! still say the same within 0.01 dB, and none of them falls. Of 1306
+//! tiles 11 fall with `128 px` and 11 with `two`.
+//!
+//! That row does not carry it. At the green photosites the three sets
+//! gain +0.072, +0.137 and +0.073, at the red and blue ones +0.445,
+//! +0.643 and +0.709. On `apart`: `ring` +0.080 in the mean, +0.075 in
+//! the median, and 3 of the 109 fall, the lowest −0.061; `open` +0.178,
+//! +0.159, 3 fall, −0.276; `soft` +0.165, +0.149, 8 fall, −0.454; `128
+//! px` +0.051, +0.042, 13 fall, −0.248; `two` +0.063, +0.043, 9 fall,
+//! −0.152. The best set of every cell reaches +0.220 and +0.083 at the
+//! least, and of the 1306 tiles 168 fall with `128 px` and 135 with
+//! `two`. The best single set of an exposure is `open` on 78, `soft` on
+//! 26, `ring` on 2 and today's on 3. The three that fall with `ring` and
+//! with `open` are a chart of a checkerboard a few photosites fine, a
+//! woven fabric and a grid of small dots, the last two filling the frame.
+//!
+//! What gains on `apart` is noise. Of the noise of the green photosite it
+//! stands on, the luminance of today's set takes 0.893, `ring` 0.869,
+//! `open` 0.831 and `soft` 0.812, mean of the 109; the variance of that
+//! noise is 0.442 in sRGB 0..255. The squared error of today's set on
+//! `apart` is 0.699 in the mean, and 0.355 of it is that noise and 0.110
+//! the noise of the other green in the truth. `ring`, `open` and `soft`
+//! lower the error by 0.013, 0.029 and 0.027; they take 0.018, 0.047 and
+//! 0.061 less of the photosite's own noise, and everything else, the
+//! noise of the photosites around and what the separation gets wrong,
+//! grows by 0.005, 0.018 and 0.034, on 100 or 101 of the 109. The two
+//! were not told apart.
+//!
+//! A wider set moves that noise from the luminance to the chrominance,
+//! which nothing here measures. `apart` has no red or blue photosite, and
+//! what the sets do there against a truth of its own is not known. All
+//! 109 are one camera at one sensitivity, and 108 one lens. The nine are
+//! five scenes: three of them are one tree, two one station, two one
+//! building. Four of the nine were named before any was judged, by 70 %
+//! of the 16 px blocks holding still, and the other five added after
+//! that; `greens`, `reds, blues` and `apart` were written after the first
+//! 18 of the 109 had been seen on `exposure`.
 //!
 //! The softness of the fields is a Gaussian laid over the camera's own.
 //! A cell that takes another set than its neighbour leaves a seam, which
@@ -222,13 +279,15 @@ fn cell_span(c: usize, n: usize, len: usize) -> std::ops::Range<usize> {
     BORDER + c * STEP..if c + 1 == n { len - BORDER } else { BORDER + (c + 1) * STEP }
 }
 
-fn cell_sse(lum: &Plane, truth: &Plane, nx: usize, ny: usize) -> Vec<f64> {
+/// Squared error of `lum` in every cell, at all photosites or only at the
+/// green ones of an RGGB mosaic.
+fn cell_sse(lum: &Plane, truth: &Plane, nx: usize, ny: usize, greens: bool) -> Vec<f64> {
     let (w, h) = (lum.width, lum.height);
     let mut sse = vec![0.0; nx * ny];
     for y in BORDER..h - BORDER {
         let cy = ((y - BORDER) / STEP).min(ny - 1);
         let (l, t) = (lum.row(y), truth.row(y));
-        for x in BORDER..w - BORDER {
+        for x in (BORDER..w - BORDER).filter(|x| !greens || (x + y) % 2 == 1) {
             let cx = ((x - BORDER) / STEP).min(nx - 1);
             let d = 255.0 * (kodak::srgb_encode(l[x]) - kodak::srgb_encode(t[x]));
             sse[cy * nx + cx] += d * d;
@@ -328,12 +387,21 @@ fn blocks(mosaic: &Mosaic, nx: usize, ny: usize) -> Blocks {
     out
 }
 
+/// The luminance each of the four sets makes of an RGGB mosaic.
+fn luminances(mosaic: &Mosaic) -> [Plane; 4] {
+    sets().map(|p| separate_dubois(mosaic, BayerPhase::RGGB, &p).lum)
+}
+
 /// One picture taken one way, cell by cell.
+#[derive(Clone)]
 struct Pic {
     stem: String,
     kind: usize,
-    /// Pixels inside the border.
+    /// Photosites that are judged.
     n: f64,
+    /// Which part of the photosites of a cell is judged: all, or the half
+    /// that is green.
+    part: f64,
     nx: usize,
     ny: usize,
     /// Squared error of each set in each cell, sRGB 0..255: `[set][cell]`.
@@ -374,10 +442,14 @@ impl Pic {
 
     /// An RGGB mosaic against the luminance it should give.
     fn of(truth: &Plane, mosaic: &Mosaic, stem: &str, kind: usize) -> Pic {
-        let phase = BayerPhase::RGGB;
+        Pic::with(&luminances(mosaic), truth, mosaic, stem, kind)
+    }
+
+    /// The same from the four luminances of the mosaic.
+    fn with(lums: &[Plane; 4], truth: &Plane, mosaic: &Mosaic, stem: &str, kind: usize) -> Pic {
         let (w, h) = (truth.width, truth.height);
         let (nx, ny) = (cells(w), cells(h));
-        let sse = sets().map(|p| cell_sse(&separate_dubois(mosaic, phase, &p).lum, truth, nx, ny));
+        let sse = [0, 1, 2, 3].map(|s| cell_sse(&lums[s], truth, nx, ny, false));
         let n = ((w - 2 * BORDER) * (h - 2 * BORDER)) as f64;
         let b = blocks(mosaic, nx, ny);
         let (shared, across): (f64, f64) = (b.shared.iter().sum(), b.across.iter().sum());
@@ -387,7 +459,21 @@ impl Pic {
             steps.push(around(&b.shared, &b.across, nx, ny, reach).into_iter().map(step_of).collect());
         }
         let spread = around(&b.far, &b.near, nx, ny, 1);
-        Pic { stem: stem.to_string(), kind, n, nx, ny, sse, whole, steps, spread }
+        Pic { stem: stem.to_string(), kind, n, part: 1.0, nx, ny, sse, whole, steps, spread }
+    }
+
+    /// The same picture, judged against `truth` at the green photosites of
+    /// its mosaic alone.
+    fn at_greens(&self, lums: &[Plane; 4], truth: &Plane) -> Pic {
+        let sse = [0, 1, 2, 3].map(|s| cell_sse(&lums[s], truth, self.nx, self.ny, true));
+        Pic { sse, n: self.n / 2.0, part: 0.5, ..self.clone() }
+    }
+
+    /// What of this picture is not in `part` of it: the red and the blue
+    /// photosites when `part` is the green ones.
+    fn without(&self, part: &Pic) -> Pic {
+        let sse = [0, 1, 2, 3].map(|s| self.sse[s].iter().zip(&part.sse[s]).map(|(a, b)| a - b).collect());
+        Pic { sse, n: self.n - part.n, part: self.part - part.part, ..self.clone() }
     }
 
     /// The same picture of `w`×`h` pixels, judged only in the cells
@@ -404,23 +490,13 @@ impl Pic {
             for cx in 0..self.nx {
                 let (xs, ys) = (cell_span(cx, self.nx, w), cell_span(cy, self.ny, h));
                 if counts(xs.clone(), ys.clone()) {
-                    n += (xs.len() * ys.len()) as f64;
+                    n += self.part * (xs.len() * ys.len()) as f64;
                 } else {
                     sse.iter_mut().for_each(|s| s[cy * self.nx + cx] = 0.0);
                 }
             }
         }
-        Pic {
-            stem: self.stem.clone(),
-            kind: self.kind,
-            n,
-            nx: self.nx,
-            ny: self.ny,
-            sse,
-            whole: self.whole,
-            steps: self.steps.clone(),
-            spread: self.spread.clone(),
-        }
+        Pic { sse, n, ..self.clone() }
     }
 
     fn total(&self, set: usize) -> f64 {
@@ -1000,8 +1076,14 @@ impl Exposure {
     }
 }
 
-/// The three ways an exposure with a pixel-shift truth is judged.
-const JUDGED: [&str; 3] = ["exposure", "all cells", "as a scene"];
+/// The ways an exposure with a pixel-shift truth is judged.
+const JUDGED: [&str; 6] = ["exposure", "greens", "reds, blues", "apart", "as a scene", "all cells"];
+const GREENS: usize = 1;
+const APART: usize = 3;
+/// Which of them is judged in every cell.
+const EVERY_CELL: usize = 5;
+/// Of which of them more than the mean is said over many exposures.
+const SUMMED_UP: [usize; 2] = [0, APART];
 
 fn print_shift(names: &[PathBuf], rules: &[Rule]) {
     println!(
@@ -1013,8 +1095,9 @@ fn print_shift(names: &[PathBuf], rules: &[Rule]) {
     }
     print!(" {:>14} {:>12}  ", "picture's best", "cell's best");
     println!("{:>8} {:>7} {:>7}", "ring", "open", "soft");
-    let mut rows: [Vec<Vec<f64>>; 3] = Default::default();
+    let mut rows: [Vec<Vec<f64>>; 6] = Default::default();
     let mut still_share = Vec::new();
+    let mut own_noise: Vec<[f64; 5]> = Vec::new();
     for name in names {
         let exposure = match Exposure::read(name) {
             Ok(e) => e,
@@ -1028,7 +1111,7 @@ fn print_shift(names: &[PathBuf], rules: &[Rule]) {
         let (tx, ty) = (across(exposure.w), across(exposure.h));
         // Even, so that every tile starts on a red photosite.
         let (tw, th) = ((exposure.w / tx) & !1, (exposure.h / ty) & !1);
-        let tiles: Vec<[Pic; 3]> = (0..tx * ty)
+        let tiles: Vec<([Pic; 6], f64)> = (0..tx * ty)
             .into_par_iter()
             .map(|t| {
                 let (x0, y0) = (t % tx * tw, t / tx * th);
@@ -1039,11 +1122,38 @@ fn print_shift(names: &[PathBuf], rules: &[Rule]) {
                     ys.clone()
                         .all(|y| xs.clone().all(|x| exposure.still[(y0 + y) * exposure.w + x0 + x] == 255))
                 };
-                let all = Pic::of(&truth, &mosaic, &stem, 0);
-                [all.only(tw, th, &still), all, Pic::of(&truth, &scene, &stem, 0).only(tw, th, &still)]
+                let lums = luminances(&mosaic);
+                let all = Pic::with(&lums, &truth, &mosaic, &stem, 0);
+                // At a green photosite of the exposure the truth without the
+                // exposure's own green: its other green counted twice.
+                let mut apart = truth.clone();
+                for y in 0..th {
+                    for x in (0..tw).filter(|x| (x + y) % 2 == 1) {
+                        apart.set(x, y, truth.at(x, y) + (rgb.g.at(x, y) - mosaic.plane.at(x, y)) / 2.0);
+                    }
+                }
+                let greens = all.at_greens(&lums, &truth);
+                // How far the two truths are apart in the still cells.
+                let differ: f64 = cell_sse(&apart, &truth, all.nx, all.ny, true)
+                    .iter()
+                    .enumerate()
+                    .filter(|(c, _)| {
+                        still(cell_span(c % all.nx, all.nx, tw), cell_span(c / all.nx, all.ny, th))
+                    })
+                    .map(|(_, d)| d)
+                    .sum();
+                let judged = [
+                    all.only(tw, th, &still),
+                    greens.only(tw, th, &still),
+                    all.without(&greens).only(tw, th, &still),
+                    all.at_greens(&lums, &apart).only(tw, th, &still),
+                    Pic::of(&truth, &scene, &stem, 0).only(tw, th, &still),
+                    all,
+                ];
+                (judged, differ)
             })
             .collect();
-        let judged = |k: usize| tiles.iter().map(|t| &t[k]).filter(|p| p.n > 0.0).collect::<Vec<&Pic>>();
+        let judged = |k: usize| tiles.iter().map(|t| &t.0[k]).filter(|p| p.n > 0.0).collect::<Vec<&Pic>>();
         let pixels = |k: usize| judged(k).iter().map(|p| p.n).sum::<f64>();
         if judged(0).is_empty() {
             println!("{stem}: nothing held still, left out");
@@ -1054,7 +1164,7 @@ fn print_shift(names: &[PathBuf], rules: &[Rule]) {
             exposure.w,
             exposure.h,
             tiles.len(),
-            100.0 * pixels(0) / pixels(1)
+            100.0 * pixels(0) / pixels(EVERY_CELL)
         );
         for (k, label) in JUDGED.iter().enumerate() {
             let pics = judged(k);
@@ -1068,7 +1178,7 @@ fn print_shift(names: &[PathBuf], rules: &[Rule]) {
             row.push(gain(sum(&|p| p.cell_best())));
             row.extend(totals.map(gain));
             print_raw_row(&format!("  {label}"), &row);
-            if k == 0 {
+            if SUMMED_UP.contains(&k) {
                 print!("  tiles that fall, of {}:", pics.len());
                 for (label, r) in COLUMNS.iter().zip(rules) {
                     print!("  {label} {}", pics.iter().filter(|p| r.gain(p) < -MOVED).count());
@@ -1077,14 +1187,34 @@ fn print_shift(names: &[PathBuf], rules: &[Rule]) {
             }
             rows[k].push(row);
         }
-        still_share.push(pixels(0) / pixels(1));
+        // `apart` and `greens` differ by the other green alone, which has
+        // nothing of the exposure: over the squared difference of the two
+        // truths, the error grows by 1 + 4a, where a is what the luminance
+        // takes of the photosite's own noise.
+        let differ: f64 = tiles.iter().map(|t| t.1).sum();
+        let total = |k: usize, set: usize| judged(k).iter().map(|p| p.total(set)).sum::<f64>();
+        let own = |set: usize| ((total(APART, set) - total(GREENS, set)) / differ - 1.0) / 4.0;
+        let noise = [own(0), own(1), own(2), own(3), 8.0 * differ / pixels(GREENS)];
+        print_own_noise(&noise);
+        own_noise.push(noise);
+        still_share.push(pixels(0) / pixels(EVERY_CELL));
     }
     let all: Vec<usize> = (0..still_share.len()).collect();
     let half: Vec<usize> = all.iter().copied().filter(|&i| still_share[i] >= HALF).collect();
-    print_shift_over("the exposures", &rows, &all);
+    print_shift_over("the exposures", &rows, &own_noise, &all);
     if half.len() < all.len() {
-        print_shift_over("the exposures with half of their cells still", &rows, &half);
+        print_shift_over("the exposures with half of their cells still", &rows, &own_noise, &half);
     }
+}
+
+/// What the luminance of each set takes of the noise of the green
+/// photosite it stands on, and the variance of that noise.
+fn print_own_noise(noise: &[f64; 5]) {
+    print!("  of a green photosite's own noise the luminance takes:");
+    for (name, a) in ["today", "ring", "open", "soft"].iter().zip(noise) {
+        print!("  {name} {a:.3}");
+    }
+    println!("; its variance {:.3}", noise[4]);
 }
 
 /// The share of its cells an exposure must have held still in to be among
@@ -1092,8 +1222,9 @@ fn print_shift(names: &[PathBuf], rules: &[Rule]) {
 const HALF: f64 = 0.5;
 
 /// What `--shift` says of the exposures `of` together: the mean of every
-/// row, and of the row `exposure` the median, the ends and how many fall.
-fn print_shift_over(title: &str, rows: &[Vec<Vec<f64>>; 3], of: &[usize]) {
+/// row, and of the rows `exposure` and `apart` the median, the ends and
+/// how many fall.
+fn print_shift_over(title: &str, rows: &[Vec<Vec<f64>>; 6], own_noise: &[[f64; 5]], of: &[usize]) {
     if of.len() < 2 {
         return;
     }
@@ -1103,27 +1234,30 @@ fn print_shift_over(title: &str, rows: &[Vec<Vec<f64>>; 3], of: &[usize]) {
         let row: Vec<f64> = (0..columns).map(|k| mean(of.iter().map(|&i| rows[i][k]))).collect();
         print_raw_row(&format!("  {label}"), &row);
     }
-    let sorted: Vec<Vec<f64>> = (0..columns)
-        .map(|k| {
-            let mut v: Vec<f64> = of.iter().map(|&i| rows[0][i][k]).collect();
-            v.sort_by(f64::total_cmp);
-            v
-        })
-        .collect();
+    print_own_noise(&[0, 1, 2, 3, 4].map(|k| mean(of.iter().map(|&i| own_noise[i][k]))));
     let n = of.len();
-    let row = |f: &dyn Fn(&[f64]) -> f64| sorted.iter().map(|v| f(v)).collect::<Vec<f64>>();
-    println!("`{}` of {title}:", JUDGED[0]);
-    print_raw_row("  median", &row(&|v| (v[(n - 1) / 2] + v[n / 2]) / 2.0));
-    print_raw_row("  lowest", &row(&|v| v[0]));
-    print_raw_row("  highest", &row(&|v| v[n - 1]));
-    print!("  that fall:");
-    let labels = COLUMNS.iter().chain(&["picture's best", "cell's best", "ring", "open", "soft"]);
-    for (label, v) in labels.zip(&sorted[2..]) {
-        if !label.ends_with("best") {
-            print!("  {label} {}", v.iter().filter(|&&g| g < -MOVED).count());
+    for judged in SUMMED_UP {
+        let sorted: Vec<Vec<f64>> = (0..columns)
+            .map(|k| {
+                let mut v: Vec<f64> = of.iter().map(|&i| rows[judged][i][k]).collect();
+                v.sort_by(f64::total_cmp);
+                v
+            })
+            .collect();
+        let row = |f: &dyn Fn(&[f64]) -> f64| sorted.iter().map(|v| f(v)).collect::<Vec<f64>>();
+        println!("`{}` of {title}:", JUDGED[judged]);
+        print_raw_row("  median", &row(&|v| (v[(n - 1) / 2] + v[n / 2]) / 2.0));
+        print_raw_row("  lowest", &row(&|v| v[0]));
+        print_raw_row("  highest", &row(&|v| v[n - 1]));
+        print!("  that fall:");
+        let labels = COLUMNS.iter().chain(&["picture's best", "cell's best", "ring", "open", "soft"]);
+        for (label, v) in labels.zip(&sorted[2..]) {
+            if !label.ends_with("best") {
+                print!("  {label} {}", v.iter().filter(|&&g| g < -MOVED).count());
+            }
         }
+        println!();
     }
-    println!();
 }
 
 fn print_raw_row(label: &str, row: &[f64]) {
