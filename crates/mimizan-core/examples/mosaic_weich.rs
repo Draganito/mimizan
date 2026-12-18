@@ -530,7 +530,7 @@ fn print_raw(files: &[PathBuf], alts: &[Alt]) {
         "== camera files: {} of the mosaic as exposed, then the bin and the bin at twice its size against their originals (dB)",
         READS[RULE_READ]
     );
-    print!("{:<22} {:>6} {:<6} {:>8}", "", READS[RULE_READ], "rule", "today");
+    print!("{:<28} {:>6} {:<6} {:>8}", "", READS[RULE_READ], "rule", "today");
     for a in alts {
         print!(" {:>7}", a.name);
     }
@@ -560,7 +560,7 @@ fn print_raw(files: &[PathBuf], alts: &[Alt]) {
                 "today"
             }
         };
-        println!("{:<22} {r:>6.3} {:<6} {:>8}", format!("{stem} as exposed"), says(r), "no original");
+        println!("{:<28} {r:>6.3} {:<6} {:>8}", format!("{stem} as exposed"), says(r), "no original");
         drop(full);
         let (bin, noise) = kodak::binned_raw(file).expect("bin");
         let twice = |p: &Plane| resize(p, p.width * 2, p.height * 2);
@@ -569,7 +569,7 @@ fn print_raw(files: &[PathBuf], alts: &[Alt]) {
             let (fixed, gain, reads) = versus(rgb, noise, &stem, alts);
             let row = Row { stem: stem.clone(), step: 0, fixed, gain, reads };
             let (set, earned) = rule(&row, alts, RING_FROM, OPEN_FROM);
-            print!("{:<22} {:>6.3} {set:<6} {fixed:>8.3}", format!("{stem} {label}"), row.reads[RULE_READ]);
+            print!("{:<28} {:>6.3} {set:<6} {fixed:>8.3}", format!("{stem} {label}"), row.reads[RULE_READ]);
             for g in &row.gain {
                 print!(" {g:>+7.3}");
             }
