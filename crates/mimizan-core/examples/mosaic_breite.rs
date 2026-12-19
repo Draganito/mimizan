@@ -14,6 +14,7 @@
 //!     cargo run --release -p mimizan-core --example mosaic_breite -- --shift testdata/shift/*.still.pgm
 //!     cargo run --release -p mimizan-core --example mosaic_breite -- --look testdata/shift/ps200_101 16 944 944 look.png
 //!     cargo run --release -p mimizan-core --example mosaic_breite -- --raw testdata/nikon/*.NEF
+//!     cargo run --release -p mimizan-core --example mosaic_breite -- --raw-sets testdata/nikon/z5_DSC_0517.NEF
 //!     cargo run --release -p mimizan-core --example mosaic_breite -- --raw-look testdata/nikon/z5_DSC_0517.NEF 2918 1570 look.png
 //!
 //! The ladder. `sharp` is `pixel-sharp` and `open` the open bands. `w2`
@@ -22,7 +23,13 @@
 //! The C2 band does not follow: from `w4` on it is 0.095 and then 0.07
 //! c/px across its carrier and 0.15 along. The luminance at a green
 //! photosite is the mosaic less C1, at a red or blue one less C1 and
-//! twice C2, so the two bands need not be widened together.
+//! twice C2, so the two bands need not be widened together. `w2` to `w9`
+//! take C2 out of the mosaic before C1 is estimated (`c2_first`): from
+//! `w4` on the C1 band reaches the band of C2, and side by side the two
+//! took what lies in both out of the luminance twice. `--raw` below has
+//! what that left in a picture; every figure here is of the ladder as
+//! it is now, and the last table holds it against the ladder side by
+//! side.
 //!
 //! What is read. Blocks of 64 px at a step of 32 under a Hann window, the
 //! means of the four photosites of the cell taken out, as in `mosaic_wahl`.
@@ -78,23 +85,23 @@
 //! The ladder on the 109 windows of PixelShift200:
 //!
 //!     noise   sharp    open      w2      w3      w4      w5      w6      w7      w8      w9
-//!         1  49.627  +0.505  +0.560  +0.687  +0.827  +0.809  +0.328  −0.428  −1.317  −2.213
-//!         4  44.707  +0.541  +0.681  +0.936  +1.375  +1.896  +2.099  +1.813  +1.273  +0.607
-//!        16  39.058  +0.552  +0.748  +1.063  +1.678  +2.553  +3.303  +3.496  +3.374  +3.038
-//!        64  33.038  +0.568  +0.801  +1.149  +1.862  +2.941  +4.051  +4.614  +4.852  +4.843
+//!         1  49.627  +0.505  +0.581  +0.742  +0.836  +0.917  +0.453  −0.310  −1.183  −2.067
+//!         4  44.707  +0.541  +0.661  +0.932  +1.361  +1.944  +2.189  +1.919  +1.419  +0.787
+//!        16  39.058  +0.552  +0.707  +1.030  +1.653  +2.565  +3.363  +3.587  +3.527  +3.251
+//!        64  33.038  +0.568  +0.749  +1.103  +1.831  +2.936  +4.096  +4.698  +5.014  +5.090
 //!
 //! The choice:
 //!
 //!     noise    open   fixed          choice    best   <s   <o   worst
-//!         1  +0.505      w4  +0.827  +1.260  +1.487    3   14   −0.33
-//!         4  +0.541      w6  +2.099  +2.731  +2.831    1    1   −0.24
-//!        16  +0.552      w7  +3.496  +4.053  +4.124    1    1   −0.15
-//!        64  +0.568      w8  +4.852  +5.239  +5.283    0    0   +0.73
-//!       all  +0.541      w6  +2.445  +3.321  +3.431    5   16   −0.33
+//!         1  +0.505      w5  +0.917  +1.317  +1.583    1   12   −0.27
+//!         4  +0.541      w6  +2.189  +2.845  +2.962    1    1   −0.15
+//!        16  +0.552      w7  +3.587  +4.216  +4.293    0    1   −0.03
+//!        64  +0.568      w9  +5.090  +5.462  +5.510    0    0   +0.77
+//!       all  +0.541      w6  +2.525  +3.460  +3.587    2   14   −0.27
 //!
-//! One reading of the mosaic is worth 0.4 to 0.6 dB over the best fixed
-//! set of each step, which is given the step, and comes to within 0.04
-//! to 0.23 of the best set of every window. At 1 time it takes `w4` on
+//! One reading of the mosaic is worth 0.4 to 0.7 dB over the best fixed
+//! set of each step, which is given the step, and comes to within 0.05
+//! to 0.27 of the best set of every window. At 1 time it takes `w4` on
 //! 30 windows, `sharp` on 18, `w6` on 14, `w5` on 13, `w7` on 11 and
 //! `open` on 10; at 64 times `w9` on 70 and `w8` on 22.
 //!
@@ -104,41 +111,43 @@
 //! 1 time. The most at 1 time are 3.09 and 3.08, `ps200_035` and
 //! `ps200_036`, fine structure all over: three and a half times the
 //! median, where the line of `mosaic_wahl` read `ps200_036` at eight
-//! times. There the choice is `w4` and `w3`, 0.33 and 0.16 below `sharp`.
+//! times. There the choice is `w4` and `w3`, 0.27 below `sharp` and 0.04
+//! above it.
 //!
-//! [`LOST`] was set between the halves and the collections. On every
-//! second window of PixelShift200 0.5 is best, +3.298 over the four
-//! steps, and 0.6 gives +3.291; on the collections with noise 0.7 is
-//! best, +0.374, and 0.6 gives +0.366. On the other half, which did not
-//! set it, 0.6 gives +3.351 where `w6` always gives +2.534 and the best
-//! set of every window +3.466, and from 0.5 to 0.8 that half moves by
-//! 0.05. `TRIM` was set on all 109.
+//! [`LOST`] was set between the halves and the collections, on the
+//! ladder side by side, and was not set again. On every second window
+//! of PixelShift200 0.5 is best, +3.440 over the four steps, and 0.6
+//! gives +3.424; on the collections with noise 0.7 is best, +0.397, and
+//! 0.6 gives +0.393. On the other half, which did not set it, 0.6 gives
+//! +3.496 where `w6` always gives +2.618 and the best set of every
+//! window +3.630, and from 0.5 to 0.8 that half moves by 0.07. `TRIM`
+//! was set on all 109.
 //!
 //! The other cameras, eight exposures as they were taken: `open` +0.136,
-//! `w5` always +0.321, the choice +0.330, the best set of each +0.703.
+//! `w5` always +0.376, the choice +0.369, the best set of each +0.736.
 //! Two of them say nothing, `k1ii_K1I9783` and `k1ii_K1I9784`: branches
 //! in the wind, 4 and 2 cells of 3969 held still, the noise is read
 //! two and a half to three times that of the other two of that camera,
-//! and the choice loses 1.58 and 0.44 on those cells. The other six:
-//! `open` +0.18, the choice +0.78, the best set of each +0.93.
+//! and the choice loses 1.46 and 0.40 on those cells. The other six:
+//! `open` +0.18, the choice +0.80, the best set of each +0.97.
 //!
 //! The collections, the 15 ways, against `open` always, the rule `ga1c`
 //! of `mosaic_wahl`, and the best set of the ladder for every picture:
 //!
 //!                  open    ga1c  choice    best
-//!     Kodak      +0.289  +0.362  +0.466  +0.920
-//!     McMaster   +0.766  +0.776  +0.307  +1.456
-//!     Urban100   +0.096  +0.263  +0.238  +0.663
+//!     Kodak      +0.289  +0.362  +0.483  +0.946
+//!     McMaster   +0.766  +0.776  +0.314  +1.497
+//!     Urban100   +0.096  +0.263  +0.265  +0.702
 //!
 //! Without noise the choice keeps `sharp` on all 72 mosaics of Kodak and
 //! all 54 of McMaster, and on 284 of the 300 of Urban100, where it comes
-//! to −0.049 and 12 fall by more than 0.1, the worst by 2.13. With noise
-//! it is +0.582 on Kodak against +0.305 for `open`, +0.310 on Urban100
-//! against +0.136, and +0.384 on McMaster against +0.717: there it keeps
+//! to −0.047 and 12 fall by more than 0.1, the worst by 2.13. With noise
+//! it is +0.604 on Kodak against +0.305 for `open`, +0.343 on Urban100
+//! against +0.136, and +0.392 on McMaster against +0.717: there it keeps
 //! `sharp` on 153 of 216. Behind 1 px at 64 times it is within 0.1 of the
-//! best fixed set on Kodak and Urban100 (+3.034 and +2.068). Of the 1200
-//! noisy mosaics of Urban100 131 fall by more than 0.1 below `sharp`, the
-//! worst by 2.89.
+//! best fixed set on Kodak and Urban100 (+3.075 and +2.123). Of the 1200
+//! noisy mosaics of Urban100 123 fall by more than 0.1 below `sharp`, the
+//! worst by 2.73.
 //!
 //! `--look` of `ps200_101` at 16 times: against `open` the wall is
 //! plainly smoother with `w9` and the lines are kept, and a faint weave
@@ -151,36 +160,81 @@
 //! read, and the part of the frame in percent where the luminance
 //! differs from that of `pixel-sharp` by a pattern of two pixels of more
 //! than 2 % of the level, one that turns from row to row, from column to
-//! column, and both: for `open`, for the set chosen, and for that set
-//! with C2 taken out of the mosaic before C1 is estimated.
+//! column, and both: for `open`, for the set chosen with C1 and C2
+//! estimated side by side, and for the set chosen.
 //!
-//!                               set  noise  open                the set chosen      with C2 out first
-//!     z5_DSC_0517    ISO 400     w5   1.41  0.001 0.000 0.001   0.067 0.135 0.009   0.011 0.012 0.006
-//!     z6_DSC_0750    ISO 100     w6   0.61  0.000 0.000 0.000   0.003 0.002 0.000   0.001 0.001 0.000
-//!     z6ii_CZP_0299  ISO 100  sharp   0.66  0.001 0.001 0.002   0.000 0.000 0.000   0.005 0.006 0.003
+//!                               set  noise  open                side by side        the set chosen
+//!     z5_DSC_0517    ISO 400     w5   1.41  0.001 0.000 0.001   0.067 0.135 0.009   0.001 0.002 0.005
+//!     z6_DSC_0750    ISO 100     w6   0.61  0.000 0.000 0.000   0.003 0.002 0.000   0.001 0.000 0.000
+//!     z6ii_CZP_0299  ISO 100  sharp   0.66  0.001 0.001 0.002   0.000 0.000 0.000   0.000 0.000 0.000
 //!     z7ii_Z72_0027  ISO 100     w5   1.08  0.000 0.000 0.000   0.003 0.002 0.000   0.000 0.000 0.000
-//!     z7_lossless    ISO 64   sharp   0.81  0.003 0.005 0.006   0.000 0.000 0.000   0.053 0.052 0.010
-//!     z8_lossless    ISO 64   sharp   1.15  0.005 0.009 0.077   0.000 0.000 0.000   0.064 0.062 0.025
-//!     z9_lossless    ISO 64   sharp   0.91  0.004 0.001 0.010   0.000 0.000 0.000   0.011 0.009 0.013
+//!     z7_lossless    ISO 64   sharp   0.81  0.003 0.005 0.006   0.000 0.000 0.000   0.000 0.000 0.000
+//!     z8_lossless    ISO 64   sharp   1.15  0.005 0.009 0.077   0.000 0.000 0.000   0.000 0.000 0.000
+//!     z9_lossless    ISO 64   sharp   0.91  0.004 0.001 0.010   0.000 0.000 0.000   0.000 0.000 0.000
 //!     zf_DSC_0040    ISO 160     w4   0.94  0.000 0.000 0.000   0.000 0.000 0.000   0.000 0.000 0.000
 //!
-//! Four keep `sharp` and four take `w4` to `w6`. One has stripes: the
-//! Z 5 at ISO 400 with `w5`, on 0.07 and 0.14 % of the frame, beside the
-//! bright rim of a badge and of chrome, plain to the eye in the dark
-//! next to them (`--raw-look`). `open` leaves none there. From `w5` on
-//! the C1 band reaches to where the band of C2 lies. On a window of
-//! 1536 px around the badge, measured once and not by this example, the
-//! stripes are gone with the C1 band of `open` and all else of `w5`,
-//! and the C2 band of `open` does not change them. With C2 taken out of
-//! the mosaic first they fall to a sixth and a tenth on the whole
-//! frame, and are gone to the eye. That is a lead and not yet a
-//! separation: with `sharp` it makes patterns of its own, on up to 0.06 %
-//! of a frame.
+//! Four keep `sharp` and four take `w4` to `w6`. Side by side one had
+//! stripes: the Z 5 at ISO 400 with `w5`, on 0.07 and 0.14 % of the
+//! frame, beside the bright rim of a badge and of chrome, plain to the
+//! eye in the dark next to them (`--raw-look`). With C2 out first they
+//! are on 0.001 and 0.002 % and gone to the eye there. Every set of the
+//! ladder on that file, `--raw-sets`:
+//!
+//!             side by side        the set
+//!     open    0.001 0.000 0.001   0.001 0.000 0.001
+//!     w2      0.003 0.002 0.004   0.002 0.002 0.002
+//!     w3      0.002 0.002 0.004   0.000 0.000 0.002
+//!     w4      0.012 0.021 0.003   0.001 0.001 0.002
+//!     w5      0.067 0.135 0.009   0.001 0.002 0.005
+//!     w6      0.079 0.151 0.010   0.004 0.005 0.005
+//!     w7      0.096 0.163 0.019   0.016 0.018 0.008
+//!     w8      0.161 0.256 0.023   0.043 0.044 0.010
+//!     w9      0.258 0.384 0.029   0.088 0.087 0.014
+//!
+//! What `w7` to `w9` still count is not the stripes: the count is of any
+//! pattern of two pixels the set has and `pixel-sharp` has not or the
+//! other way round, and a band that wide takes the finest luminance
+//! beside a bright edge with the noise. To the eye the rim of the badge
+//! is soft with `w9` and dark spots stand in the corners of the bright
+//! shapes, with C2 first and side by side; the stripes in the dark
+//! beside the rim are there side by side alone.
+//!
+//! How it was found, measured once and not by this example. On a window
+//! of 1536 px around the badge the stripes were gone with the C1 band of
+//! `open` and all else of `w5`, and the C2 band of `open` did not change
+//! them: the wide C1 band makes them, where it reaches the band of C2.
+//! The C2 that is taken out first is
+//! that of the two hypotheses before the ring opens it, and the ring's
+//! C1 reads the mosaic as it is. Taking the C2 as it comes out of the
+//! ring, and the ring's C1 from what is left, did as well on that file
+//! and left stripes of its own beside a coloured edge drawn sharp to
+//! the photosite, where side by side leaves none; on 22 of the 109
+//! windows it gave 0.03 less over the four steps. The C2 band of
+//! `pixel-sharp` with `w4` and `w5`, now that the bands may reach each
+//! other, gave 0.06 to 0.09 more at 1 time on those 22 and less from
+//! 16 times on; it was left.
+//!
+//! The ladder against itself side by side, the choice on the 109
+//! windows and the 15 ways, and how far the worst row falls below
+//! `sharp`:
+//!
+//!                  side by side   C2 first   worst, side by side   C2 first
+//!     1 time             +1.260     +1.317                 −0.33      −0.27
+//!     4 times            +2.731     +2.845                 −0.24      −0.15
+//!     16 times           +4.053     +4.216                 −0.15      −0.03
+//!     64 times           +5.239     +5.462                 +0.73      +0.77
+//!     Kodak              +0.466     +0.483                 −1.13      −0.92
+//!     McMaster           +0.307     +0.314                 +0.00      +0.00
+//!     Urban100           +0.238     +0.265                 −2.89      −2.73
+//!
+//! The reading and the cost do not know of it, so every mosaic takes
+//! the set it took. Of the 436 rows of PixelShift200 none is more than
+//! 0.04 lower than it was, and 326 are more than 0.05 higher.
 //!
 //! So: on an exposure of a camera the noise and the corner of the mosaic
 //! choose the width, within a tenth to a quarter of a dB of the best set
-//! of the ladder. At ISO 100 the best set is `w4` to `w6` on 60 of the
-//! 109 windows, wider still on 25 and `open` on 14.
+//! of the ladder. At ISO 100 the best set is `w4` to `w6` on 56 of the
+//! 109 windows, wider still on 26 and `open` on 11.
 //!
 //! What this does not say. The noise added is made up: Gaussian, grown
 //! with the level, the same in every channel, on one camera at ISO 100;
@@ -192,24 +246,24 @@
 //!
 //! A wide C1 band takes the diagonal detail out of the luminance with the
 //! noise; a dB figure weighs the two against each other and an eye need
-//! not agree. The weave of `w9` and the stripes of `--raw` are in no dB
-//! figure here.
+//! not agree. The weave of `w9`, and the soft rim and the dark spots it
+//! leaves at a bright edge, are in no dB figure here.
 //!
 //! What the band takes from the corner and is not noise is counted as
 //! luminance, and the chrominance C1 has there is counted with it. That
 //! is why the choice keeps `sharp` on McMaster and on a sixth of the
 //! windows at 1 time, `ps200_011` and `ps200_053` among them, where `w4`
-//! or `w5` would give 1.5. What the two copies of C2 share near their
+//! or `w5` would give 1.5 to 1.6. What the two copies of C2 share near their
 //! carriers was tried as a measure of it: it made the exposures worse in
 //! every form tried and gave McMaster 0.06 at the most. It is not in
 //! this example.
 //!
 //! The choice is one set for a whole mosaic of one level of noise. Where
 //! nothing is read as noise it keeps `sharp`, and so misses what `w2`
-//! gives the collections behind 1 px without noise, +1.9 to +2.7. Where
+//! gives the collections behind 1 px without noise, +2.1 to +2.7. Where
 //! structure is read as noise, it still goes too wide.
 
-use mimizan_core::cfa::{BayerPhase, Color};
+use mimizan_core::cfa::BayerPhase;
 use mimizan_core::dubois::{separate_dubois, DuboisParams};
 use mimizan_core::ingest::{ingest, IngestParams, Mosaic, NoiseModel};
 use mimizan_core::kodak;
@@ -892,9 +946,28 @@ fn stripes(lum: &Plane, sharp: &Plane, level: &[f64]) -> [f64; 3] {
     })
 }
 
-/// A RAW file as the development reads it, and the luminance of
-/// `pixel-sharp`, of `open`, of the set its mosaic chooses, and of that
-/// set with C2 taken out of the mosaic before C1 is estimated.
+/// A RAW file as the development reads it.
+fn mosaic_of(raw: &Path) -> Result<(Mosaic, String), String> {
+    let frame = mimizan_core::pipeline::decode(raw).map_err(|e| format!("{}: {e}", raw.display()))?;
+    let mut mosaic =
+        ingest(&frame, &IngestParams::default()).map_err(|e| format!("{}: {e}", raw.display()))?;
+    mosaic.phase.ok_or_else(|| format!("{}: not a Bayer mosaic", raw.display()))?;
+    mosaic.colour_ceiling = None;
+    Ok((mosaic, frame.exposure.summary()))
+}
+
+fn luminance(mosaic: &Mosaic, dubois: DuboisParams) -> Plane {
+    separate(mosaic, &SeparateParams { dubois, ..SeparateParams::default() }).expect("a Bayer mosaic").lum
+}
+
+/// The set with C1 and C2 estimated side by side, as the ladder had its
+/// wide sets before C2 was taken out first.
+fn beside(params: DuboisParams) -> DuboisParams {
+    DuboisParams { c2_first: false, ..params }
+}
+
+/// A RAW file, and the luminance of `pixel-sharp`, of `open`, of the set
+/// its mosaic chooses with C1 and C2 side by side, and of that set.
 struct Developed {
     exposure: String,
     chosen: width::Chosen,
@@ -902,31 +975,16 @@ struct Developed {
 }
 
 fn develop(raw: &Path) -> Result<Developed, String> {
-    let frame = mimizan_core::pipeline::decode(raw).map_err(|e| format!("{}: {e}", raw.display()))?;
-    let mut mosaic =
-        ingest(&frame, &IngestParams::default()).map_err(|e| format!("{}: {e}", raw.display()))?;
-    let phase = mosaic.phase.ok_or_else(|| format!("{}: not a Bayer mosaic", raw.display()))?;
-    mosaic.colour_ceiling = None;
+    let (mosaic, exposure) = mosaic_of(raw)?;
     let chosen = width::choose(&mosaic);
-    let by = |mosaic: &Mosaic, dubois: DuboisParams| {
-        separate(mosaic, &SeparateParams { dubois, ..SeparateParams::default() }).expect("a Bayer mosaic")
-    };
-    let sharp = by(&mosaic, DuboisParams::pixel_sharp()).lum;
-    let open = by(&mosaic, DuboisParams::open()).lum;
-    let first = by(&mosaic, chosen.params);
-    // Without C2 a green photosite is the mosaic's own, and a red or
-    // blue one the luminance and the C1 term, which turns its sign from
-    // the green photosites to the others.
-    let mut left = mosaic.clone();
-    for y in 0..left.plane.height {
-        for x in 0..left.plane.width {
-            if phase.color_at(x, y) != Color::G {
-                left.plane.set(x, y, first.lum.at(x, y) - first.c1.at(x, y));
-            }
-        }
-    }
-    let second = by(&left, chosen.params).lum;
-    Ok(Developed { exposure: frame.exposure.summary(), chosen, lum: [sharp, open, first.lum, second] })
+    let lum = [DuboisParams::pixel_sharp(), DuboisParams::open(), beside(chosen.params), chosen.params]
+        .map(|p| luminance(&mosaic, p));
+    Ok(Developed { exposure, chosen, lum })
+}
+
+fn said(lum: &Plane, sharp: &Plane, level: &[f64]) -> String {
+    let [rows, cols, both] = stripes(lum, sharp, level);
+    format!("{rows:>6.3} {cols:>6.3} {both:>6.3}")
 }
 
 /// What the mosaic of a camera's own file chooses, and where the set
@@ -934,7 +992,7 @@ fn develop(raw: &Path) -> Result<Developed, String> {
 fn raw(names: &[PathBuf]) {
     println!(
         "{:<22} {:<10} {:>5} {:>6}   {:<22} {:<22} {:<22}",
-        "", "", "set", "noise", "open", "the set chosen", "with C2 out first"
+        "", "", "set", "noise", "open", "chosen, side by side", "the set chosen"
     );
     for name in names {
         let d = match develop(name) {
@@ -946,26 +1004,51 @@ fn raw(names: &[PathBuf]) {
         };
         let [sharp, rest @ ..] = &d.lum;
         let level = boxed(&sharp.data, sharp.width, sharp.height, 8);
-        let said: Vec<String> = rest
-            .iter()
-            .map(|lum| {
-                let [rows, cols, both] = stripes(lum, sharp, &level);
-                format!("{rows:>6.3} {cols:>6.3} {both:>6.3}  ")
-            })
-            .collect();
+        let said: Vec<String> = rest.iter().map(|lum| said(lum, sharp, &level)).collect();
         println!(
             "{:<22} {:<10} {:>5} {:>6.2}   {}",
             name.file_stem().unwrap().to_string_lossy(),
             d.exposure.split(" · ").next().unwrap_or(""),
             d.chosen.set,
             d.chosen.noise,
-            said.join(" ")
+            said.join("   ")
         );
     }
 }
 
-/// `pixel-sharp`, `open`, the set chosen and the set chosen with C2 out
-/// first, side by side: 110 px at `(x, y)` of the file, three times the size.
+/// The stripes of every set of the ladder on a camera's own file, with
+/// C1 and C2 side by side and as the ladder has the set.
+fn raw_sets(names: &[PathBuf]) {
+    for name in names {
+        let (mosaic, exposure) = match mosaic_of(name) {
+            Ok(m) => m,
+            Err(err) => {
+                eprintln!("{err}");
+                continue;
+            }
+        };
+        let sharp = luminance(&mosaic, DuboisParams::pixel_sharp());
+        let level = boxed(&sharp.data, sharp.width, sharp.height, 8);
+        println!(
+            "{}, {}: {} chosen",
+            name.file_stem().unwrap().to_string_lossy(),
+            exposure.split(" · ").next().unwrap_or(""),
+            width::choose(&mosaic).set
+        );
+        println!("  {:<6} {:<22} {:<22}", "", "side by side", "the set");
+        for set in &ladder()[1..] {
+            let the_set = said(&luminance(&mosaic, set.params), &sharp, &level);
+            let side = match set.params.c2_first {
+                true => said(&luminance(&mosaic, beside(set.params)), &sharp, &level),
+                false => the_set.clone(),
+            };
+            println!("  {:<6} {side}   {the_set}", set.name);
+        }
+    }
+}
+
+/// `pixel-sharp`, `open`, the set chosen with C1 and C2 side by side and
+/// the set chosen: 110 px at `(x, y)` of the file, three times the size.
 fn raw_look(args: &[String]) -> Result<(), String> {
     let [name, x, y, out] = args else {
         return Err("--raw-look FILE X Y OUT.png".into());
@@ -976,7 +1059,7 @@ fn raw_look(args: &[String]) -> Result<(), String> {
     let panels: Vec<&Plane> = d.lum.iter().collect();
     kodak::write_strip(Path::new(out), &panels, x, y, 110, 3).map_err(|e| e.to_string())?;
     println!(
-        "{name}: noise {:.2}, sharp | open | {} | {} with C2 out first",
+        "{name}: noise {:.2}, sharp | open | {} side by side | {}",
         d.chosen.noise, d.chosen.set, d.chosen.set
     );
     Ok(())
@@ -988,6 +1071,7 @@ fn main() {
         None => collections(),
         Some("--shift") => shift(&args[1..].iter().map(PathBuf::from).collect::<Vec<_>>()),
         Some("--raw") => raw(&args[1..].iter().map(PathBuf::from).collect::<Vec<_>>()),
+        Some("--raw-sets") => raw_sets(&args[1..].iter().map(PathBuf::from).collect::<Vec<_>>()),
         Some(flag @ ("--look" | "--raw-look")) => {
             let done = if flag == "--look" { look(&args[1..]) } else { raw_look(&args[1..]) };
             if let Err(e) = done {
@@ -998,7 +1082,7 @@ fn main() {
         Some(other) => {
             eprintln!(
                 "mosaic_breite: {other}? Without a flag, --shift NAME…, --look NAME TIMES X Y OUT.png, \
-                 --raw FILE… or --raw-look FILE X Y OUT.png"
+                 --raw FILE…, --raw-sets FILE… or --raw-look FILE X Y OUT.png"
             );
             std::process::exit(2);
         }
