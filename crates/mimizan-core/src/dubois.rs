@@ -157,27 +157,32 @@ pub enum Bands {
     /// [`DuboisParams::open`].
     Open,
     /// No set of its own: the separation reads the noise of the mosaic
-    /// and the power around the carrier of C1, and takes the set of a
-    /// ladder of ten that the two say costs the luminance the least
-    /// ([`crate::width`]). The ladder runs from the pixel-sharp set past
-    /// the open one to a C1 band that takes nearly the whole corner of
-    /// the spectrum, and the more noise there is, the wider the set.
+    /// and the power around the carrier of C1, says what of that power
+    /// is luminance and what colour, and takes of the pixel-sharp set
+    /// and the open one the set that costs the luminance the less
+    /// ([`crate::width`]). Noise and fine colour speak for the open set,
+    /// fine luminance for the pixel-sharp one.
     ///
-    /// On windows of 109 exposures of a Sony A7R III at ISO 100, against
-    /// their pixel-shift series with the series' share of the exposure's
-    /// noise taken out of the judgement, the luminance gains 1.32 dB over
-    /// the pixel-sharp set where the open one gains 0.51 dB, and 2.8, 4.2
-    /// and 5.5 dB with 4, 16 and 64 times the noise, which was added and
-    /// not taken. A picture without noise keeps the pixel-sharp set. An
-    /// exposure that is fine structure all over reads some of it as
-    /// noise and can lose, 0.27 dB at the most there. The sets wider
-    /// than the open one take C2 out of the mosaic first
-    /// ([`DuboisParams::c2_first`]); before they did, fine stripes of two
-    /// pixels stood beside a bright edge in one of eight files of Nikon
-    /// cameras. The widest sets soften a bright edge, leave dark spots
-    /// in its corners and a faint weave on a flat wall. No dB figure
-    /// counts that. No series taken at a high sensitivity was there to
-    /// judge by. The example `mosaic_breite` has the figures.
+    /// In dB of luminance over the pixel-sharp set, the pictures of
+    /// three collections taken at three softnesses without noise and
+    /// with four steps of it: 0.38 on Kodak where the open set always
+    /// gives 0.29, 0.77 on McMaster where it gives 0.77, 0.26 on
+    /// Urban100 where it gives 0.10, and the better set of every picture
+    /// 0.41, 0.79 and 0.33. The pictures as they are, sharp to the pixel
+    /// and without noise: Kodak keeps the pixel-sharp set on 23 of 24
+    /// and McMaster takes the open one on 12 of 18, 0.49 dB over the
+    /// pixel-sharp set. On windows of 109 exposures of a Sony A7R III
+    /// at ISO 100, against their pixel-shift series, the open set is
+    /// the better on every one, by 0.51 dB in the mean, and is taken on
+    /// 103 of them.
+    ///
+    /// It is not right on every picture. One that is fine structure all
+    /// over reads some of it as noise and takes the open set where the
+    /// pixel-sharp one is better, by 1.98 dB on the worst of the 100 of
+    /// Urban100. The noise of the figures above was added and not
+    /// taken; no series taken at a high sensitivity was there to judge
+    /// by. The choice is one set for the whole mosaic. The example
+    /// `mosaic_breite` has the figures.
     Auto,
 }
 
@@ -658,8 +663,8 @@ mod tests {
         }
     }
 
-    /// A C1 band wide enough to reach the band of a C2 copy, as the wide
-    /// sets of `width` have it. Side by side, what a bright coloured edge
+    /// A C1 band wide enough to reach the band of a C2 copy, wider than
+    /// that of any named set. Side by side, what a bright coloured edge
     /// puts between the two carriers is taken by both bands, and the
     /// luminance comes out with stripes from column to column beside a
     /// horizontal edge. With C2 taken out first they are a small part of

@@ -1,10 +1,11 @@
 //! The width of the bands, read from the mosaic.
 //!
 //! [`crate::dubois::Bands::Auto`] does not name a set: it reads the noise
-//! of the mosaic and the power around the carrier of C1, and takes from a
-//! ladder of ten sets the one the two say costs the luminance the least.
-//! The example `mosaic_breite` is this module on pixel-shift series and
-//! on the collections, and has the figures.
+//! of the mosaic and the power around the carrier of C1, says what of
+//! that power is luminance and what colour, and takes of the two sets a
+//! development can name, pixel-sharp and open, the one that costs the
+//! luminance the less. The example `mosaic_breite` is this module on
+//! pixel-shift series and on the collections, and has the figures.
 //!
 //! The mosaic is taken in blocks of [`BLOCK`] px at a step of [`STEP`]
 //! under a Hann window, the means of the four photosites of the cell
@@ -20,25 +21,45 @@
 //! bounds the fourth from below is taken.
 //!
 //! The corner. The power of a block around the carrier of C1, (½, ½), by
-//! how far from it across and down. The blocks are meaned with the
-//! weight the sRGB curve gives their level.
+//! how far from it across and down, as far as the frequency 0: the
+//! whole spectrum, folded on that carrier. The blocks are meaned with
+//! the weight the sRGB curve gives their level.
+//!
+//! The split ([`split`]). What stands at an offset from the carrier,
+//! once the noise is out of it, is luminance or colour, and the mosaic
+//! does not say which. Luminance falls with the distance from the
+//! frequency 0 and colour with the distance from its carrier, so each
+//! is read where it stands alone and carried on as a power of its
+//! distance:
+//!
+//! - the luminance from a patch on the diagonal nearer 0 than any
+//!   carrier, [`LUM`] bins from the carrier of C1 each way and no more
+//!   than [`LUM_OFF`] apart;
+//! - the colour from what the luminance leaves [`NEAR`] bins from the
+//!   carrier of C1, on its own for the two strips of [`AXIS`] + 1 bins
+//!   that run from that carrier to the carriers of C2 and for what lies
+//!   between them. On a strip the copy of C2 at its far end falls
+//!   towards the carrier of C1 as well, and is read [`NEAR`] bins from
+//!   its own carrier and added.
+//!
+//! Colour is what both allow: no more than its power law, and no more
+//! than the luminance law leaves. All else is luminance. A regular
+//! pattern that stands out of both laws is luminance by that, and the
+//! pixel-sharp set keeps it.
 //!
 //! The cost. A set's C1 band has a response H around the carrier, the
 //! product of its two kernels, meaned over the two ways the band can be
-//! turned. It takes Σ H²·corner. Of that, noise·Σ H² is noise; the rest
-//! was luminance, and [`LOST`] of it counts as lost. What the band does
-//! not take of the noise, noise·Σ (1 − H)², stays in the luminance.
+//! turned. The luminance it takes, Σ H²·luminance, is lost, and the
+//! colour and the noise it leaves, Σ (1 − H)²·(colour + noise), stay in
+//! the luminance. The set with the lesser sum is taken.
 //!
-//! What the cost does not see. From the set `w4` on the C1 band reaches
-//! to where the band of C2 lies. Estimated side by side, the two took
-//! what lies in both out of the luminance twice, and beside a bright
-//! edge it then held fine stripes of two pixels: on 0.07 and 0.14 % of
-//! the frame of one of eight files of Nikon cameras. So the sets `w2`
-//! to `w9` take C2 out of the mosaic before C1 is estimated
-//! ([`DuboisParams::c2_first`]), and that file has them on 0.001 and
-//! 0.002 % (`mosaic_breite --raw`). What stays: the widest sets soften
-//! a bright edge and leave dark spots in its corners, and a faint weave
-//! on a flat wall. Neither is in a dB figure.
+//! What the cost does not see. The two sets differ in how soon the ring
+//! of a C2 copy opens as well, and the C2 band is not in the cost. With
+//! the luminance and the colour of the corner known from the picture
+//! the mosaic was made of, this cost comes to within 0.01 to 0.10 dB
+//! of the better set of every picture in the mean of a collection, and
+//! no nearer. A mosaic that is fine structure all over reads some of it
+//! as noise and opens where it should not.
 
 use crate::dubois::DuboisParams;
 use crate::filter::LowpassSpec;
@@ -64,13 +85,21 @@ const FLAT: f64 = 0.05;
 /// Of the bounds the levels set to the noise of a block, this many of
 /// the lowest are set aside: a level that is clipped reads too little.
 const TRIM: usize = 3;
-/// What of the power a band takes from the corner counts as luminance
-/// lost, once the noise is out of it. Set between what is best on half
-/// of the exposures of `mosaic_breite`, 0.5, and on its collections with
-/// noise, 0.7; from 0.5 to 0.8 the other half moves by 0.07 dB.
-pub const LOST: f64 = 0.6;
+/// The offsets from the carrier of C1, across and down, of the patch the
+/// luminance is read from: 0.09 to 0.25 c/px from the frequency 0 each
+/// way, farther from every carrier than from 0.
+pub const LUM: std::ops::RangeInclusive<usize> = 16..=26;
+/// How far apart the two offsets of a bin of that patch may be: it lies
+/// on the diagonal, off the axes the copies of C2 stand on.
+pub const LUM_OFF: usize = 5;
+/// The offsets from a carrier its colour is read at: 0.03 to 0.125 c/px,
+/// past the peak of the carrier and before the luminance.
+pub const NEAR: std::ops::RangeInclusive<usize> = 2..=8;
+/// The strips from the carrier of C1 to the carriers of C2 are the
+/// offsets up to this across them.
+pub const AXIS: usize = 1;
 /// Offsets from the carrier of C1 the corner is kept for: bins of
-/// 1/[`BLOCK`] c/px.
+/// 1/[`BLOCK`] c/px, as far as the frequency 0.
 pub const REACH: usize = BLOCK / 2;
 
 /// Blocks across `len` pixels; none if not one fits.
@@ -301,17 +330,134 @@ pub fn read(mosaic: &Mosaic, counted: Option<&[bool]>) -> Option<Reading> {
     Some(reading)
 }
 
-/// One set of the ladder, and what its C1 band does around the carrier.
+/// How many bins of the spectrum fold onto an offset: an offset of 0 is
+/// one, any other the two of ±.
+fn bins(du: usize, dv: usize) -> f64 {
+    let one = |d: usize| if d == 0 { 1.0 } else { 2.0 };
+    one(du) * one(dv)
+}
+
+/// A power of the distance, `exp(at)·distance^slope`, laid through
+/// points of the logarithms of distance and power.
+struct Law {
+    at: f64,
+    slope: f64,
+}
+
+impl Law {
+    /// The law through `points`, which falls or is flat; `None` under
+    /// three points.
+    fn through(points: &[(f64, f64)]) -> Option<Law> {
+        if points.len() < 3 {
+            return None;
+        }
+        let n = points.len() as f64;
+        let (sx, sy) = points.iter().fold((0.0, 0.0), |(sx, sy), (x, y)| (sx + x, sy + y));
+        let (sxx, sxy) = points.iter().fold((0.0, 0.0), |(sxx, sxy), (x, y)| (sxx + x * x, sxy + x * y));
+        let spread = n * sxx - sx * sx;
+        let slope = if spread > 1e-12 { ((n * sxy - sx * sy) / spread).min(0.0) } else { 0.0 };
+        Some(Law { at: (sy - slope * sx) / n, slope })
+    }
+
+    fn power(&self, distance: f64) -> f64 {
+        (self.at + self.slope * distance.ln()).exp()
+    }
+}
+
+/// The corner of a reading without its noise, as luminance and colour:
+/// the two sum to what the corner holds over the noise, offset by offset
+/// as [`Reading::corner`] has them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Split {
+    pub lum: Vec<f64>,
+    pub colour: Vec<f64>,
+}
+
+/// What of the corner of `reading` is luminance and what colour. The
+/// luminance is read on the diagonal near the frequency 0 and the
+/// colour near its carriers, each is carried on as a power of its
+/// distance, and colour is what both laws allow; the module has it in
+/// full.
+pub fn split(reading: &Reading) -> Split {
+    let block = BLOCK as f64;
+    let from_zero = |du: usize, dv: usize| {
+        let (u, v) = (0.5 - du as f64 / block, 0.5 - dv as f64 / block);
+        (u * u + v * v).sqrt().max(1.0 / block)
+    };
+    let from_carrier = |du: usize, dv: usize| ((du * du + dv * dv) as f64).sqrt().max(0.5) / block;
+    let offsets = || (0..REACH).flat_map(|dv| (0..REACH).map(move |du| (du, dv)));
+    // A law through the offsets `within`, of `power` a bin at `distance`.
+    let law = |within: &dyn Fn(usize, usize) -> bool,
+               power: &dyn Fn(usize, usize) -> f64,
+               distance: &dyn Fn(usize, usize) -> f64| {
+        let points: Vec<(f64, f64)> = offsets()
+            .filter(|(du, dv)| within(*du, *dv) && power(*du, *dv) > 0.0)
+            .map(|(du, dv)| (distance(du, dv).ln(), power(du, dv).ln()))
+            .collect();
+        Law::through(&points)
+    };
+
+    let lum = law(
+        &|du, dv| LUM.contains(&du) && LUM.contains(&dv) && du.abs_diff(dv) <= LUM_OFF,
+        &|du, dv| reading.corner[dv * REACH + du] / bins(du, dv) - reading.noise,
+        &from_zero,
+    );
+    // What the corner holds over the noise, and what the luminance law
+    // leaves of it.
+    let clean: Vec<f64> = offsets()
+        .map(|(du, dv)| (reading.corner[dv * REACH + du] - reading.noise * bins(du, dv)).max(0.0))
+        .collect();
+    let rest: Vec<f64> = offsets()
+        .zip(&clean)
+        .map(|((du, dv), c)| {
+            (c - lum.as_ref().map_or(0.0, |l| l.power(from_zero(du, dv)) * bins(du, dv))).max(0.0)
+        })
+        .collect();
+    let left = |du: usize, dv: usize| rest[dv * REACH + du] / bins(du, dv);
+
+    let mut colour = vec![0.0f64; REACH * REACH];
+    let between = law(&|du, dv| du > AXIS && dv > AXIS && NEAR.contains(&du.max(dv)), &left, &from_carrier);
+    // A strip runs along `du` if `across` is `dv`, and the other way.
+    let strip = |down: bool| {
+        let along = move |du: usize, dv: usize| if down { (dv, du) } else { (du, dv) };
+        let c1 =
+            law(&|du, dv| along(du, dv).1 <= AXIS && NEAR.contains(&along(du, dv).0), &left, &from_carrier);
+        let to_c2 = move |du: usize, dv: usize| (REACH - along(du, dv).0) as f64 / block;
+        let c2 = law(
+            &|du, dv| along(du, dv).1 <= AXIS && NEAR.contains(&(REACH - along(du, dv).0)),
+            &left,
+            &to_c2,
+        );
+        move |du: usize, dv: usize| {
+            c1.as_ref().map_or(0.0, |l| l.power(from_carrier(du, dv)))
+                + c2.as_ref().map_or(0.0, |l| l.power(to_c2(du, dv)))
+        }
+    };
+    let (across, down) = (strip(false), strip(true));
+    for (du, dv) in offsets() {
+        let at = dv * REACH + du;
+        let law = match (du <= AXIS, dv <= AXIS) {
+            // The carrier itself.
+            (true, true) => f64::INFINITY,
+            (false, true) => across(du, dv),
+            (true, false) => down(du, dv),
+            (false, false) => between.as_ref().map_or(0.0, |l| l.power(from_carrier(du, dv))),
+        };
+        colour[at] = (law * bins(du, dv)).min(rest[at]);
+    }
+    let lum = clean.iter().zip(&colour).map(|(c, d)| c - d).collect();
+    Split { lum, colour }
+}
+
+/// One of the two sets, and what its C1 band does around the carrier.
 #[derive(Clone, Debug)]
 pub struct Set {
     pub name: &'static str,
     pub params: DuboisParams,
-    /// What of the power at an offset the band takes, meaned over its two
-    /// turns.
+    /// What of the power at an offset the band takes and what it
+    /// leaves, each meaned over its two turns.
     takes: Vec<f64>,
-    /// What it takes of white noise, and what it leaves, in bins.
-    of_noise: f64,
-    leaves: f64,
+    leaves: Vec<f64>,
 }
 
 /// The response of a kernel at [`REACH`] offsets of a bin.
@@ -335,76 +481,44 @@ impl Set {
                 .kernel()
         };
         let (narrow, wide) = (response(&kernel(params.c1_narrow)), response(&kernel(params.c1_wide)));
-        let mut takes = vec![0.0f64; REACH * REACH];
-        let (mut of_noise, mut leaves) = (0.0, 0.0);
+        let (mut takes, mut leaves) = (vec![0.0f64; REACH * REACH], vec![0.0f64; REACH * REACH]);
         for dv in 0..REACH {
             for du in 0..REACH {
-                // An offset of 0 is one bin, any other the two of ±.
-                let bins = if du == 0 { 1.0 } else { 2.0 } * if dv == 0 { 1.0 } else { 2.0 };
                 let h = [narrow[du] * wide[dv], wide[du] * narrow[dv]];
                 takes[dv * REACH + du] = (h[0] * h[0] + h[1] * h[1]) / 2.0;
-                of_noise += bins * takes[dv * REACH + du];
-                leaves += bins * ((1.0 - h[0]).powi(2) + (1.0 - h[1]).powi(2)) / 2.0;
+                leaves[dv * REACH + du] = ((1.0 - h[0]).powi(2) + (1.0 - h[1]).powi(2)) / 2.0;
             }
         }
-        Set { name, params, takes, of_noise, leaves }
+        Set { name, params, takes, leaves }
     }
 
-    /// What this set costs the luminance of a mosaic that reads `reading`,
-    /// with `lost` of the luminance its C1 band takes counted as lost.
-    pub fn cost(&self, reading: &Reading, lost: f64) -> f64 {
-        let taken: f64 = self.takes.iter().zip(&reading.corner).map(|(t, c)| t * c).sum();
-        lost * (taken - reading.noise * self.of_noise) + reading.noise * self.leaves
+    /// What this set costs the luminance of a mosaic that reads `reading`
+    /// and splits into `split`: the luminance its C1 band takes, and the
+    /// colour and the noise it leaves.
+    pub fn cost(&self, reading: &Reading, split: &Split) -> f64 {
+        let taken: f64 = self.takes.iter().zip(&split.lum).map(|(t, l)| t * l).sum();
+        let left: f64 = (0..REACH * REACH)
+            .map(|at| self.leaves[at] * (split.colour[at] + reading.noise * bins(at % REACH, at / REACH)))
+            .sum();
+        taken + left
     }
 }
 
-/// The ladder: `sharp` is [`DuboisParams::pixel_sharp`], `open` is
-/// [`DuboisParams::open`], and `w2` to `w9` widen the C1 band step by
-/// step, across the structure from 0.16 to 0.47 c/px and along it from
-/// 0.32 to 0.49, with a transition of 0.20. The C2 band does not follow:
-/// from `w4` on it is 0.095 and then 0.07 c/px across its carrier and
-/// 0.15 along. The luminance at a green photosite is the mosaic less C1,
-/// at a red or blue one less C1 and twice C2, so the two bands need not
-/// be widened together. `w2` to `w9` take C2 out of the mosaic before C1
-/// is estimated ([`DuboisParams::c2_first`]): from `w4` on the C1 band
-/// reaches the band of C2.
-pub fn ladder() -> &'static [Set] {
-    static LADDER: OnceLock<Vec<Set>> = OnceLock::new();
-    LADDER.get_or_init(|| {
-        let open = DuboisParams::open();
-        let set = |c1: (f64, f64), c2: (f64, f64)| DuboisParams {
-            c1_narrow: c1.0,
-            c1_wide: c1.1,
-            c2_narrow: c2.0,
-            c2_wide: c2.1,
-            transition: 0.20,
-            c2_first: true,
-            ..open
-        };
-        [
-            ("sharp", DuboisParams::pixel_sharp()),
-            ("open", open),
-            ("w2", set((0.16, 0.32), (0.13, 0.26))),
-            ("w3", set((0.20, 0.36), (0.095, 0.26))),
-            ("w4", set((0.25, 0.40), (0.095, 0.15))),
-            ("w5", set((0.31, 0.45), (0.095, 0.15))),
-            ("w6", set((0.375, 0.45), (0.095, 0.15))),
-            ("w7", set((0.41, 0.47), (0.07, 0.15))),
-            ("w8", set((0.44, 0.48), (0.07, 0.15))),
-            ("w9", set((0.47, 0.49), (0.07, 0.15))),
-        ]
-        .into_iter()
-        .map(|(name, params)| Set::new(name, params))
-        .collect()
+/// The two sets the mosaic chooses between: `sharp` is
+/// [`DuboisParams::pixel_sharp`] and `open` is [`DuboisParams::open`].
+pub fn sets() -> &'static [Set] {
+    static SETS: OnceLock<Vec<Set>> = OnceLock::new();
+    SETS.get_or_init(|| {
+        vec![Set::new("sharp", DuboisParams::pixel_sharp()), Set::new("open", DuboisParams::open())]
     })
 }
 
-/// The set of the ladder that costs a mosaic of `reading` the least, by
-/// its place in the ladder.
-pub fn choice(reading: &Reading, lost: f64) -> usize {
-    let sets = ladder();
+/// The set that costs a mosaic of `reading` the less, by its place in
+/// [`sets`]; the pixel-sharp one if they cost the same.
+pub fn choice(reading: &Reading) -> usize {
+    let (sets, split) = (sets(), split(reading));
     (0..sets.len())
-        .min_by(|a, b| sets[*a].cost(reading, lost).total_cmp(&sets[*b].cost(reading, lost)))
+        .min_by(|a, b| sets[*a].cost(reading, &split).total_cmp(&sets[*b].cost(reading, &split)))
         .unwrap_or(0)
 }
 
@@ -412,7 +526,7 @@ pub fn choice(reading: &Reading, lost: f64) -> usize {
 /// carries it.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Chosen {
-    /// The name of the set in the ladder: `sharp`, `open`, `w2` to `w9`.
+    /// The name of the set: `sharp` or `open`.
     pub set: &'static str,
     /// The noise read, as a deviation in steps of 0..255 of an sRGB
     /// picture; 0 if the mosaic has no block to read.
@@ -421,14 +535,13 @@ pub struct Chosen {
     pub params: DuboisParams,
 }
 
-/// The set of the ladder for `mosaic`: the one that costs the least by
-/// its reading, or `sharp` if it is too small to read or burnt out all
-/// over.
+/// The set for `mosaic`: the one that costs the less by its reading, or
+/// `sharp` if it is too small to read or burnt out all over.
 pub fn choose(mosaic: &Mosaic) -> Chosen {
-    let sets = ladder();
+    let sets = sets();
     match read(mosaic, None) {
         Some(reading) => {
-            let set = &sets[choice(&reading, LOST)];
+            let set = &sets[choice(&reading)];
             Chosen { set: set.name, noise: reading.noise.sqrt(), params: set.params }
         }
         None => Chosen { set: sets[0].name, noise: 0.0, params: sets[0].params },
@@ -460,14 +573,14 @@ mod tests {
         Plane::from_vec(side, side, (0..side * side).map(|_| level + sigma * rng.gaussian()).collect())
     }
 
-    /// The ladder begins with the two sets a development can name, and
-    /// every set filters within the margin a tile of the separation has.
+    /// The two sets are the ones a development can name, and both filter
+    /// within the margin a tile of the separation has.
     #[test]
-    fn the_ladder_begins_with_the_named_sets_and_stays_within_a_tile() {
-        let sets = ladder();
-        assert_eq!(sets.len(), 10);
-        assert_eq!(sets[0].params, Bands::PixelSharp.params());
-        assert_eq!(sets[1].params, Bands::Open.params());
+    fn the_sets_are_the_named_ones_and_stay_within_a_tile() {
+        let sets = sets();
+        assert_eq!(sets.len(), 2);
+        assert_eq!((sets[0].name, sets[0].params), ("sharp", Bands::PixelSharp.params()));
+        assert_eq!((sets[1].name, sets[1].params), ("open", Bands::Open.params()));
         let margin = crate::separate::tile_margin(crate::separate::MaskMode::Dubois);
         for set in sets {
             let p = &set.params;
@@ -481,27 +594,20 @@ mod tests {
                 .into_iter()
                 .max()
                 .unwrap();
-            // A band, and a Gaussian of radius 14 behind it. A set that
-            // takes C2 out first reads its C1 from what a C2 band and
-            // that Gaussian have read: a band more.
-            let reach = band / 2 + 14 + if p.c2_first { band / 2 } else { 0 };
-            assert!(reach < margin, "{}: {band} taps, reach {reach}", set.name);
-            // The sets wider than the two a development can name take C2
-            // out first; those two are what they were.
-            assert_eq!(p.c2_first, set.name.starts_with('w'), "{}", set.name);
-            // A wider band takes more of white noise and leaves less.
-            assert!(set.of_noise > 0.0 && set.leaves > 0.0);
+            // A band, and a Gaussian of radius 14 behind it.
+            assert!(band / 2 + 14 < margin, "{}: {band} taps", set.name);
+            assert!(!p.c2_first, "{}", set.name);
         }
-        for pair in sets.windows(2) {
-            assert!(pair[1].of_noise > pair[0].of_noise, "{} {}", pair[0].name, pair[1].name);
-            assert!(pair[1].leaves < pair[0].leaves, "{} {}", pair[0].name, pair[1].name);
-        }
+        // The open band takes more at every offset and leaves less.
+        let sum = |v: &[f64]| v.iter().sum::<f64>();
+        assert!(sum(&sets[1].takes) > sum(&sets[0].takes));
+        assert!(sum(&sets[1].leaves) < sum(&sets[0].leaves));
     }
 
-    /// A field of nothing but noise reads that noise and takes the widest
+    /// A field of nothing but noise reads that noise and takes the open
     /// set: there is no luminance in the corner to lose.
     #[test]
-    fn noise_alone_is_read_and_takes_the_widest_set() {
+    fn noise_alone_is_read_and_takes_the_open_set() {
         let (level, sigma) = (0.2, 0.01);
         let mosaic = mosaic_of(field(512, level, sigma, 7));
         let reading = read(&mosaic, None).unwrap();
@@ -509,13 +615,14 @@ mod tests {
         let read = reading.noise.sqrt();
         assert!((read / put_in - 1.0).abs() < 0.1, "read {read}, put in {put_in}");
         let chosen = choose(&mosaic);
-        assert_eq!(chosen.set, "w9");
-        assert_eq!(chosen.params, ladder()[9].params);
+        assert_eq!(chosen.set, "open");
+        assert_eq!(chosen.params, DuboisParams::open());
         assert!((chosen.noise - read).abs() < 1e-12);
     }
 
-    /// A picture without noise, sharp to the photosite, keeps the
-    /// pixel-sharp set; the same picture under heavy noise does not.
+    /// A grey picture of fine structure without noise keeps the
+    /// pixel-sharp set: what stands in the corner is luminance. The same
+    /// picture under heavy noise does not.
     #[test]
     fn a_sharp_picture_without_noise_keeps_the_pixel_sharp_set() {
         let side = 512;
@@ -543,8 +650,64 @@ mod tests {
         let mut loud = clean;
         loud.data.iter_mut().for_each(|v| *v += 0.03 * rng.gaussian());
         let loud = choose(&mosaic_of(loud));
-        assert_ne!(loud.set, "sharp");
+        assert_eq!(loud.set, "open");
         assert!(loud.noise > 1.0, "{}", loud.noise);
+    }
+
+    /// A picture drawn with `detail` of unit deviation: as fine luminance
+    /// if `grey`, else as a fine turn between green and magenta under a
+    /// luminance that is smooth. RGGB.
+    fn drawn(side: usize, grey: bool) -> Plane {
+        // Noise behind a Gaussian of 1.2 px: past the pixel-sharp band
+        // of C1 and within the open one.
+        let mut rng = Rng::new(23);
+        let white = Plane::from_vec(side, side, (0..side * side).map(|_| rng.gaussian()).collect());
+        let detail = crate::usm::gaussian_blur(&white, 1.2);
+        Plane::from_vec(
+            side,
+            side,
+            (0..side * side)
+                .map(|i| {
+                    let (x, y) = (i % side, i / side);
+                    let smooth = 0.3 + 0.1 * (x as f64 / 90.0).sin() * (y as f64 / 70.0).cos();
+                    let d = 0.2 * detail.data[i];
+                    let green = (x + y) % 2 == 1;
+                    match (grey, green) {
+                        (true, _) => smooth + d,
+                        (false, true) => smooth + d,
+                        (false, false) => smooth - d,
+                    }
+                })
+                .collect(),
+        )
+    }
+
+    /// Fine colour under a smooth luminance, without noise, takes the
+    /// open set, and the same detail as luminance keeps the pixel-sharp
+    /// one: the split tells the two apart.
+    #[test]
+    fn fine_colour_opens_the_bands_and_fine_luminance_does_not() {
+        let side = 512;
+        let (colour, grey) = (mosaic_of(drawn(side, false)), mosaic_of(drawn(side, true)));
+        assert_eq!(choose(&colour).set, "open");
+        assert_eq!(choose(&grey).set, "sharp");
+
+        // Where the two sets differ, the one is colour and the other
+        // luminance for the most part.
+        let differ: Vec<f64> =
+            sets()[1].takes.iter().zip(&sets()[0].takes).map(|(open, sharp)| open - sharp).collect();
+        let part = |mosaic: &Mosaic| {
+            let reading = read(mosaic, None).unwrap();
+            let split = split(&reading);
+            for ((l, d), c) in split.lum.iter().zip(&split.colour).zip(&reading.corner) {
+                assert!(*l >= 0.0 && *d >= 0.0 && l + d <= c.max(0.0) + 1e-9);
+            }
+            let of = |v: &[f64]| v.iter().zip(&differ).map(|(v, w)| v * w).sum::<f64>();
+            of(&split.colour) / (of(&split.colour) + of(&split.lum))
+        };
+        let (of_colour, of_grey) = (part(&colour), part(&grey));
+        assert!(of_colour > 0.8, "{of_colour}");
+        assert!(of_grey < 0.2, "{of_grey}");
     }
 
     /// A mosaic too small for a block, or burnt out all over, has no

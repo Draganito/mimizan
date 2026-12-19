@@ -254,9 +254,9 @@ pub(crate) const FIRST_TILE: usize = 2048;
 
 /// How far outside a tile the mosaic is read to estimate the chrominance
 /// inside it. The `dubois` estimate at a pixel reads 19 pixels around it
-/// (an 11-tap band and a Gaussian of radius 14 behind it), and 26 with a
-/// set of `width` that takes C2 out first (13 taps, and a band more); the
-/// fixed one 36 (73 taps); the `adaptive` one adds its 64-pixel blocks.
+/// (an 11-tap band and a Gaussian of radius 14 behind it), and a band
+/// more with a set that takes C2 out first; the fixed one 36 (73 taps);
+/// the `adaptive` one adds its 64-pixel blocks.
 /// Even, so a window starts on the phase of the frame.
 pub(crate) fn tile_margin(mask: MaskMode) -> usize {
     match mask {
@@ -824,12 +824,12 @@ mod tests {
             }
         };
         let open = crate::dubois::DuboisParams::open();
-        // The widest set the mosaic can choose has the longest filters.
-        let widest = crate::width::ladder().last().unwrap().params;
+        // A set that takes C2 out first reads a band farther.
+        let first = crate::dubois::DuboisParams { c2_first: true, ..open };
         let sets = [
             SeparateParams::default(),
             SeparateParams { dubois: open, ..SeparateParams::default() },
-            SeparateParams { dubois: widest, ..SeparateParams::default() },
+            SeparateParams { dubois: first, ..SeparateParams::default() },
             SeparateParams { mask: MaskMode::Off, ..SeparateParams::default() },
         ];
         assert_eq!(sets[0].mask, MaskMode::Dubois);
