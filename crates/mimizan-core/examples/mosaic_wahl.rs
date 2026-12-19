@@ -125,6 +125,12 @@
 //! the luminance that lay there with it. The readings are of a whole
 //! picture; within one, cell by cell, nothing tried here orders the
 //! cells better than the picture's own reading does.
+//!
+//! The series holds a quarter of the exposure's own noise, so it judges
+//! a set that takes more of that noise out of the luminance too hard:
+//! `mosaic_breite` found this afterwards and sets it right. The row of 1
+//! time above is against the series as it is, and reads `wide` and
+//! `wider` lower than they are.
 
 use mimizan_core::cfa::BayerPhase;
 use mimizan_core::dubois::{separate_dubois, Bands, DuboisParams};
