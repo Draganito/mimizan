@@ -1227,7 +1227,7 @@ pub struct App {
     wb_choice: WbChoice,
     wb_manual: [f64; 3],
     mask_mode: MaskMode,
-    /// The set of bands a Bayer file is separated with: *Open bands*.
+    /// The bands a Bayer file is separated with: the choice *bands*.
     bands: Bands,
     /// The plate's taking filters for the current edit, or why there are none.
     plate_resolved: Option<PlateResolved>,
