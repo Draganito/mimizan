@@ -29,12 +29,16 @@
 //! was luminance, and [`LOST`] of it counts as lost. What the band does
 //! not take of the noise, noise·Σ (1 − H)², stays in the luminance.
 //!
-//! What the cost does not see. From the set `w5` on the C1 band reaches
-//! to where the band of C2 lies, and beside a bright edge the luminance
-//! can then hold fine stripes of two pixels that the narrower sets do
-//! not leave: of eight files of Nikon cameras one had them, on 0.07 and
-//! 0.14 % of its frame (`mosaic_breite --raw`). The widest sets leave a
-//! faint weave on a flat wall. Neither is in a dB figure.
+//! What the cost does not see. From the set `w4` on the C1 band reaches
+//! to where the band of C2 lies. Estimated side by side, the two took
+//! what lies in both out of the luminance twice, and beside a bright
+//! edge it then held fine stripes of two pixels: on 0.07 and 0.14 % of
+//! the frame of one of eight files of Nikon cameras. So the sets `w2`
+//! to `w9` take C2 out of the mosaic before C1 is estimated
+//! ([`DuboisParams::c2_first`]), and that file has them on 0.001 and
+//! 0.002 % (`mosaic_breite --raw`). What stays: the widest sets soften
+//! a bright edge and leave dark spots in its corners, and a faint weave
+//! on a flat wall. Neither is in a dB figure.
 
 use crate::dubois::DuboisParams;
 use crate::filter::LowpassSpec;
@@ -361,7 +365,9 @@ impl Set {
 /// from `w4` on it is 0.095 and then 0.07 c/px across its carrier and
 /// 0.15 along. The luminance at a green photosite is the mosaic less C1,
 /// at a red or blue one less C1 and twice C2, so the two bands need not
-/// be widened together.
+/// be widened together. `w2` to `w9` take C2 out of the mosaic before C1
+/// is estimated ([`DuboisParams::c2_first`]): from `w4` on the C1 band
+/// reaches the band of C2.
 pub fn ladder() -> &'static [Set] {
     static LADDER: OnceLock<Vec<Set>> = OnceLock::new();
     LADDER.get_or_init(|| {
@@ -372,6 +378,7 @@ pub fn ladder() -> &'static [Set] {
             c2_narrow: c2.0,
             c2_wide: c2.1,
             transition: 0.20,
+            c2_first: true,
             ..open
         };
         [
@@ -474,8 +481,14 @@ mod tests {
                 .into_iter()
                 .max()
                 .unwrap();
-            // A band, and a Gaussian of radius 14 behind it.
-            assert!(band / 2 + 14 < margin, "{}: {band} taps", set.name);
+            // A band, and a Gaussian of radius 14 behind it. A set that
+            // takes C2 out first reads its C1 from what a C2 band and
+            // that Gaussian have read: a band more.
+            let reach = band / 2 + 14 + if p.c2_first { band / 2 } else { 0 };
+            assert!(reach < margin, "{}: {band} taps, reach {reach}", set.name);
+            // The sets wider than the two a development can name take C2
+            // out first; those two are what they were.
+            assert_eq!(p.c2_first, set.name.starts_with('w'), "{}", set.name);
             // A wider band takes more of white noise and leaves less.
             assert!(set.of_noise > 0.0 && set.leaves > 0.0);
         }
