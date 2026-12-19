@@ -154,10 +154,13 @@ pub enum Bands {
     /// and 5.2 dB with 4, 16 and 64 times the noise, which was added and
     /// not taken. A picture without noise keeps the pixel-sharp set. An
     /// exposure that is fine structure all over reads some of it as
-    /// noise and can lose, 0.33 dB at the most there; the widest sets
-    /// leave a faint weave on a flat wall that no figure counts; and no
-    /// series taken at a high sensitivity was there to judge by. The
-    /// example `mosaic_breite` has the figures.
+    /// noise and can lose, 0.33 dB at the most there. From the sixth set
+    /// of the ladder on, fine stripes of two pixels can stand beside a
+    /// bright edge: one of eight files of Nikon cameras had them, on
+    /// 0.07 and 0.14 % of its frame; and the widest sets leave a faint
+    /// weave on a flat wall. No dB figure counts either. No series taken
+    /// at a high sensitivity was there to judge by. The example
+    /// `mosaic_breite` has the figures.
     Auto,
 }
 

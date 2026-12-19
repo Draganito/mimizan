@@ -28,6 +28,13 @@
 //! turned. It takes Σ H²·corner. Of that, noise·Σ H² is noise; the rest
 //! was luminance, and [`LOST`] of it counts as lost. What the band does
 //! not take of the noise, noise·Σ (1 − H)², stays in the luminance.
+//!
+//! What the cost does not see. From the set `w5` on the C1 band reaches
+//! to where the band of C2 lies, and beside a bright edge the luminance
+//! can then hold fine stripes of two pixels that the narrower sets do
+//! not leave: of eight files of Nikon cameras one had them, on 0.07 and
+//! 0.14 % of its frame (`mosaic_breite --raw`). The widest sets leave a
+//! faint weave on a flat wall. Neither is in a dB figure.
 
 use crate::dubois::DuboisParams;
 use crate::filter::LowpassSpec;
