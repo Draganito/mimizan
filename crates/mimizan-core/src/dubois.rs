@@ -80,6 +80,22 @@ pub struct DuboisParams {
     /// `min(1, γ |2t − 1|)` times that copy's weight. 0 = off.
     #[serde(default = "DuboisParams::default_ring_tensor")]
     pub ring_tensor: f64,
+    /// The bands of `C1` read the mosaic with `C2` taken out of it, not
+    /// the mosaic as it is. Where a band of `C1` reaches the band of a
+    /// `C2` copy, what lies in both is then taken out of the luminance
+    /// once and not twice; taken twice, it stands in the luminance as
+    /// fine stripes beside a bright edge. The `C2` taken out is that of
+    /// the two hypotheses before the ring opens it, and the ring's own
+    /// `C1` reads the mosaic as it is: at `ring_wide` of 0.25 the ring's
+    /// two bands add to one and never reached each other. Off, `C1` and
+    /// `C2` are estimated side by side, which is right for bands that do
+    /// not reach each other, and to the bit what it was.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub c2_first: bool,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 impl DuboisParams {
@@ -222,6 +238,7 @@ impl Default for DuboisParams {
             tensor_band: Self::default_tensor_band(),
             tensor_sigma: Self::default_tensor_sigma(),
             ring_tensor: Self::default_ring_tensor(),
+            c2_first: false,
         }
     }
 }
@@ -426,14 +443,42 @@ fn estimate(m: &Plane, phase: BayerPhase, p: &DuboisParams, k: &Kernels) -> (Pla
     blend_in_place(&mut c2, &c2b, &wa);
     drop(c2b);
 
-    convolve_rows_mod_into(m, &k.k1n, |x, _| sign_x(x), &mut row);
+    // With `c2_first`, C1's own bands read the mosaic without the C2 of
+    // the two hypotheses as it was before the ring opened it. That C2 is
+    // made a second time here, as the wide copies were, and the mosaic
+    // without it takes its plane: seven planes at this point, under the
+    // peak. Without a ring the C2 above is that C2.
+    let left = p.c2_first.then(|| {
+        let mut left = match &kappa {
+            Some(_) => {
+                convolve_rows_mod_into(m, &k.kn, |x, _| sign_x(x), &mut row);
+                let mut a = convolve_cols_signed(&row, &k.kw, |_| c.a);
+                convolve_rows_mod_into(m, &k.kw, |_, _| 1.0, &mut row);
+                blend_in_place(&mut a, &convolve_cols_signed(&row, &k.kn, |y| c.b * sign_x(y)), &wa);
+                a
+            }
+            None => c2.clone(),
+        };
+        left.data.par_chunks_mut(w).zip(m.data.par_chunks(w)).enumerate().for_each(|(y, (row, m))| {
+            let sy = sign_x(y);
+            for (x, (v, m)) in row.iter_mut().zip(m).enumerate() {
+                *v = m - (c.a * sign_x(x) + c.b * sy) * *v;
+            }
+        });
+        left
+    });
+    let own = left.as_ref().unwrap_or(m);
+
+    convolve_rows_mod_into(own, &k.k1n, |x, _| sign_x(x), &mut row);
     let mut c1 = convolve_cols_signed(&row, &k.k1w, |y| c.eps * sign_x(y));
     if p.c1_wide != p.c1_narrow {
-        convolve_rows_mod_into(m, &k.k1w, |x, _| sign_x(x), &mut row);
+        convolve_rows_mod_into(own, &k.k1w, |x, _| sign_x(x), &mut row);
         let c1v = convolve_cols_signed(&row, &k.k1n, |y| c.eps * sign_x(y));
         blend_in_place(&mut c1, &c1v, &wa);
     }
-    drop(wa);
+    drop((wa, left));
+    // The ring's C1 reads the mosaic as it is: its band and the band of
+    // the ring's C2 are the two halves of one.
     if let (Some(kappa), Some(kr)) = (&kappa, &k.kr) {
         if p.ring_c1 {
             convolve_rows_mod_into(m, kr, |x, _| sign_x(x), &mut row);
@@ -610,6 +655,68 @@ mod tests {
             let e_d = err(&s.lum);
             assert!(e_d < 0.1 * e_f, "dubois {e_d} fixed {e_f}");
         }
+    }
+
+    /// A C1 band wide enough to reach the band of a C2 copy, as the wide
+    /// sets of `width` have it. Side by side, what a bright coloured edge
+    /// puts between the two carriers is taken by both bands, and the
+    /// luminance comes out with stripes from column to column beside a
+    /// horizontal edge. With C2 taken out first they are a small part of
+    /// that. A colour edge under flat luminance, which the ring takes
+    /// whole, keeps its luminance free of them, and a flat colour stays
+    /// exact.
+    #[test]
+    fn c2_first_takes_what_lies_in_both_bands_once() {
+        let (w, h) = (256, 256);
+        let wide = DuboisParams {
+            c1_narrow: 0.31,
+            c1_wide: 0.45,
+            c2_narrow: 0.095,
+            c2_wide: 0.15,
+            transition: 0.20,
+            ..DuboisParams::open()
+        };
+        let first = DuboisParams { c2_first: true, ..wide };
+        // RMS of the part of the luminance that turns from column to
+        // column; the truth has none, it is the same along a row.
+        let stripes = |m: &Mosaic, p: &DuboisParams| {
+            let s = separate_dubois(m, BayerPhase::RGGB, p);
+            let (mut sum, mut n) = (0.0, 0.0);
+            for y in 40..h - 40 {
+                for x in (40..w - 40).step_by(2) {
+                    sum += ((s.lum.at(x, y) - s.lum.at(x + 1, y)) / 2.0).powi(2);
+                    n += 1.0;
+                }
+            }
+            (sum / n).sqrt()
+        };
+        let bright = mosaic_of(w, h, |_, y| if y < 127 { (0.05, 0.05, 0.05) } else { (0.9, 0.5, 0.2) });
+        let (beside, once) = (stripes(&bright, &wide), stripes(&bright, &first));
+        assert!(beside > 1e-3, "{beside}");
+        assert!(once < 0.1 * beside, "once {once} beside {beside}");
+
+        let colour = mosaic_of(w, h, |_, y| if y < 127 { (0.6, 0.3, 0.1) } else { (0.1, 0.3, 0.6) });
+        assert!(stripes(&colour, &first) < 1e-9, "{}", stripes(&colour, &first));
+
+        let (r, g, b) = (0.6, 0.3, 0.1);
+        let flat = mosaic_of(192, 160, |_, _| (r, g, b));
+        let s = separate_dubois(&flat, BayerPhase::RGGB, &first);
+        for y in 40..120 {
+            for x in 40..150 {
+                assert!((s.lum.at(x, y) - (r + 2.0 * g + b) / 4.0).abs() < 1e-9, "{}", s.lum.at(x, y));
+            }
+        }
+    }
+
+    /// Off, the field is not written, and a set written before it was
+    /// there reads as off.
+    #[test]
+    fn c2_first_is_off_unless_named() {
+        let written = serde_json::to_string(&DuboisParams::open()).unwrap();
+        assert!(!written.contains("c2_first"), "{written}");
+        assert_eq!(serde_json::from_str::<DuboisParams>(&written).unwrap(), DuboisParams::open());
+        let on = DuboisParams { c2_first: true, ..DuboisParams::open() };
+        assert_eq!(serde_json::from_str::<DuboisParams>(&serde_json::to_string(&on).unwrap()).unwrap(), on);
     }
 
     /// The open set changes where the bands end and how soon a ring is
