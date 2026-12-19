@@ -43,9 +43,13 @@
 //!   its own carrier and added.
 //!
 //! Colour is what both allow: no more than its power law, and no more
-//! than the luminance law leaves. All else is luminance. A regular
-//! pattern that stands out of both laws is luminance by that, and the
-//! pixel-sharp set keeps it.
+//! than the luminance law leaves. What neither law accounts for is
+//! luminance as far as [`LUM_OVER`] times its law, and colour past
+//! that. A regular pattern that stands out of both laws is luminance by
+//! that, and the pixel-sharp set keeps it. Behind a lens that does not
+//! resolve the corner the luminance law leaves next to nothing there,
+//! and the colour, which falls as the lens does and not as a power,
+//! stands far over both: it is not luminance.
 //!
 //! The cost. A set's C1 band has a response H around the carrier, the
 //! product of its two kernels, meaned over the two ways the band can be
@@ -92,6 +96,11 @@ pub const LUM: std::ops::RangeInclusive<usize> = 16..=26;
 /// How far apart the two offsets of a bin of that patch may be: it lies
 /// on the diagonal, off the axes the copies of C2 stand on.
 pub const LUM_OFF: usize = 5;
+/// How many times its law luminance may stand at an offset: a regular
+/// pattern stands out of the law, and where the law leaves next to
+/// nothing, behind a lens that does not resolve the corner, what stands
+/// there is not luminance.
+pub const LUM_OVER: f64 = 50.0;
 /// The offsets from a carrier its colour is read at: 0.03 to 0.125 c/px,
 /// past the peak of the carrier and before the luminance.
 pub const NEAR: std::ops::RangeInclusive<usize> = 2..=8;
@@ -376,9 +385,15 @@ pub struct Split {
 /// What of the corner of `reading` is luminance and what colour. The
 /// luminance is read on the diagonal near the frequency 0 and the
 /// colour near its carriers, each is carried on as a power of its
-/// distance, and colour is what both laws allow; the module has it in
-/// full.
+/// distance, and colour is what both laws allow and what stands more
+/// than [`LUM_OVER`] times over the luminance law; the module has it
+/// in full.
 pub fn split(reading: &Reading) -> Split {
+    split_within(reading, LUM_OVER)
+}
+
+/// [`split`], with luminance no more than `over` times its law.
+fn split_within(reading: &Reading, over: f64) -> Split {
     let block = BLOCK as f64;
     let from_zero = |du: usize, dv: usize| {
         let (u, v) = (0.5 - du as f64 / block, 0.5 - dv as f64 / block);
@@ -445,7 +460,16 @@ pub fn split(reading: &Reading) -> Split {
         };
         colour[at] = (law * bins(du, dv)).min(rest[at]);
     }
-    let lum = clean.iter().zip(&colour).map(|(c, d)| c - d).collect();
+    // What neither law accounts for is luminance as far as a pattern
+    // stands out of its law, and colour past that.
+    let lum: Vec<f64> = offsets()
+        .zip(clean.iter().zip(&colour))
+        .map(|((du, dv), (c, d))| {
+            let law = lum.as_ref().map_or(0.0, |l| l.power(from_zero(du, dv)) * bins(du, dv));
+            (c - d).min(over * law)
+        })
+        .collect();
+    let colour = clean.iter().zip(&lum).map(|(c, l)| c - l).collect();
     Split { lum, colour }
 }
 
@@ -708,6 +732,48 @@ mod tests {
         let (of_colour, of_grey) = (part(&colour), part(&grey));
         assert!(of_colour > 0.8, "{of_colour}");
         assert!(of_grey < 0.2, "{of_grey}");
+    }
+
+    /// A picture behind a lens that does not resolve the corner, with
+    /// colour that does not fall as a power of the distance: it stands
+    /// out of its law halfway down. The luminance law leaves next to
+    /// nothing there, so what stands out is colour, and would be
+    /// luminance were the law not to bound it.
+    #[test]
+    fn what_stands_far_over_the_luminance_law_is_colour() {
+        let side = 512;
+        let mut rng = Rng::new(31);
+        let mut white = || Plane::from_vec(side, side, (0..side * side).map(|_| rng.gaussian()).collect());
+        // Luminance of the same variance in every octave, behind a lens
+        // of 1 px, and a turn between green and magenta behind 2 px.
+        let mut lum = vec![0.0f64; side * side];
+        for octave in 0..4 {
+            let sigma = f64::from(1 << octave);
+            let part = crate::usm::gaussian_blur(&white(), sigma);
+            lum.iter_mut().zip(&part.data).for_each(|(s, p)| *s += sigma * p);
+        }
+        let turn = crate::usm::gaussian_blur(&white(), 2.0);
+        let mosaic = mosaic_of(Plane::from_vec(
+            side,
+            side,
+            (0..side * side)
+                .map(|i| {
+                    let green = (i % side + i / side) % 2 == 1;
+                    let d = 0.5 * turn.data[i];
+                    0.4 + 0.08 * lum[i] + if green { d } else { -d }
+                })
+                .collect(),
+        ));
+        let reading = read(&mosaic, None).unwrap();
+        let differ: Vec<f64> =
+            sets()[1].takes.iter().zip(&sets()[0].takes).map(|(open, sharp)| open - sharp).collect();
+        let part = |split: &Split| {
+            let of = |v: &[f64]| v.iter().zip(&differ).map(|(v, w)| v * w).sum::<f64>();
+            of(&split.lum) / (of(&split.colour) + of(&split.lum))
+        };
+        let (bound, free) = (part(&split(&reading)), part(&split_within(&reading, f64::INFINITY)));
+        assert!(bound < 0.02 && free > 0.08, "{bound} {free}");
+        assert_eq!(choose(&mosaic).set, "open");
     }
 
     /// A mosaic too small for a block, or burnt out all over, has no

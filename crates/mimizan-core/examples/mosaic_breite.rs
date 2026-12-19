@@ -48,7 +48,8 @@
 //! the two strips that run to the carriers of C2 on their own; on a
 //! strip the copy of C2 at its far end is read 2 to 8 bins from its own
 //! carrier and added. Colour is no more than its law and no more than
-//! the luminance law leaves; all else is luminance.
+//! the luminance law leaves. What neither law accounts for is luminance
+//! as far as 50 times its law and colour past that.
 //!
 //! The cost. A set's C1 band has a response H around the carrier, the
 //! product of its two kernels, meaned over the two ways the band can be
@@ -93,15 +94,15 @@
 //!     Kodak with noise         288  +0.305  +0.369  +0.370  +0.400   12    7   −0.80
 //!     Kodak all                360  +0.289  +0.381  +0.370  +0.413   14    9   −0.91
 //!     McMaster without noise    54  +0.964  +0.978  +0.987  +1.017    0    3   −0.05
-//!     McMaster with noise      216  +0.717  +0.719  +0.727  +0.736    0    5   +0.00
-//!     McMaster all             270  +0.766  +0.771  +0.779  +0.792    0    8   −0.05
-//!     Urban100 without noise   300  −0.066  +0.202  +0.238  +0.336   25   24   −1.98
-//!     Urban100 with noise     1200  +0.136  +0.273  +0.299  +0.330   71   38   −1.84
-//!     Urban100 all            1500  +0.096  +0.258  +0.286  +0.331   96   62   −1.98
+//!     McMaster with noise      216  +0.717  +0.722  +0.727  +0.736    0    4   +0.00
+//!     McMaster all             270  +0.766  +0.773  +0.779  +0.792    0    7   −0.05
+//!     Urban100 without noise   300  −0.066  +0.238  +0.238  +0.336   26   18   −1.98
+//!     Urban100 with noise     1200  +0.136  +0.280  +0.299  +0.330   72   29   −1.84
+//!     Urban100 all            1500  +0.096  +0.271  +0.286  +0.331   98   47   −1.98
 //!
 //! The choice is above `open` always and above `sharp` always on all
-//! three, and 0.02 to 0.13 below the better set of every mosaic. It is
-//! no more than 0.04 below what the cost takes with the corner known,
+//! three, and 0.01 to 0.10 below the better set of every mosaic. It is
+//! no more than 0.02 below what the cost takes with the corner known,
 //! and on Kodak without noise above it.
 //!
 //! The choice by the way, the softness of the picture and the times of
@@ -112,14 +113,15 @@
 //!     Kodak 0.5 px   +0.070  +0.080  +0.171  +0.410  +0.592
 //!     Kodak 1 px     +1.221  +0.802  +0.682  +0.650  +0.669
 //!     McMaster 0 px  +0.492  +0.490  +0.485  +0.562  +0.569
-//!     McMaster 0.5   +0.897  +0.875  +0.863  +0.783  +0.652
+//!     McMaster 0.5   +0.897  +0.908  +0.863  +0.783  +0.652
 //!     McMaster 1 px  +1.544  +1.172  +0.899  +0.692  +0.586
-//!     Urban100 0 px  −0.065  −0.061  −0.036  −0.035  +0.158
-//!     Urban100 0.5   +0.008  −0.004  +0.055  +0.236  +0.461
-//!     Urban100 1 px  +0.663  +0.638  +0.624  +0.610  +0.624
+//!     Urban100 0 px  −0.065  −0.061  −0.038  −0.032  +0.158
+//!     Urban100 0.5   +0.006  +0.006  +0.061  +0.236  +0.466
+//!     Urban100 1 px  +0.774  +0.691  +0.626  +0.613  +0.628
 //!
-//! Behind 1 px it takes `open` on every mosaic of Kodak and McMaster,
-//! and at 64 times on all but 30 of the 426 mosaics.
+//! Behind 1 px it takes `open` on every mosaic of Kodak and McMaster
+//! and on all but 9 of the 500 of Urban100, those without noise, and at
+//! 64 times on all but 28 of the 426 mosaics.
 //!
 //! `--each` has every picture of a collection as the bench of
 //! `pixel-sharp` takes it, sharp to the pixel and without noise, the
@@ -141,14 +143,14 @@
 //! The 109 windows of PixelShift200, `--shift`:
 //!
 //!     noise   sharp    open  choice    best   chosen
-//!         1  49.627  +0.505  +0.487  +0.505   open 103, sharp 6
-//!         4  44.707  +0.541  +0.539  +0.541   open 108, sharp 1
+//!         1  49.627  +0.505  +0.500  +0.505   open 106, sharp 3
+//!         4  44.707  +0.541  +0.541  +0.541   open 109
 //!        16  39.058  +0.552  +0.552  +0.552   open 109
 //!        64  33.038  +0.568  +0.568  +0.568   open 109
 //!
 //! `open` is the better set on every one of the 436 rows, by 0.04 at the
 //! least, so a window that keeps `sharp` loses what `open` gives there:
-//! 0.04 to 0.71 on the six at 1 time. No row falls below `sharp`.
+//! 0.04 to 0.43 on the three at 1 time. No row falls below `sharp`.
 //!
 //! The noise read follows the noise put in: as a deviation in steps of
 //! 0..255, 0.88, 1.68, 3.29 and 6.44 in the median for 1, 4, 16 and 64
@@ -211,6 +213,28 @@
 //! colour for the strips and between them opened less often; a flat
 //! floor under the laws gave nothing.
 //!
+//! The bound on the luminance came last. Behind a lens that does not
+//! resolve the corner the colour falls as the lens does and not as a
+//! power, and the luminance law leaves next to nothing there. What
+//! stood over both laws then counted as luminance, many times its
+//! law: Urban100 behind 1 px without noise kept `sharp` on 17 of
+//! 100, +0.663 where it is +0.774 now, and 6 of the 109 windows kept
+//! `sharp` at 1 time where 3 do now. A bound of 50, 100 or 200 times
+//! gives the same figures; at 20 times and less the pictures of
+//! Urban100 as they are, whose patterns do stand out of the law, open
+//! more often where they should not.
+//!
+//! What else was tried on the same rows and did not hold: the two laws
+//! fitted together with one lens over both; the luminance and the
+//! colour as any falling curves of their distances and not powers; the
+//! colour taken from what the two copies of C2 have in common; the
+//! luminance held to fall towards the corner; the noise read from the
+//! blocks whose spectrum is flat alone; a weight on the colour; the
+//! zone of C2 in the cost. Each gained on some pictures and lost as
+//! much or more on others. One set for every tile of 32 px, the better
+//! of the two known, is 0.05 to 0.09 above the better set of every
+//! picture, so a choice by place has little to give.
+//!
 //! So: of `pixel-sharp` and `open` a mosaic takes the one that is better
 //! for it on most pictures, and the mean is above either set always on
 //! every collection here. It is not right on every picture.
@@ -232,8 +256,8 @@
 //! a scan is not known here.
 //!
 //! The laws are powers of the distance. A regular pattern, a fabric or
-//! a screen, stands out of both and counts as luminance, which speaks
-//! for `sharp`.
+//! a screen, stands out of both and counts as luminance as far as 50
+//! times its law, which speaks for `sharp`.
 //!
 //! The choice is one set for a whole mosaic. A picture with a sharp
 //! part and a soft one takes one set for both. A dB figure weighs what

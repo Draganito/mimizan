@@ -166,7 +166,7 @@ pub enum Bands {
     /// In dB of luminance over the pixel-sharp set, the pictures of
     /// three collections taken at three softnesses without noise and
     /// with four steps of it: 0.38 on Kodak where the open set always
-    /// gives 0.29, 0.77 on McMaster where it gives 0.77, 0.26 on
+    /// gives 0.29, 0.77 on McMaster where it gives 0.77, 0.27 on
     /// Urban100 where it gives 0.10, and the better set of every picture
     /// 0.41, 0.79 and 0.33. The pictures as they are, sharp to the pixel
     /// and without noise: Kodak keeps the pixel-sharp set on 23 of 24
@@ -174,7 +174,7 @@ pub enum Bands {
     /// pixel-sharp set. On windows of 109 exposures of a Sony A7R III
     /// at ISO 100, against their pixel-shift series, the open set is
     /// the better on every one, by 0.51 dB in the mean, and is taken on
-    /// 103 of them.
+    /// 106 of them.
     ///
     /// It is not right on every picture. One that is fine structure all
     /// over reads some of it as noise and takes the open set where the
