@@ -5282,6 +5282,22 @@ impl App {
             } else {
                 ui.label("mask");
                 val(ui, format!("{:?}, {} round(s)", info.mask, info.rounds));
+                if let Some(bands) = info.bands {
+                    ui.end_row();
+                    ui.label("bands");
+                    match &info.bands_read {
+                        Some(read) => val(
+                            ui,
+                            format!("{}: set {}, noise read {:.2}", bands.name(), read.set, read.noise),
+                        )
+                        .on_hover_text(
+                            "The set of bands this mosaic chose, of ten from the pixel-sharp one \
+                             (sharp) past the open one to the widest (w9), and the noise it read, as \
+                             a deviation in steps of 0 to 255 of an sRGB picture.",
+                        ),
+                        None => val(ui, bands.name()),
+                    };
+                }
             }
             ui.end_row();
             ui.label("timing");
@@ -5413,24 +5429,39 @@ impl App {
         ui.collapsing("CPU", |ui| self.cpu_section(ui));
     }
 
-    /// *Open bands*: the set of bands the separation of this Bayer file
-    /// is made with. Off, it is the pixel-sharp set. Apply recomputes, and
-    /// the recipe beside the file carries the choice.
+    /// The bands the separation of this Bayer file is made with: the
+    /// pixel-sharp set, the open one, or the set the mosaic chooses.
+    /// Apply recomputes, and the recipe beside the file carries the
+    /// choice.
     fn bands_box(&mut self, ui: &mut egui::Ui) {
-        let mut open = self.bands == Bands::Open;
-        let changed = ui
-            .checkbox(&mut open, "Open bands")
-            .on_hover_text(
-                "Separate this Bayer file with wider colour bands. The luminance and the green then \
-                 take less of the noise of each photosite; behind a red filter little changes. A fine \
-                 regular pattern, a fabric or a screen, can come out worse. Measured on pixel-shift \
-                 series at ISO 100. Off until it is turned on, and kept in the recipe beside the \
-                 file. Apply recomputes.",
-            )
-            .changed();
-        if changed {
-            self.bands = if open { Bands::Open } else { Bands::PixelSharp };
-        }
+        let label = |bands: Bands| match bands {
+            Bands::PixelSharp => "pixel-sharp",
+            Bands::Open => "open",
+            Bands::Auto => "auto",
+        };
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt("bands").selected_text(label(self.bands)).show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.bands, Bands::PixelSharp, label(Bands::PixelSharp))
+                    .on_hover_text("The bands the separation has had all along.");
+                ui.selectable_value(&mut self.bands, Bands::Open, label(Bands::Open)).on_hover_text(
+                    "Wider colour bands. The luminance and the green take less of the noise of each \
+                     photosite; behind a red filter little changes. A fine regular pattern, a fabric \
+                     or a screen, can come out worse. Measured on pixel-shift series at ISO 100.",
+                );
+                ui.selectable_value(&mut self.bands, Bands::Auto, label(Bands::Auto)).on_hover_text(
+                    "The width of the colour bands is read from this file: the more noise its mosaic \
+                     has, the wider they are, and a file without noise keeps the pixel-sharp set. \
+                     Measured on pixel-shift series at ISO 100 and with noise added to them, not on \
+                     exposures of a high sensitivity. A picture that is fine structure all over can \
+                     be read too wide, and the widest sets can leave a faint weave on a flat \
+                     surface. The row \"bands\" of this panel says which set was taken.",
+                );
+            });
+            ui.label("bands").on_hover_text(
+                "The bands this Bayer file is separated with. Pixel-sharp until another is chosen, \
+                 and kept in the recipe beside the file. Apply recomputes.",
+            );
+        });
     }
 
     /// What the picture on the stage is: the demosaic that made it, the

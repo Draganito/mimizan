@@ -142,7 +142,7 @@ pub fn warn_inert_flags(p: &SeparateParams, cutoff: f64, rounds: usize) {
     if p.mask == MaskMode::Dubois && cutoff != d.cutoff {
         warn!("--cutoff has no effect with --mask dubois (--bands names its bands)");
     }
-    if p.mask != MaskMode::Dubois && p.dubois != d.dubois {
+    if p.mask != MaskMode::Dubois && (p.dubois != d.dubois || p.auto_bands) {
         warn!("the bands are those of --mask dubois and have no effect with another mask");
     }
     if p.mask != MaskMode::Adaptive && rounds != d.rounds_max {
@@ -255,11 +255,12 @@ pub fn negative(a: &NegativeArgs) -> Result<()> {
         Some(mask) => parse_mask(mask)?,
         None => develop.separate_params().mask,
     };
-    params.separate.dubois = match &a.bands {
+    let bands = match &a.bands {
         Some(bands) => parse_bands(bands)?,
         None => develop.bands,
-    }
-    .params();
+    };
+    params.separate.dubois = bands.params();
+    params.separate.auto_bands = bands == Bands::Auto;
     params.separate.cutoff = a.cutoff;
     params.separate.rounds_max = a.rounds;
     warn_inert_flags(&params.separate, a.cutoff, a.rounds);

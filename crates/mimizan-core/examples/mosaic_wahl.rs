@@ -564,7 +564,7 @@ impl Judged {
     ) -> Judged {
         let (w, h) = (mosaic.plane.width, mosaic.plane.height);
         let (nx, ny) = (cells(w), cells(h));
-        let lums = Bands::ALL.map(|b| luminance(mosaic, b));
+        let lums = Bands::NAMED.map(|b| luminance(mosaic, b));
         // Per cell: the squared error of both sets at every photosite, the
         // same at the green ones against the truth apart, the photosites.
         let rows: Vec<Vec<[f64; 6]>> = (0..ny)

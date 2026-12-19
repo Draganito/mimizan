@@ -86,10 +86,14 @@ pub struct NegativeInfo {
     pub weights_raw: Weights,
     pub mask: MaskMode,
     /// The set of bands the `dubois` mask separated with, when it is not
-    /// the pixel-sharp one. A file without the field has the pixel-sharp
-    /// bands.
+    /// the pixel-sharp one; `auto` when the mosaic chose it. A file
+    /// without the field has the pixel-sharp bands.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bands: Option<Bands>,
+    /// With `bands` `auto`: the set the mosaic chose, the noise it read
+    /// and the bands it was separated with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bands_read: Option<crate::width::Chosen>,
     /// Refinement rounds the separation ran.
     pub rounds: usize,
     /// Chroma cutoff of the Kaiser low-pass. The `dubois` mask has its own
@@ -194,6 +198,7 @@ pub fn negative_from_frame(frame: &RawFrame, p: &NegativeParams, decode_ms: u128
         info!("filter {}: weights R {:.3} G {:.3} B {:.3}", p.filter.name(), weights.r, weights.g, weights.b);
     }
 
+    let asked = if p.separate.auto_bands { Some(Bands::Auto) } else { Bands::of(&p.separate.dubois) };
     let mut info = NegativeInfo {
         mimizan: env!("CARGO_PKG_VERSION"),
         stage: "negative",
@@ -205,8 +210,9 @@ pub fn negative_from_frame(frame: &RawFrame, p: &NegativeParams, decode_ms: u128
         filter: p.filter,
         weights_raw: weights.balanced_to_raw(mosaic.wb),
         mask: p.separate.mask,
-        bands: Bands::of(&p.separate.dubois)
+        bands: asked
             .filter(|b| mosaic.phase.is_some() && p.separate.mask == MaskMode::Dubois && !b.is_default()),
+        bands_read: None,
         rounds: 0,
         cutoff: p.separate.cutoff,
         report: mosaic.report.clone(),
@@ -244,7 +250,12 @@ pub fn negative_from_frame(frame: &RawFrame, p: &NegativeParams, decode_ms: u128
     let (plane, mask8, separation) = match mosaic.phase {
         Some(_) => {
             let t = Instant::now();
-            let sep = separate(&mosaic, &p.separate)?;
+            let (params, read) = p.separate.with_bands_read(&mosaic);
+            if let Some(read) = &read {
+                info!("bands read from the mosaic: {}, noise {:.2}", read.set, read.noise);
+            }
+            info.bands_read = read;
+            let sep = separate(&mosaic, &params)?;
             info.timing.separate_ms = t.elapsed().as_millis();
             info.rounds = sep.rounds;
             info!("separate {} ms, {} rounds", info.timing.separate_ms, sep.rounds);
@@ -317,6 +328,7 @@ fn negative_from_channels(
         weights_raw: weights.balanced_to_raw(channels.wb),
         mask: p.separate.mask,
         bands: None,
+        bands_read: None,
         rounds: 0,
         cutoff: p.separate.cutoff,
         report: channels.report.clone(),

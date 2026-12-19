@@ -43,6 +43,10 @@ pub struct SeparateParams {
     /// Parameters of the `Dubois` mode (ignored otherwise).
     #[serde(default)]
     pub dubois: crate::dubois::DuboisParams,
+    /// The bands of the `Dubois` mode are read from the mosaic
+    /// ([`crate::dubois::Bands::Auto`]) and take the place of `dubois`.
+    #[serde(default)]
+    pub auto_bands: bool,
 }
 
 impl Default for SeparateParams {
@@ -56,6 +60,7 @@ impl Default for SeparateParams {
             mask: MaskMode::Dubois,
             rounds_max: 1,
             dubois: Default::default(),
+            auto_bands: false,
         }
     }
 }
@@ -64,6 +69,19 @@ impl SeparateParams {
     /// The Kaiser low-pass of the `Off` and `Adaptive` modes.
     pub fn lowpass_spec(&self) -> LowpassSpec {
         LowpassSpec { cutoff: self.cutoff, transition: self.transition, attenuation_db: self.attenuation_db }
+    }
+
+    /// These parameters with nothing left to read: where `auto_bands`
+    /// asks for it, the mask is `Dubois` and the mosaic is a Bayer one,
+    /// `dubois` is the set [`crate::width::choose`] takes for `mosaic`,
+    /// and that choice is returned with them. Otherwise they are as they
+    /// are.
+    pub fn with_bands_read(&self, mosaic: &Mosaic) -> (SeparateParams, Option<crate::width::Chosen>) {
+        if !(self.auto_bands && self.mask == MaskMode::Dubois && mosaic.phase.is_some()) {
+            return (SeparateParams { auto_bands: false, ..*self }, None);
+        }
+        let chosen = crate::width::choose(mosaic);
+        (SeparateParams { dubois: chosen.params, auto_bands: false, ..*self }, Some(chosen))
     }
 }
 
@@ -205,6 +223,8 @@ fn fixed(m: &Plane, phase: BayerPhase, c1: Plane, mut c2a: Plane, c2b: Plane) ->
 /// native mix are untouched, and every mix has `L̂` as its luminance.
 pub fn separate(mosaic: &Mosaic, p: &SeparateParams) -> crate::Result<Separation> {
     let phase = mosaic.phase.ok_or_else(|| crate::Error::Invalid("separate needs a Bayer mosaic".into()))?;
+    let (p, _) = p.with_bands_read(mosaic);
+    let p = &p;
     // Adaptive reads its neighbours in blocks, past any fixed margin, so
     // it is estimated on the whole mosaic. Dubois and Off are finite
     // filters and give the same chrominance from a window.
@@ -796,16 +816,19 @@ mod tests {
         assert!(w > FIRST_TILE + tile_margin(MaskMode::Off) && h > FIRST_TILE + tile_margin(MaskMode::Off));
         assert!(w % 2 == 1 && h % 2 == 1);
         let differ = |what: &str, phase: BayerPhase, sp: &SeparateParams, a: &[f64], b: &[f64]| {
-            let set = if sp.dubois == SeparateParams::default().dubois { "" } else { " open" };
+            let set = format!(" c1 {}..{}", sp.dubois.c1_narrow, sp.dubois.c1_wide);
             assert_eq!(a.len(), b.len(), "{phase} {:?}{set} {what}", sp.mask);
             if let Some(i) = a.iter().zip(b).position(|(a, b)| a != b) {
                 panic!("{phase} {:?}{set} {what} at {i}: {} vs {}", sp.mask, a[i], b[i]);
             }
         };
         let open = crate::dubois::DuboisParams::open();
+        // The widest set the mosaic can choose has the longest filters.
+        let widest = crate::width::ladder().last().unwrap().params;
         let sets = [
             SeparateParams::default(),
             SeparateParams { dubois: open, ..SeparateParams::default() },
+            SeparateParams { dubois: widest, ..SeparateParams::default() },
             SeparateParams { mask: MaskMode::Off, ..SeparateParams::default() },
         ];
         assert_eq!(sets[0].mask, MaskMode::Dubois);
@@ -837,6 +860,43 @@ mod tests {
             let (a, b) = (separate(&mosaic, &sets[0]).unwrap(), separate(&mosaic, &sets[1]).unwrap());
             assert!(a.c1.data != b.c1.data, "{phase}: open gives the pixel-sharp C1");
         }
+    }
+
+    /// Bands left to the mosaic are read once, from the whole of it, and
+    /// the separation is the one of the set read. Another mask, or a set
+    /// that is named, reads nothing.
+    #[test]
+    fn bands_left_to_the_mosaic_are_read_and_then_separated_with() {
+        use crate::ingest::{ingest, IngestParams, WhiteBalance};
+        let mut rng = crate::synth::Rng::new(0x5eed);
+        let (w, h) = (384, 320);
+        let raw: Vec<u16> = (0..w * h)
+            .map(|i| {
+                let level = 250.0 + 300.0 * ((i % w) as f64 / w as f64) + 100.0 * ((i / w) as f64 / h as f64);
+                (level + 20.0 * rng.gaussian()) as u16
+            })
+            .collect();
+        let p = IngestParams { wb: WhiteBalance::None, ..IngestParams::default() };
+        let m = ingest(&raw_frame(w, h, BayerPhase::GRBG, raw), &p).unwrap();
+        let auto = SeparateParams { auto_bands: true, ..SeparateParams::default() };
+        let (read, chosen) = auto.with_bands_read(&m);
+        let chosen = chosen.expect("a Bayer mosaic under the Dubois mask is read");
+        assert_eq!(chosen, crate::width::choose(&m));
+        assert_ne!(chosen.set, "sharp");
+        assert_eq!(read, SeparateParams { dubois: chosen.params, ..SeparateParams::default() });
+        // Read again, there is nothing left to read.
+        assert_eq!(read.with_bands_read(&m), (read, None));
+        let (by_auto, by_name) = (separate(&m, &auto).unwrap(), separate(&m, &read).unwrap());
+        assert!(by_auto.lum.data == by_name.lum.data && by_auto.c1.data == by_name.c1.data);
+        assert!(by_auto.lum.data != separate(&m, &SeparateParams::default()).unwrap().lum.data);
+
+        let named = SeparateParams::default();
+        assert_eq!(named.with_bands_read(&m), (named, None));
+        let other = SeparateParams { mask: MaskMode::Off, ..auto };
+        assert_eq!(other.with_bands_read(&m), (SeparateParams { auto_bands: false, ..other }, None));
+        let mut no_phase = m.clone();
+        no_phase.phase = None;
+        assert_eq!(auto.with_bands_read(&no_phase).1, None);
     }
 
     /// A neutral low-frequency ramp is luminance only and must pass untouched.

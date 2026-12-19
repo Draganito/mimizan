@@ -129,7 +129,8 @@ impl DuboisParams {
     }
 }
 
-/// The sets of bands a development can ask for by name.
+/// The sets of bands a development can ask for by name, and the choice
+/// that is left to the mosaic.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Bands {
@@ -139,15 +140,39 @@ pub enum Bands {
     PixelSharp,
     /// [`DuboisParams::open`].
     Open,
+    /// No set of its own: the separation reads the noise of the mosaic
+    /// and the power around the carrier of C1, and takes the set of a
+    /// ladder of ten that the two say costs the luminance the least
+    /// ([`crate::width`]). The ladder runs from the pixel-sharp set past
+    /// the open one to a C1 band that takes nearly the whole corner of
+    /// the spectrum, and the more noise there is, the wider the set.
+    ///
+    /// On windows of 109 exposures of a Sony A7R III at ISO 100, against
+    /// their pixel-shift series with the series' share of the exposure's
+    /// noise taken out of the judgement, the luminance gains 1.26 dB over
+    /// the pixel-sharp set where the open one gains 0.51 dB, and 2.7, 4.1
+    /// and 5.2 dB with 4, 16 and 64 times the noise, which was added and
+    /// not taken. A picture without noise keeps the pixel-sharp set. An
+    /// exposure that is fine structure all over reads some of it as
+    /// noise and can lose, 0.33 dB at the most there; the widest sets
+    /// leave a faint weave on a flat wall that no figure counts; and no
+    /// series taken at a high sensitivity was there to judge by. The
+    /// example `mosaic_breite` has the figures.
+    Auto,
 }
 
 impl Bands {
-    pub const ALL: [Self; 2] = [Self::PixelSharp, Self::Open];
+    /// The sets that have bands of their own.
+    pub const NAMED: [Self; 2] = [Self::PixelSharp, Self::Open];
 
-    /// The bands and weights of this set.
+    /// Every choice a development has.
+    pub const ALL: [Self; 3] = [Self::PixelSharp, Self::Open, Self::Auto];
+
+    /// The bands and weights of this set. [`Self::Auto`] has none before
+    /// a mosaic is read: the pixel-sharp ones stand in for them.
     pub fn params(self) -> DuboisParams {
         match self {
-            Self::PixelSharp => DuboisParams::pixel_sharp(),
+            Self::PixelSharp | Self::Auto => DuboisParams::pixel_sharp(),
             Self::Open => DuboisParams::open(),
         }
     }
@@ -157,17 +182,18 @@ impl Bands {
         match self {
             Self::PixelSharp => "pixel-sharp",
             Self::Open => "open",
+            Self::Auto => "auto",
         }
     }
 
-    /// The set of that name.
+    /// The choice of that name.
     pub fn parse(s: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|b| b.name().eq_ignore_ascii_case(s.trim()))
     }
 
-    /// The set that separates with `p`, when `p` is one of them.
+    /// The named set that separates with `p`, when `p` is one of them.
     pub fn of(p: &DuboisParams) -> Option<Self> {
-        Self::ALL.into_iter().find(|b| b.params() == *p)
+        Self::NAMED.into_iter().find(|b| b.params() == *p)
     }
 
     /// Whether this is the set a file that does not say is given.

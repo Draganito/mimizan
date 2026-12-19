@@ -288,8 +288,9 @@ pub struct Recipe {
 /// depend on before the mix. In the file `wb` is `"as-shot"`,
 /// `"gray-world"`, `"none"` or the three multipliers `[r, g, b]`, and
 /// `mask` is `"dubois"`, `"adaptive"` or `"off"`, the words of the
-/// command's `--wb` and `--mask`. `bands` is `"pixel-sharp"` or `"open"`,
-/// the words of `--bands`, and is written only when it is not the first.
+/// command's `--wb` and `--mask`. `bands` is `"pixel-sharp"`, `"open"` or
+/// `"auto"`, the words of `--bands`, and is written only when it is not
+/// the first.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Develop {
@@ -304,9 +305,10 @@ pub struct Develop {
     /// does not say leaves it off.
     #[serde(default, skip_serializing_if = "is_false")]
     pub pixel_sharp: bool,
-    /// The set of bands the Dubois mask separates with. A file that does
-    /// not say has the pixel-sharp ones, and a program from before this
-    /// field refuses a recipe that names another set.
+    /// The set of bands the Dubois mask separates with, or that the
+    /// mosaic chooses it. A file that does not say has the pixel-sharp
+    /// ones, and a program from before a choice refuses a recipe that
+    /// names it.
     #[serde(default, skip_serializing_if = "Bands::is_default")]
     pub bands: Bands,
 }
@@ -359,10 +361,15 @@ impl Develop {
     }
 
     /// The separation this development asks for. The flag forces the
-    /// Dubois mask, and `bands` names the set that mask separates with.
+    /// Dubois mask, and `bands` names the set that mask separates with,
+    /// or leaves it to the mosaic.
     pub fn separate_params(&self) -> SeparateParams {
-        let mut p =
-            SeparateParams { mask: self.mask, dubois: self.bands.params(), ..SeparateParams::default() };
+        let mut p = SeparateParams {
+            mask: self.mask,
+            dubois: self.bands.params(),
+            auto_bands: self.bands == Bands::Auto,
+            ..SeparateParams::default()
+        };
         if self.pixel_sharp {
             p.mask = MaskMode::Dubois;
         }
@@ -960,6 +967,16 @@ mod tests {
         assert_eq!(both.bands, Bands::Open);
         assert_eq!(both.separate_params().dubois, crate::dubois::DuboisParams::open());
         assert_eq!(both.with_pixel_sharp(false).bands, Bands::Open);
+        // Left to the mosaic: no bands are named, the separation is asked
+        // to read them, and only then.
+        let auto = Develop { bands: Bands::Auto, ..Develop::default() };
+        let asked = serde_json::to_string(&auto).unwrap();
+        assert_eq!(asked, r#"{"wb":"as-shot","mask":"dubois","bands":"auto"}"#);
+        assert_eq!(read(r#"{"bands":"auto"}"#).unwrap().develop, Some(auto));
+        assert!(auto.separate_params().auto_bands);
+        assert_eq!(auto.separate_params().dubois, crate::dubois::DuboisParams::pixel_sharp());
+        assert!(!open.separate_params().auto_bands && !Develop::default().separate_params().auto_bands);
+        assert_eq!(Bands::of(&auto.separate_params().dubois), Some(Bands::PixelSharp));
         assert!(read(r#"{"bands":"soft"}"#).is_err());
         for bands in Bands::ALL {
             assert_eq!(Bands::parse(bands.name()), Some(bands));

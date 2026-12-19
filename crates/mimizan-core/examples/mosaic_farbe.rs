@@ -321,7 +321,7 @@ fn print_collections(mixes: &[(&str, Weights)]) {
                     let mosaic =
                         kodak::mosaic_rgb(&rgb, BayerPhase::RGGB, kodak::quantisation_noise(), &stem).mosaic;
                     let truth = |x: usize, y: usize| Some([rgb.r.at(x, y), rgb.g.at(x, y), rgb.b.at(x, y)]);
-                    let sets = Bands::ALL.map(|bands| judge(&separation(&mosaic, bands), mixes, &truth));
+                    let sets = Bands::NAMED.map(|bands| judge(&separation(&mosaic, bands), mixes, &truth));
                     Pair { stem, sets, share: 1.0 }
                 })
                 .collect();
@@ -480,7 +480,7 @@ fn print_shift(names: &[PathBuf], mixes: &[(&str, Weights)]) {
         let whole = |x: usize, y: usize| still(x, y).then(|| exposure.whole(x, y));
         let apart = |x: usize, y: usize| (green(x, y) && still(x, y)).then(|| exposure.apart(x, y));
         let mosaic = exposure.mosaic(&stem);
-        let judged = Bands::ALL.map(|bands| {
+        let judged = Bands::NAMED.map(|bands| {
             let sep = separation(&mosaic, bands);
             [judge(&sep, mixes, &whole), judge(&sep, mixes, &apart)]
         });
@@ -581,7 +581,7 @@ fn print_judges(mixes: &[(&str, Weights)]) {
                     Series::of(soft(kodak::load_srgb8(file).expect("png"), sigma), 0x9e37_79b9 + i as u64);
                 let mosaic =
                     kodak::mosaic_rgb(&series.taken, BayerPhase::RGGB, NoiseModel::default(), &stem).mosaic;
-                let seps = Bands::ALL.map(|bands| separation(&mosaic, bands));
+                let seps = Bands::NAMED.map(|bands| separation(&mosaic, bands));
                 let judged: Vec<(&str, Pair)> = series
                     .judges()
                     .iter()
@@ -631,7 +631,7 @@ fn print_seams(names: &[PathBuf]) {
         };
         let stem = stem_of(name);
         let mosaic = exposure.mosaic(&stem);
-        for bands in Bands::ALL {
+        for bands in Bands::NAMED {
             let tiled = separation(&mosaic, bands);
             let whole = separate_dubois(&mosaic, BayerPhase::RGGB, &bands.params());
             let differ = |a: &Plane, b: &Plane| a.data.iter().zip(&b.data).filter(|(a, b)| a != b).count();
@@ -672,7 +672,7 @@ fn look(name: &Path, window: &str, out: &str) -> Result<(), String> {
     }
     let said = |e: std::io::Error| e.to_string();
     let mosaic = exposure.mosaic(&stem_of(name));
-    for bands in Bands::ALL {
+    for bands in Bands::NAMED {
         let sep = separation(&mosaic, bands);
         let at = |x: usize, y: usize| {
             let (l, c1, c2) =
