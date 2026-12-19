@@ -11,6 +11,7 @@
 //! mosaics here have none marked.
 //!
 //!     cargo run --release -p mimizan-core --example mosaic_breite
+//!     cargo run --release -p mimizan-core --example mosaic_breite -- --each testdata/kodak testdata/mcmaster
 //!     cargo run --release -p mimizan-core --example mosaic_breite -- --shift testdata/shift/*.still.pgm
 //!     cargo run --release -p mimizan-core --example mosaic_breite -- --look testdata/shift/ps200_101 16 944 944 look.png
 //!     cargo run --release -p mimizan-core --example mosaic_breite -- --raw testdata/nikon/*.NEF
@@ -148,6 +149,14 @@
 //! best fixed set on Kodak and Urban100 (+3.075 and +2.123). Of the 1200
 //! noisy mosaics of Urban100 123 fall by more than 0.1 below `sharp`, the
 //! worst by 2.73.
+//!
+//! `--each` has every picture of a collection as the bench of
+//! `pixel-sharp` takes it, sharp to the pixel and without noise. The
+//! choice keeps `sharp` on every one of the 24 of Kodak and the 18 of
+//! McMaster, so its figures there are those of `pixel-sharp`: 39.387 dB
+//! on Kodak, where `open` has 38.854 and the best set of each picture
+//! 39.412, and 37.719 on McMaster, where `open` has 38.188 and the best
+//! set of each 38.520.
 //!
 //! `--look` of `ps200_101` at 16 times: against `open` the wall is
 //! plainly smoother with `w9` and the lines are kept, and a faint weave
@@ -699,6 +708,71 @@ fn lost_head() -> String {
     format!("{:<27} {}", "lost", LOSTS.iter().map(|l| format!("{l:>7.1}")).collect::<Vec<_>>().join(" "))
 }
 
+/// The pictures of a collection behind a blur of `sigma` px and under
+/// `times` the noise, judged against the picture before the noise.
+fn rows_of(files: &[PathBuf], sigma: f64, times: f64) -> Vec<Row> {
+    files
+        .par_iter()
+        .enumerate()
+        .map(|(i, file)| {
+            let stem = file.file_stem().unwrap().to_string_lossy().into_owned();
+            let scene = soft(kodak::load_srgb8(file).expect("png"), sigma);
+            let taken = noisy(&scene, times, 0x9e37_79b9 + i as u64);
+            let mosaic = kodak::mosaic_rgb(&taken, BayerPhase::RGGB, NoiseModel::default(), &stem).mosaic;
+            let truth = scene.luminance();
+            let still = vec![true; cells(truth.width) * cells(truth.height)];
+            let judged = judge(&mosaic, ladder(), &|x, y| truth.at(x, y), None, &still, false);
+            Row::of(stem, &judged, None, read(&mosaic, &still))
+        })
+        .collect()
+}
+
+/// `--each DIR…`: every picture of a collection as it is, sharp to the
+/// pixel and without noise, the way the bench of `pixel-sharp` takes
+/// it: the PSNR of the luminance with `pixel-sharp`, with `open`, with
+/// the set the mosaic chooses, and with the best set of the ladder.
+fn each(dirs: &[String]) {
+    let sets = ladder();
+    for dir in dirs {
+        let rows = rows_of(&png_files(dir), 0.0, 0.0);
+        println!(
+            "{:<12} {:>7} {:>7} {:>7}  {:<5} {:>6} {:>7}  {:<5}",
+            dir.rsplit('/').next().unwrap_or(dir),
+            "sharp",
+            "open",
+            "auto",
+            "set",
+            "noise",
+            "best",
+            "set"
+        );
+        let mut sums = [0.0f64; 4];
+        for row in &rows {
+            let (chosen, best) = (width::choice(&row.read, LOST), row.best());
+            let of = |k: usize| row.psnr + row.gain[k];
+            println!(
+                "{:<12} {:>7.3} {:>7.3} {:>7.3}  {:<5} {:>6.2} {:>7.3}  {:<5}",
+                row.stem,
+                of(0),
+                of(1),
+                of(chosen),
+                sets[chosen].name,
+                row.read.noise.sqrt(),
+                of(best),
+                sets[best].name
+            );
+            for (sum, k) in sums.iter_mut().zip([0, 1, chosen, best]) {
+                *sum += of(k) / rows.len() as f64;
+            }
+        }
+        println!(
+            "{:<12} {:>7.3} {:>7.3} {:>7.3}  {:<5} {:>6} {:>7.3}",
+            "mean", sums[0], sums[1], sums[2], "", "", sums[3]
+        );
+        println!();
+    }
+}
+
 fn collections() {
     let sets = ladder();
     let dirs =
@@ -709,21 +783,7 @@ fn collections() {
         let files = png_files(dir);
         for sigma in SOFT {
             for times in TIMES {
-                let rows: Vec<Row> = files
-                    .par_iter()
-                    .enumerate()
-                    .map(|(i, file)| {
-                        let stem = file.file_stem().unwrap().to_string_lossy().into_owned();
-                        let scene = soft(kodak::load_srgb8(file).expect("png"), sigma);
-                        let taken = noisy(&scene, times, 0x9e37_79b9 + i as u64);
-                        let mosaic =
-                            kodak::mosaic_rgb(&taken, BayerPhase::RGGB, NoiseModel::default(), &stem).mosaic;
-                        let truth = scene.luminance();
-                        let still = vec![true; cells(truth.width) * cells(truth.height)];
-                        let judged = judge(&mosaic, sets, &|x, y| truth.at(x, y), None, &still, false);
-                        Row::of(stem, &judged, None, read(&mosaic, &still))
-                    })
-                    .collect();
+                let rows = rows_of(&files, sigma, times);
                 line(&format!("{family} {sigma} px ×{times}"), &rows.iter().collect::<Vec<_>>(), sets);
                 all.extend(rows.into_iter().map(|r| (family, sigma, times, r)));
             }
@@ -1070,6 +1130,7 @@ fn main() {
     match args.first().map(String::as_str) {
         None => collections(),
         Some("--shift") => shift(&args[1..].iter().map(PathBuf::from).collect::<Vec<_>>()),
+        Some("--each") => each(&args[1..]),
         Some("--raw") => raw(&args[1..].iter().map(PathBuf::from).collect::<Vec<_>>()),
         Some("--raw-sets") => raw_sets(&args[1..].iter().map(PathBuf::from).collect::<Vec<_>>()),
         Some(flag @ ("--look" | "--raw-look")) => {
@@ -1081,7 +1142,7 @@ fn main() {
         }
         Some(other) => {
             eprintln!(
-                "mosaic_breite: {other}? Without a flag, --shift NAME…, --look NAME TIMES X Y OUT.png, \
+                "mosaic_breite: {other}? Without a flag, --each DIR…, --shift NAME…, --look NAME TIMES X Y OUT.png, \
                  --raw FILE…, --raw-sets FILE… or --raw-look FILE X Y OUT.png"
             );
             std::process::exit(2);
