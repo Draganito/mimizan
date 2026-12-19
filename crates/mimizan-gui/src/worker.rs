@@ -44,14 +44,25 @@ use std::thread;
 use std::time::Instant;
 use tracing::info;
 
+/// What the Development panel has for a file that opens
+/// ([`develop_for_open`]).
+#[derive(Clone, Debug, Default)]
+pub struct Panel {
+    /// The file the edit belongs to and the development the panel has
+    /// for it.
+    pub own: Option<(PathBuf, Develop)>,
+    /// The bands last chosen in the panel: what a Bayer file is
+    /// separated with when no recipe beside it names a development.
+    pub bands: mimizan_core::dubois::Bands,
+}
+
 /// Work for the `Heavy` thread.
 #[allow(clippy::large_enum_variant)]
 pub enum Job {
-    /// Decode and develop a file. `own` is the file the edit belongs to
-    /// and the development the panel has for it ([`develop_for_open`]).
+    /// Decode and develop a file, with what the panel has for it.
     Open {
         path: PathBuf,
-        own: Option<(PathBuf, Develop)>,
+        panel: Panel,
         cameras_dir: PathBuf,
         bayer_amaze: bool,
         bayer_rcd: bool,
@@ -257,7 +268,7 @@ fn run_heavy(job: Job, events: &Sender<Event>, ctx: &egui::Context) -> Result<Ev
     match job {
         Job::Open {
             path,
-            own,
+            panel,
             cameras_dir,
             bayer_amaze,
             bayer_rcd,
@@ -270,7 +281,7 @@ fn run_heavy(job: Job, events: &Sender<Event>, ctx: &egui::Context) -> Result<Ev
         } => {
             match open(
                 &path,
-                own.as_ref(),
+                &panel,
                 &cameras_dir,
                 BayerDemosaic {
                     amaze: bayer_amaze,
@@ -289,7 +300,7 @@ fn run_heavy(job: Job, events: &Sender<Event>, ctx: &egui::Context) -> Result<Ev
                 Err(e) if e.is::<Refused>() => Ok(Event::Refused {
                     job: Box::new(Job::Open {
                         path,
-                        own,
+                        panel,
                         cameras_dir,
                         bayer_amaze,
                         bayer_rcd,
@@ -495,23 +506,20 @@ pub fn sidecar_of(raw: &Path) -> Option<PathBuf> {
 }
 
 /// The development the file at `opened` is given: what the recipe beside
-/// it names, else the default. The panel still shows what the file before
-/// was developed with, and that is not this file's. Only the file the
-/// edit already belongs to (`own`: opened again after its picture was
-/// lost) comes back as the panel has it.
+/// it names, else the default with the bands last chosen in the panel.
+/// The panel still shows what the file before was developed with, and
+/// of that the bands alone go on to this file. Only the file the edit
+/// already belongs to (`own`: opened again after its picture was lost)
+/// comes back as the panel has it.
 ///
 /// `opened` is the file that is read, which is not always the one that
 /// was asked for: an X-Trans RAF opens as the DNG beside it, and that DNG
 /// has its own recipe. `beside` reads it, and is not asked for the edit's
 /// own file.
-pub fn develop_for_open(
-    own: Option<&(PathBuf, Develop)>,
-    opened: &Path,
-    beside: impl FnOnce() -> Option<Recipe>,
-) -> Develop {
-    match own {
+pub fn develop_for_open(panel: &Panel, opened: &Path, beside: impl FnOnce() -> Option<Recipe>) -> Develop {
+    match &panel.own {
         Some((path, develop)) if path == opened => *develop,
-        _ => beside().and_then(|r| r.develop).unwrap_or_default(),
+        _ => beside().and_then(|r| r.develop).unwrap_or(Develop { bands: panel.bands, ..Develop::default() }),
     }
 }
 
@@ -542,7 +550,7 @@ impl BayerDemosaic {
 fn write_xtrans(
     raf: &Path,
     dng: &Path,
-    own: Option<&(PathBuf, Develop)>,
+    panel: &Panel,
     cameras_dir: &Path,
     reading: crate::fuji::Reading,
     replace: bool,
@@ -614,7 +622,7 @@ fn write_xtrans(
         }
     };
     status(format!("opening {}", dng.display()));
-    let mut session = open(dng, own, cameras_dir, BayerDemosaic::OFF, reading, false, status)?;
+    let mut session = open(dng, panel, cameras_dir, BayerDemosaic::OFF, reading, false, status)?;
     if let Some(note) = note {
         session.note = Some(note);
     }
@@ -623,7 +631,7 @@ fn write_xtrans(
 
 fn open(
     path: &Path,
-    own: Option<&(PathBuf, Develop)>,
+    panel: &Panel,
     cameras_dir: &Path,
     bayer: BayerDemosaic,
     reading: crate::fuji::Reading,
@@ -639,15 +647,15 @@ fn open(
         crate::fuji::Place::Ready(dng) => {
             if !rewrite || crate::fuji::file_has(&dng, reading) {
                 status(format!("opening {}", dng.display()));
-                return open(&dng, own, cameras_dir, BayerDemosaic::OFF, reading, false, status);
+                return open(&dng, panel, cameras_dir, BayerDemosaic::OFF, reading, false, status);
             }
-            return write_xtrans(path, &dng, own, cameras_dir, reading, true, status);
+            return write_xtrans(path, &dng, panel, cameras_dir, reading, true, status);
         }
         crate::fuji::Place::Taken(dng) => {
             return Err(anyhow::Error::msg(crate::fuji::taken_sentence(&dng)));
         }
         crate::fuji::Place::Needs(head) if rewrite => {
-            return write_xtrans(path, &head.dng, own, cameras_dir, reading, false, status);
+            return write_xtrans(path, &head.dng, panel, cameras_dir, reading, false, status);
         }
         crate::fuji::Place::Needs(_) => {
             return Err(anyhow::Error::msg("the DNG of this X-Trans file was not written"));
@@ -655,7 +663,7 @@ fn open(
         crate::fuji::Place::NotXtrans => {
             if rewrite && crate::fuji::dng_is_ours(path) && !crate::fuji::file_has(path, reading) {
                 if let Some(raf) = crate::fuji::raf_beside(path) {
-                    return write_xtrans(&raf, path, own, cameras_dir, reading, true, status);
+                    return write_xtrans(&raf, path, panel, cameras_dir, reading, true, status);
                 }
                 raf_gone = true;
             }
@@ -714,7 +722,7 @@ fn open(
             None
         }
     });
-    let develop = develop_for_open(own, path, || recipe_beside(path));
+    let develop = develop_for_open(panel, path, || recipe_beside(path));
     // A Bayer file separates with the Dubois mask and the bands its
     // development names. A demosaic that ran has three channels already,
     // and an X-Trans file has no Bayer separation: neither has bands.
@@ -2186,8 +2194,10 @@ mod tests {
     /// The white balance and the mask belong to the file: the panel still
     /// shows what the file before was developed with, and the next one
     /// must not take that. It opens as the recipe beside it says, or with
-    /// the default. Only the file the edit already belongs to, opened
-    /// again after its picture was lost, comes back as the panel has it.
+    /// the default. Of what the panel had, the bands last chosen alone
+    /// go on, to a file that names no development. Only the file the
+    /// edit already belongs to, opened again after its picture was lost,
+    /// comes back as the panel has it.
     /// The file is the one that is read: a RAW that opens as the DNG
     /// beside it takes that DNG's recipe, not its own.
     #[test]
@@ -2203,17 +2213,26 @@ mod tests {
         let gray = Develop { wb: WhiteBalance::GrayWorld, mask: MaskMode::Adaptive, ..Develop::default() };
         let beside = || Some(Recipe { develop: Some(gray), ..Recipe::on_paper() });
         let (raw, dng) = (Path::new("/f/a.nef"), Path::new("/f/a.mimizan.dng"));
-        assert_eq!(develop_for_open(None, raw, || None), Develop::default());
-        assert_eq!(develop_for_open(None, raw, beside), gray);
+        let none = Panel::default();
+        assert_eq!(develop_for_open(&none, raw, || None), Develop::default());
+        assert_eq!(develop_for_open(&none, raw, beside), gray);
         // An older recipe names none.
-        assert_eq!(develop_for_open(None, raw, || Some(Recipe::on_paper())), Develop::default());
+        assert_eq!(develop_for_open(&none, raw, || Some(Recipe::on_paper())), Develop::default());
         // The edit's own file: the panel, and the recipe is not read.
-        let own = (raw.to_path_buf(), card);
-        assert_eq!(develop_for_open(Some(&own), raw, || panic!("not read")), card);
+        let own = Panel { own: Some((raw.to_path_buf(), card)), ..Panel::default() };
+        assert_eq!(develop_for_open(&own, raw, || panic!("not read")), card);
         // Another file, and the RAW opened as its DNG: the file's recipe.
-        assert_eq!(develop_for_open(Some(&own), Path::new("/f/b.nef"), beside), gray);
-        assert_eq!(develop_for_open(Some(&own), dng, beside), gray);
-        assert_eq!(develop_for_open(Some(&own), dng, || None), Develop::default());
+        assert_eq!(develop_for_open(&own, Path::new("/f/b.nef"), beside), gray);
+        assert_eq!(develop_for_open(&own, dng, beside), gray);
+        assert_eq!(develop_for_open(&own, dng, || None), Develop::default());
+        // The bands last chosen go on to a file that names no development,
+        // and to no other: not the balance, and not over a recipe's own.
+        let auto = Panel { bands: mimizan_core::dubois::Bands::Auto, ..own.clone() };
+        let kept = Develop { bands: mimizan_core::dubois::Bands::Auto, ..Develop::default() };
+        assert_eq!(develop_for_open(&auto, Path::new("/f/b.nef"), || None), kept);
+        assert_eq!(develop_for_open(&auto, raw, || Some(Recipe::on_paper())), card);
+        assert_eq!(develop_for_open(&auto, dng, || Some(Recipe::on_paper())), kept);
+        assert_eq!(develop_for_open(&auto, dng, beside), gray);
         assert_eq!(sidecar_of(dng), Some(PathBuf::from("/f/a.mimizan.recipe.json")));
     }
 
@@ -2230,7 +2249,7 @@ mod tests {
         assert!(!heavy.writing());
         heavy.send(Job::Open {
             path: "none.nef".into(),
-            own: None,
+            panel: Panel::default(),
             cameras_dir: PathBuf::new(),
             bayer_amaze: false,
             bayer_rcd: false,
@@ -2562,9 +2581,16 @@ mod tests {
     fn a_bayer_file_is_demosaiced_only_by_a_build_that_has_the_demosaic() {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/bayer/pixel/raw/kodim01.dng");
         let asked = BayerDemosaic { amaze: true, ..BayerDemosaic::OFF };
-        let session =
-            open(&path, None, Path::new("no-such-cameras"), asked, crate::fuji::Reading::Own, false, &|_| {})
-                .unwrap();
+        let session = open(
+            &path,
+            &Panel::default(),
+            Path::new("no-such-cameras"),
+            asked,
+            crate::fuji::Reading::Own,
+            false,
+            &|_| {},
+        )
+        .unwrap();
         assert!(!(session.from_rcd || session.from_lmmse || session.from_dcb || session.from_dht));
         #[cfg(feature = "ports")]
         {

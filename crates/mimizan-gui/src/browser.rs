@@ -899,6 +899,11 @@ pub struct Persisted {
     /// A Bayer file is the separation. Kept so an older settings file
     /// still reads. The window does not offer it as a switch.
     pub pixel_sharp: Option<bool>,
+    /// The bands last chosen in the Development panel: what a Bayer file
+    /// without a development of its own is separated with. `None` means
+    /// the pixel-sharp ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bands: Option<mimizan_core::dubois::Bands>,
     /// X-Trans opens through Markesteijn. `None` means the program's own demosaic.
     pub xtrans_markesteijn: Option<bool>,
     /// 1 or 3. `None` means the 3-pass.
@@ -1186,6 +1191,9 @@ mod tests {
         assert_eq!(p.brush, None);
         assert_eq!(p.grade_moves, 0);
         assert_eq!(Persisted::from_json(br#"{"grade_moves": 3}"#).grade_moves, 3);
+        let auto = Persisted::from_json(br#"{"bands": "auto", "grade_moves": 3}"#);
+        assert_eq!((auto.bands, auto.grade_moves), (Some(mimizan_core::dubois::Bands::Auto), 3));
+        assert_eq!(Persisted::from_json(br#"{"bands": "wider", "grade_moves": 3}"#).bands, None);
         // What is whole reads as before, and what is no JSON is the defaults.
         let whole = Persisted {
             folder: Some("/a".into()),

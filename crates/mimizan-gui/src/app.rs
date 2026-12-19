@@ -18,7 +18,7 @@ use crate::toolbar::{self, Chip, Icon};
 use crate::unlock::{self, Unlock};
 use crate::worker::{
     available_memory, develop_memory, develop_memory_of_size, memory_fits, sidecar_of, Event, Heavy, Job,
-    Loupe, LoupeRequest, LoupeResult, PeakMeasure, PeakPoll, Preview, PreviewRequest, PreviewResult,
+    Loupe, LoupeRequest, LoupeResult, Panel, PeakMeasure, PeakPoll, Preview, PreviewRequest, PreviewResult,
     Redevelop,
 };
 use egui::{
@@ -1229,6 +1229,9 @@ pub struct App {
     mask_mode: MaskMode,
     /// The bands a Bayer file is separated with: the choice *bands*.
     bands: Bands,
+    /// The bands last chosen there. A file that names no development
+    /// opens with them, and the settings carry them over a restart.
+    bands_kept: Bands,
     /// The plate's taking filters for the current edit, or why there are none.
     plate_resolved: Option<PlateResolved>,
 
@@ -1548,7 +1551,8 @@ impl App {
             wb_choice: WbChoice::AsShot,
             wb_manual: [2.0, 1.0, 1.5],
             mask_mode: Develop::default().mask,
-            bands: Develop::default().bands,
+            bands: persisted.bands.unwrap_or_default(),
+            bands_kept: persisted.bands.unwrap_or_default(),
             plate_resolved: None,
             texture: None,
             tex_size: [0, 0],
@@ -1666,6 +1670,7 @@ impl App {
             bayer_dcb: Some(self.bayer_dcb),
             bayer_dht: Some(self.bayer_dht),
             pixel_sharp: Some(self.pixel_sharp),
+            bands: Some(self.bands_kept),
             xtrans_markesteijn: Some(self.xtrans_markesteijn),
             xtrans_passes: Some(self.xtrans_passes),
             xtrans_suppression: Some(self.xtrans_suppression),
@@ -3580,11 +3585,12 @@ impl App {
         }
         // The worker takes the development from the recipe beside the
         // file it reads, which may be the DNG beside this one. Only the
-        // edit's own file comes back as the panel has it.
+        // edit's own file comes back as the panel has it; a file without
+        // a development takes the bands last chosen.
         let own = self.developed_path().map(|p| (p.to_path_buf(), self.develop_params()));
         self.heavy.send(Job::Open {
             path,
-            own,
+            panel: Panel { own, bands: self.bands_kept },
             cameras_dir: self.cameras_dir.clone(),
             bayer_amaze: self.bayer_amaze,
             bayer_rcd: self.bayer_rcd,
@@ -5432,8 +5438,9 @@ impl App {
     /// The bands the separation of this Bayer file is made with: the
     /// pixel-sharp set, the open one, or the set the mosaic chooses.
     /// Apply recomputes, and the recipe beside the file carries the
-    /// choice.
+    /// choice. What is chosen here is kept for the files that follow.
     fn bands_box(&mut self, ui: &mut egui::Ui) {
+        let before = self.bands;
         let label = |bands: Bands| match bands {
             Bands::PixelSharp => "pixel-sharp",
             Bands::Open => "open",
@@ -5460,10 +5467,15 @@ impl App {
                 );
             });
             ui.label("bands").on_hover_text(
-                "The bands this Bayer file is separated with. Pixel-sharp until another is chosen, \
-                 and kept in the recipe beside the file. Apply recomputes.",
+                "The bands this Bayer file is separated with. Apply recomputes. What is chosen \
+                 here stays for every file opened after it, and when the program starts again. A \
+                 file with a saved recipe opens with the bands it was saved with.",
             );
         });
+        if self.bands != before {
+            self.bands_kept = self.bands;
+            self.persist();
+        }
     }
 
     /// What the picture on the stage is: the demosaic that made it, the
