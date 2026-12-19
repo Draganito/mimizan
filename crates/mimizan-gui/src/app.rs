@@ -5291,9 +5291,9 @@ impl App {
                             format!("{}: set {}, noise read {:.2}", bands.name(), read.set, read.noise),
                         )
                         .on_hover_text(
-                            "The set of bands this mosaic chose, of ten from the pixel-sharp one \
-                             (sharp) past the open one to the widest (w9), and the noise it read, as \
-                             a deviation in steps of 0 to 255 of an sRGB picture.",
+                            "The set of bands this mosaic chose, the pixel-sharp one (sharp) or the \
+                             open one, and the noise it read, as a deviation in steps of 0 to 255 of \
+                             an sRGB picture.",
                         ),
                         None => val(ui, bands.name()),
                     };
@@ -5449,13 +5449,14 @@ impl App {
                      or a screen, can come out worse. Measured on pixel-shift series at ISO 100.",
                 );
                 ui.selectable_value(&mut self.bands, Bands::Auto, label(Bands::Auto)).on_hover_text(
-                    "The width of the colour bands is read from this file: the more noise its mosaic \
-                     has, the wider they are, and a file without noise keeps the pixel-sharp set. \
-                     Measured on pixel-shift series at ISO 100 and with noise added to them, not on \
-                     exposures of a high sensitivity. A picture that is fine structure all over can \
-                     be read too wide. The widest sets soften a bright edge and can leave a faint \
-                     weave on a flat surface. The row \"bands\" of this panel says which set was \
-                     taken.",
+                    "The file chooses between the pixel-sharp and the open bands: its mosaic is read \
+                     for its noise and for what of its finest detail is colour and what luminance. \
+                     Noise and fine colour take the open bands, fine luminance keeps the pixel-sharp \
+                     ones. Measured on collections of pictures and on pixel-shift series at ISO 100 \
+                     with noise added to them, not on exposures of a high sensitivity. It is not \
+                     right on every picture: one that is fine structure all over can take the open \
+                     bands where the pixel-sharp ones are better. The row \"bands\" of this panel \
+                     says which set was taken.",
                 );
             });
             ui.label("bands").on_hover_text(

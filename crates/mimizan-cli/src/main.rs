@@ -78,10 +78,10 @@ enum Cmd {
         mask: Option<String>,
         /// Bands of the dubois separation: pixel-sharp | open (the colour bands
         /// wider: the luminance takes less of each photosite's noise, and a fine
-        /// regular pattern can come out worse) | auto (the width is read from
-        /// the mosaic: the more noise it has, the wider the bands, and the
-        /// widest sets soften a bright edge; measured with noise that was
-        /// added, not on exposures of a high sensitivity).
+        /// regular pattern can come out worse) | auto (the mosaic chooses
+        /// between the two: noise and fine colour take the open bands, fine
+        /// luminance keeps the pixel-sharp ones; a picture that is fine
+        /// structure all over can take the open bands wrongly).
         /// Without the flag: the recipe's (--recipe), else pixel-sharp
         #[arg(long)]
         bands: Option<String>,
