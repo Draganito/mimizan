@@ -80,8 +80,8 @@ enum Cmd {
         /// wider: the luminance takes less of each photosite's noise, and a fine
         /// regular pattern can come out worse) | auto (the width is read from
         /// the mosaic: the more noise it has, the wider the bands, and the
-        /// wider sets can leave fine stripes beside a bright edge; measured
-        /// with noise that was added, not on exposures of a high sensitivity).
+        /// widest sets soften a bright edge; measured with noise that was
+        /// added, not on exposures of a high sensitivity).
         /// Without the flag: the recipe's (--recipe), else pixel-sharp
         #[arg(long)]
         bands: Option<String>,

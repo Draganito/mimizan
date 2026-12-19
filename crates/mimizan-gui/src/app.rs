@@ -5453,9 +5453,9 @@ impl App {
                      has, the wider they are, and a file without noise keeps the pixel-sharp set. \
                      Measured on pixel-shift series at ISO 100 and with noise added to them, not on \
                      exposures of a high sensitivity. A picture that is fine structure all over can \
-                     be read too wide. From the set w5 on, fine stripes of two pixels can stand \
-                     beside a bright edge, and the widest sets can leave a faint weave on a flat \
-                     surface. The row \"bands\" of this panel says which set was taken.",
+                     be read too wide. The widest sets soften a bright edge and can leave a faint \
+                     weave on a flat surface. The row \"bands\" of this panel says which set was \
+                     taken.",
                 );
             });
             ui.label("bands").on_hover_text(

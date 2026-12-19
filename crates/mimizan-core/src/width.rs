@@ -67,7 +67,7 @@ const TRIM: usize = 3;
 /// What of the power a band takes from the corner counts as luminance
 /// lost, once the noise is out of it. Set between what is best on half
 /// of the exposures of `mosaic_breite`, 0.5, and on its collections with
-/// noise, 0.7; from 0.5 to 0.8 the other half moves by 0.05 dB.
+/// noise, 0.7; from 0.5 to 0.8 the other half moves by 0.07 dB.
 pub const LOST: f64 = 0.6;
 /// Offsets from the carrier of C1 the corner is kept for: bins of
 /// 1/[`BLOCK`] c/px.
