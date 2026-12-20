@@ -3,10 +3,6 @@
 # passed. A release is not published on a commit whose tests failed, or
 # on one CI never ran on: a tag that is not on main.
 #
-# The release workflow does not call this since 0.99.25: a release is
-# published without waiting for CI. It is kept so the wait can be put
-# back as the job `ci` that `publish` needs.
-#
 # Usage:  dist/wait_for_ci.sh <owner/repo> <commit> [minutes]
 # Needs gh, and GH_TOKEN where it is not signed in.
 

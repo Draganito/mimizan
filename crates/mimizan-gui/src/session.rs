@@ -48,7 +48,6 @@ pub fn negative_params(develop: &Develop, cam: Option<CameraFile>) -> NegativePa
     p.ingest.wb = develop.wb;
     p.separate.mask = separate.mask;
     p.separate.dubois = separate.dubois;
-    p.separate.auto_bands = separate.auto_bands;
     if let Some(c) = cam {
         p = p.with_camera_file(c);
     }
@@ -3310,22 +3309,6 @@ mod tests {
     fn the_desktop_never_repairs_defects() {
         let p = negative_params(&Develop::default(), None);
         assert!(!p.ingest.repair_defects);
-    }
-
-    /// The bands a development names are the ones the negative is
-    /// separated with, and bands left to the mosaic are asked of it: off
-    /// until the development says `auto`.
-    #[test]
-    fn the_bands_of_the_development_reach_the_separation() {
-        use mimizan_core::dubois::{Bands, DuboisParams};
-        let of = |bands: Bands| negative_params(&Develop { bands, ..Develop::default() }, None).separate;
-        assert_eq!(
-            (of(Bands::PixelSharp).dubois, of(Bands::PixelSharp).auto_bands),
-            (DuboisParams::pixel_sharp(), false)
-        );
-        assert_eq!((of(Bands::Open).dubois, of(Bands::Open).auto_bands), (DuboisParams::open(), false));
-        assert!(of(Bands::Auto).auto_bands);
-        assert!(!negative_params(&Develop::default(), None).separate.auto_bands);
     }
 }
 

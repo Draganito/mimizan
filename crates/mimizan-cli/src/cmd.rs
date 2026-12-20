@@ -127,7 +127,7 @@ pub fn parse_mask(s: &str) -> Result<MaskMode> {
     }
 }
 
-/// `pixel-sharp` or `open`.
+/// `pixel-sharp`, `open` or `compromise`.
 pub fn parse_bands(s: &str) -> Result<Bands> {
     Bands::parse(s).ok_or_else(|| {
         let names: Vec<&str> = Bands::ALL.iter().map(|b| b.name()).collect();
@@ -142,7 +142,7 @@ pub fn warn_inert_flags(p: &SeparateParams, cutoff: f64, rounds: usize) {
     if p.mask == MaskMode::Dubois && cutoff != d.cutoff {
         warn!("--cutoff has no effect with --mask dubois (--bands names its bands)");
     }
-    if p.mask != MaskMode::Dubois && (p.dubois != d.dubois || p.auto_bands) {
+    if p.mask != MaskMode::Dubois && p.dubois != d.dubois {
         warn!("the bands are those of --mask dubois and have no effect with another mask");
     }
     if p.mask != MaskMode::Adaptive && rounds != d.rounds_max {
@@ -255,12 +255,11 @@ pub fn negative(a: &NegativeArgs) -> Result<()> {
         Some(mask) => parse_mask(mask)?,
         None => develop.separate_params().mask,
     };
-    let bands = match &a.bands {
+    params.separate.dubois = match &a.bands {
         Some(bands) => parse_bands(bands)?,
         None => develop.bands,
-    };
-    params.separate.dubois = bands.params();
-    params.separate.auto_bands = bands == Bands::Auto;
+    }
+    .params();
     params.separate.cutoff = a.cutoff;
     params.separate.rounds_max = a.rounds;
     warn_inert_flags(&params.separate, a.cutoff, a.rounds);

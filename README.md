@@ -34,10 +34,6 @@ Five demosaicers are in the program for a Bayer file, AMaZE, RCD, LMMSE, DCB and
 
 The measurements are on the [Fuji page](https://draganito.github.io/mimizan/xtrans/pixel/), the [Bayer page](https://draganito.github.io/mimizan/bayer/pixel/), and in the papers: [Bayer](docs/PAPER.md), [X-Trans](docs/PAPER-XTRANS.md). The Bayer pages count sixteen demosaicers from outside the program, and Adobe DNG Converter. The five inside it were not used. A grey spoke disc, for looking at false colour in the Bayer separation, is on its [own page](https://draganito.github.io/mimizan/disc/). On Fuji the comparison is Markesteijn, in RawTherapee, Iridient X-Transformer, Adobe DNG Converter and Capture One.
 
-[piratenpanda](https://github.com/piratenpanda) ported the X-Trans method and the Bayer separation into darktable, on the CPU and on OpenCL: [pull request 23454](https://github.com/darktable-org/darktable/pull/23454). Thank you for that.
-
-![darktable with Mimizan chosen under Entrastern. A Fuji RAF of a snow-covered balcony at 400 percent. Capture sharpening is on.](docs/darktable-mimizan.png)
-
 Behind all of this is a philosophy I call **Medium Reality**. Noise and hot pixels belong to the sensor—they are real physical artifacts, so I don’t remove them. Lens fringing and geometric distortions belong to the optics—they are part of the character of that specific lens, so I leave them untouched. I treat the digital sensor just like analog film to keep the output honest and authentic. Mimizan is a developer, not an editor or image manipulator. If a bright hot pixel ever bothers you in a specific shot, simply export the TIFF and retouch it by hand in GIMP or another pixel editor—just like spotting dust on a darkroom print.
 
 I kept the enlarger small on purpose. There you have the grade, the time, the tint, and the work of your hands. Those can make a stronger print out of a weak negative, but they can’t conjure up a photograph that was never taken. I want the thinking done when you release the shutter.
@@ -53,19 +49,19 @@ I made it for photographs that should look naturally analog. A product shot, or 
 I publish the builds on the [releases page](https://github.com/Draganito/mimizan/releases).
 
 **Debian and Ubuntu**  
-[mimizan_0.99.26-1_amd64.deb](https://github.com/Draganito/mimizan/releases/download/v0.99.26/mimizan_0.99.26-1_amd64.deb)
+[mimizan_0.99.27-1_amd64.deb](https://github.com/Draganito/mimizan/releases/download/v0.99.27/mimizan_0.99.27-1_amd64.deb)
 
 ```bash
-sudo apt install ./mimizan_0.99.26-1_amd64.deb
+sudo apt install ./mimizan_0.99.27-1_amd64.deb
 ```
 
 **Windows, 64-bit Intel and AMD**  
-[mimizan-0.99.26-x86_64-windows.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.26/mimizan-0.99.26-x86_64-windows.zip)  
+[mimizan-0.99.27-x86_64-windows.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.27/mimizan-0.99.27-x86_64-windows.zip)  
 
 Unzip it and start `mimizan-gui.exe`. Leave `cameras` and `look` next to the program. An unsigned download asks SmartScreen for confirmation. A signed build is on the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5). It is this program without the loupe and without those six demosaicers.
 
 **Apple silicon**  
-[mimizan-0.99.26-aarch64-macos.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.26/mimizan-0.99.26-aarch64-macos.zip)  
+[mimizan-0.99.27-aarch64-macos.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.27/mimizan-0.99.27-aarch64-macos.zip)  
 
 Unzip it and open `Mimizan Lab.app`. The first launch is a right-click and Open. If macOS says the app is damaged, it is blocking the unsigned download. Open a terminal next to the unzipped app and run:
 

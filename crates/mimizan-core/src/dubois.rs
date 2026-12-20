@@ -80,22 +80,6 @@ pub struct DuboisParams {
     /// `min(1, γ |2t − 1|)` times that copy's weight. 0 = off.
     #[serde(default = "DuboisParams::default_ring_tensor")]
     pub ring_tensor: f64,
-    /// The bands of `C1` read the mosaic with `C2` taken out of it, not
-    /// the mosaic as it is. Where a band of `C1` reaches the band of a
-    /// `C2` copy, what lies in both is then taken out of the luminance
-    /// once and not twice; taken twice, it stands in the luminance as
-    /// fine stripes beside a bright edge. The `C2` taken out is that of
-    /// the two hypotheses before the ring opens it, and the ring's own
-    /// `C1` reads the mosaic as it is: at `ring_wide` of 0.25 the ring's
-    /// two bands add to one and never reached each other. Off, `C1` and
-    /// `C2` are estimated side by side, which is right for bands that do
-    /// not reach each other, and to the bit what it was.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub c2_first: bool,
-}
-
-fn is_false(v: &bool) -> bool {
-    !*v
 }
 
 impl DuboisParams {
@@ -138,15 +122,30 @@ impl DuboisParams {
     /// 0.49 dB in the green plate, and every one gains in both; the red
     /// plate loses on 80 of them, by up to 0.12 dB, and the blue on 41.
     /// Three of the 109, each a fine regular pattern, lose luminance at
-    /// their green photosites, by up to 0.28 dB. The examples
-    /// `mosaic_lokal` and `mosaic_farbe` have the figures.
+    /// their green photosites, by up to 0.28 dB.
     pub fn open() -> Self {
         Self { c1_narrow: 0.13, c1_wide: 0.32, ring_power: 1.0, ring_tensor: 0.4, ..Self::default() }
     }
+
+    /// The bands of [`Bands::Compromise`]: 0.60 of the way from
+    /// [`Self::pixel_sharp`] to [`Self::open`] in the four numbers those
+    /// two sets differ in. `C1` at 0.116 and 0.284, the ring opened with
+    /// power 1.20, and the tensor 0.290. The other numbers stay those of
+    /// the pixel-sharp set.
+    ///
+    /// Same figure as the bench of [`Self::pixel_sharp`]. On the 24 Kodak
+    /// pictures as they are the mean is 39.18 dB, 0.20 dB under the
+    /// pixel-sharp set: three rise and 21 fall, the worst kodim08 by
+    /// 0.58 dB. On the 18 of McMaster the mean is 38.10 dB, 0.38 dB over
+    /// the pixel-sharp set: 16 rise and two fall, mcm07 by 0.64 dB and
+    /// mcm08 by 0.12 dB. The open set on the same pictures is 0.53 dB
+    /// under pixel-sharp on Kodak and 0.47 dB over it on McMaster.
+    pub fn compromise() -> Self {
+        Self { c1_narrow: 0.116, c1_wide: 0.284, ring_power: 1.20, ring_tensor: 0.290, ..Self::default() }
+    }
 }
 
-/// The sets of bands a development can ask for by name, and the choice
-/// that is left to the mosaic.
+/// The sets of bands a development can ask for by name.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Bands {
@@ -156,49 +155,20 @@ pub enum Bands {
     PixelSharp,
     /// [`DuboisParams::open`].
     Open,
-    /// No set of its own: the separation reads the noise of the mosaic
-    /// and the power around the carrier of C1, says what of that power
-    /// is luminance and what colour, and takes of the pixel-sharp set
-    /// and the open one the set that costs the luminance the less
-    /// ([`crate::width`]). Noise and fine colour speak for the open set,
-    /// fine luminance for the pixel-sharp one.
-    ///
-    /// In dB of luminance over the pixel-sharp set, the pictures of
-    /// three collections taken at three softnesses without noise and
-    /// with four steps of it: 0.38 on Kodak where the open set always
-    /// gives 0.29, 0.77 on McMaster where it gives 0.77, 0.26 on
-    /// Urban100 where it gives 0.10, and the better set of every picture
-    /// 0.41, 0.79 and 0.33. The pictures as they are, sharp to the pixel
-    /// and without noise: Kodak keeps the pixel-sharp set on 23 of 24
-    /// and McMaster takes the open one on 12 of 18, 0.49 dB over the
-    /// pixel-sharp set. On windows of 109 exposures of a Sony A7R III
-    /// at ISO 100, against their pixel-shift series, the open set is
-    /// the better on every one, by 0.51 dB in the mean, and is taken on
-    /// 103 of them.
-    ///
-    /// It is not right on every picture. One that is fine structure all
-    /// over reads some of it as noise and takes the open set where the
-    /// pixel-sharp one is better, by 1.98 dB on the worst of the 100 of
-    /// Urban100. The noise of the figures above was added and not
-    /// taken; no series taken at a high sensitivity was there to judge
-    /// by. The choice is one set for the whole mosaic. The example
-    /// `mosaic_breite` has the figures.
-    Auto,
+    /// [`DuboisParams::compromise`].
+    Compromise,
 }
 
 impl Bands {
-    /// The sets that have bands of their own.
-    pub const NAMED: [Self; 2] = [Self::PixelSharp, Self::Open];
+    /// Every set a development has.
+    pub const ALL: [Self; 3] = [Self::PixelSharp, Self::Open, Self::Compromise];
 
-    /// Every choice a development has.
-    pub const ALL: [Self; 3] = [Self::PixelSharp, Self::Open, Self::Auto];
-
-    /// The bands and weights of this set. [`Self::Auto`] has none before
-    /// a mosaic is read: the pixel-sharp ones stand in for them.
+    /// The bands and weights of this set.
     pub fn params(self) -> DuboisParams {
         match self {
-            Self::PixelSharp | Self::Auto => DuboisParams::pixel_sharp(),
+            Self::PixelSharp => DuboisParams::pixel_sharp(),
             Self::Open => DuboisParams::open(),
+            Self::Compromise => DuboisParams::compromise(),
         }
     }
 
@@ -207,18 +177,18 @@ impl Bands {
         match self {
             Self::PixelSharp => "pixel-sharp",
             Self::Open => "open",
-            Self::Auto => "auto",
+            Self::Compromise => "compromise",
         }
     }
 
-    /// The choice of that name.
+    /// The set of that name.
     pub fn parse(s: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|b| b.name().eq_ignore_ascii_case(s.trim()))
     }
 
-    /// The named set that separates with `p`, when `p` is one of them.
+    /// The set that separates with `p`, when `p` is one of them.
     pub fn of(p: &DuboisParams) -> Option<Self> {
-        Self::NAMED.into_iter().find(|b| b.params() == *p)
+        Self::ALL.into_iter().find(|b| b.params() == *p)
     }
 
     /// Whether this is the set a file that does not say is given.
@@ -244,7 +214,6 @@ impl Default for DuboisParams {
             tensor_band: Self::default_tensor_band(),
             tensor_sigma: Self::default_tensor_sigma(),
             ring_tensor: Self::default_ring_tensor(),
-            c2_first: false,
         }
     }
 }
@@ -449,42 +418,14 @@ fn estimate(m: &Plane, phase: BayerPhase, p: &DuboisParams, k: &Kernels) -> (Pla
     blend_in_place(&mut c2, &c2b, &wa);
     drop(c2b);
 
-    // With `c2_first`, C1's own bands read the mosaic without the C2 of
-    // the two hypotheses as it was before the ring opened it. That C2 is
-    // made a second time here, as the wide copies were, and the mosaic
-    // without it takes its plane: seven planes at this point, under the
-    // peak. Without a ring the C2 above is that C2.
-    let left = p.c2_first.then(|| {
-        let mut left = match &kappa {
-            Some(_) => {
-                convolve_rows_mod_into(m, &k.kn, |x, _| sign_x(x), &mut row);
-                let mut a = convolve_cols_signed(&row, &k.kw, |_| c.a);
-                convolve_rows_mod_into(m, &k.kw, |_, _| 1.0, &mut row);
-                blend_in_place(&mut a, &convolve_cols_signed(&row, &k.kn, |y| c.b * sign_x(y)), &wa);
-                a
-            }
-            None => c2.clone(),
-        };
-        left.data.par_chunks_mut(w).zip(m.data.par_chunks(w)).enumerate().for_each(|(y, (row, m))| {
-            let sy = sign_x(y);
-            for (x, (v, m)) in row.iter_mut().zip(m).enumerate() {
-                *v = m - (c.a * sign_x(x) + c.b * sy) * *v;
-            }
-        });
-        left
-    });
-    let own = left.as_ref().unwrap_or(m);
-
-    convolve_rows_mod_into(own, &k.k1n, |x, _| sign_x(x), &mut row);
+    convolve_rows_mod_into(m, &k.k1n, |x, _| sign_x(x), &mut row);
     let mut c1 = convolve_cols_signed(&row, &k.k1w, |y| c.eps * sign_x(y));
     if p.c1_wide != p.c1_narrow {
-        convolve_rows_mod_into(own, &k.k1w, |x, _| sign_x(x), &mut row);
+        convolve_rows_mod_into(m, &k.k1w, |x, _| sign_x(x), &mut row);
         let c1v = convolve_cols_signed(&row, &k.k1n, |y| c.eps * sign_x(y));
         blend_in_place(&mut c1, &c1v, &wa);
     }
-    drop((wa, left));
-    // The ring's C1 reads the mosaic as it is: its band and the band of
-    // the ring's C2 are the two halves of one.
+    drop(wa);
     if let (Some(kappa), Some(kr)) = (&kappa, &k.kr) {
         if p.ring_c1 {
             convolve_rows_mod_into(m, kr, |x, _| sign_x(x), &mut row);
@@ -580,7 +521,12 @@ mod tests {
     fn flat_colour_is_exact() {
         let (r, g, b) = (0.6, 0.3, 0.1);
         let m = mosaic_of(192, 160, |_, _| (r, g, b));
-        for p in [DuboisParams::default(), DuboisParams::without_tensor(), DuboisParams::open()] {
+        for p in [
+            DuboisParams::default(),
+            DuboisParams::without_tensor(),
+            DuboisParams::open(),
+            DuboisParams::compromise(),
+        ] {
             let s = separate_dubois(&m, BayerPhase::RGGB, &p);
             let l = (r + 2.0 * g + b) / 4.0;
             for y in 40..120 {
@@ -656,81 +602,25 @@ mod tests {
             (e / ((h - 64) * (w - 64)) as f64).sqrt()
         };
         let e_f = err(&fixed.lum);
-        for p in [DuboisParams::default(), DuboisParams::without_tensor(), DuboisParams::open()] {
+        for p in [
+            DuboisParams::default(),
+            DuboisParams::without_tensor(),
+            DuboisParams::open(),
+            DuboisParams::compromise(),
+        ] {
             let s = separate_dubois(&m, BayerPhase::RGGB, &p);
             let e_d = err(&s.lum);
             assert!(e_d < 0.1 * e_f, "dubois {e_d} fixed {e_f}");
         }
     }
 
-    /// A C1 band wide enough to reach the band of a C2 copy, wider than
-    /// that of any named set. Side by side, what a bright coloured edge
-    /// puts between the two carriers is taken by both bands, and the
-    /// luminance comes out with stripes from column to column beside a
-    /// horizontal edge. With C2 taken out first they are a small part of
-    /// that. A colour edge under flat luminance, which the ring takes
-    /// whole, keeps its luminance free of them, and a flat colour stays
-    /// exact.
+    /// The open set and the compromise set change where the bands end
+    /// and how soon a ring is opened, not how long a filter is: every
+    /// low-pass and both Gaussians have the taps of the pixel-sharp set,
+    /// so the estimate at a pixel reads as far around it and the margin
+    /// of a tile holds.
     #[test]
-    fn c2_first_takes_what_lies_in_both_bands_once() {
-        let (w, h) = (256, 256);
-        let wide = DuboisParams {
-            c1_narrow: 0.31,
-            c1_wide: 0.45,
-            c2_narrow: 0.095,
-            c2_wide: 0.15,
-            transition: 0.20,
-            ..DuboisParams::open()
-        };
-        let first = DuboisParams { c2_first: true, ..wide };
-        // RMS of the part of the luminance that turns from column to
-        // column; the truth has none, it is the same along a row.
-        let stripes = |m: &Mosaic, p: &DuboisParams| {
-            let s = separate_dubois(m, BayerPhase::RGGB, p);
-            let (mut sum, mut n) = (0.0, 0.0);
-            for y in 40..h - 40 {
-                for x in (40..w - 40).step_by(2) {
-                    sum += ((s.lum.at(x, y) - s.lum.at(x + 1, y)) / 2.0).powi(2);
-                    n += 1.0;
-                }
-            }
-            (sum / n).sqrt()
-        };
-        let bright = mosaic_of(w, h, |_, y| if y < 127 { (0.05, 0.05, 0.05) } else { (0.9, 0.5, 0.2) });
-        let (beside, once) = (stripes(&bright, &wide), stripes(&bright, &first));
-        assert!(beside > 1e-3, "{beside}");
-        assert!(once < 0.1 * beside, "once {once} beside {beside}");
-
-        let colour = mosaic_of(w, h, |_, y| if y < 127 { (0.6, 0.3, 0.1) } else { (0.1, 0.3, 0.6) });
-        assert!(stripes(&colour, &first) < 1e-9, "{}", stripes(&colour, &first));
-
-        let (r, g, b) = (0.6, 0.3, 0.1);
-        let flat = mosaic_of(192, 160, |_, _| (r, g, b));
-        let s = separate_dubois(&flat, BayerPhase::RGGB, &first);
-        for y in 40..120 {
-            for x in 40..150 {
-                assert!((s.lum.at(x, y) - (r + 2.0 * g + b) / 4.0).abs() < 1e-9, "{}", s.lum.at(x, y));
-            }
-        }
-    }
-
-    /// Off, the field is not written, and a set written before it was
-    /// there reads as off.
-    #[test]
-    fn c2_first_is_off_unless_named() {
-        let written = serde_json::to_string(&DuboisParams::open()).unwrap();
-        assert!(!written.contains("c2_first"), "{written}");
-        assert_eq!(serde_json::from_str::<DuboisParams>(&written).unwrap(), DuboisParams::open());
-        let on = DuboisParams { c2_first: true, ..DuboisParams::open() };
-        assert_eq!(serde_json::from_str::<DuboisParams>(&serde_json::to_string(&on).unwrap()).unwrap(), on);
-    }
-
-    /// The open set changes where the bands end and how soon a ring is
-    /// opened, not how long a filter is: every low-pass and both
-    /// Gaussians have the taps of the pixel-sharp set, so the estimate at
-    /// a pixel reads as far around it and the margin of a tile holds.
-    #[test]
-    fn the_open_bands_read_as_far_as_the_pixel_sharp_ones() {
+    fn the_named_bands_read_as_far_as_the_pixel_sharp_ones() {
         let taps = |p: &DuboisParams| {
             let spec = |cutoff: f64| {
                 LowpassSpec { cutoff, transition: p.transition, attenuation_db: p.attenuation_db }
@@ -742,10 +632,18 @@ mod tests {
                 [p.energy_sigma, p.tensor_sigma].map(|s| gaussian_kernel(s).len()),
             )
         };
-        let (open, sharp) = (DuboisParams::open(), DuboisParams::pixel_sharp());
-        assert_ne!(open, sharp);
-        assert_eq!(taps(&open), taps(&sharp));
-        assert_eq!(Bands::Open.params(), open);
+        let sharp = DuboisParams::pixel_sharp();
+        for bands in Bands::ALL {
+            let p = bands.params();
+            assert_eq!(taps(&p), taps(&sharp), "{}", bands.name());
+            assert_eq!(Bands::of(&p), Some(bands));
+            assert_eq!(Bands::parse(bands.name()), Some(bands));
+        }
+        assert_ne!(DuboisParams::open(), sharp);
+        assert_ne!(DuboisParams::compromise(), sharp);
+        assert_ne!(DuboisParams::compromise(), DuboisParams::open());
         assert_eq!(Bands::default().params(), DuboisParams::default());
+        let c = DuboisParams::compromise();
+        assert_eq!((c.c1_narrow, c.c1_wide, c.ring_power, c.ring_tensor), (0.116, 0.284, 1.20, 0.290));
     }
 }

@@ -2227,12 +2227,12 @@ mod tests {
         assert_eq!(develop_for_open(&own, dng, || None), Develop::default());
         // The bands last chosen go on to a file that names no development,
         // and to no other: not the balance, and not over a recipe's own.
-        let auto = Panel { bands: mimizan_core::dubois::Bands::Auto, ..own.clone() };
-        let kept = Develop { bands: mimizan_core::dubois::Bands::Auto, ..Develop::default() };
-        assert_eq!(develop_for_open(&auto, Path::new("/f/b.nef"), || None), kept);
-        assert_eq!(develop_for_open(&auto, raw, || Some(Recipe::on_paper())), card);
-        assert_eq!(develop_for_open(&auto, dng, || Some(Recipe::on_paper())), kept);
-        assert_eq!(develop_for_open(&auto, dng, beside), gray);
+        let kept_choice = Panel { bands: mimizan_core::dubois::Bands::Compromise, ..own.clone() };
+        let kept = Develop { bands: mimizan_core::dubois::Bands::Compromise, ..Develop::default() };
+        assert_eq!(develop_for_open(&kept_choice, Path::new("/f/b.nef"), || None), kept);
+        assert_eq!(develop_for_open(&kept_choice, raw, || Some(Recipe::on_paper())), card);
+        assert_eq!(develop_for_open(&kept_choice, dng, || Some(Recipe::on_paper())), kept);
+        assert_eq!(develop_for_open(&kept_choice, dng, beside), gray);
         assert_eq!(sidecar_of(dng), Some(PathBuf::from("/f/a.mimizan.recipe.json")));
     }
 

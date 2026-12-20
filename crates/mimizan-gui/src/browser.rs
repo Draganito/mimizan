@@ -1191,8 +1191,13 @@ mod tests {
         assert_eq!(p.brush, None);
         assert_eq!(p.grade_moves, 0);
         assert_eq!(Persisted::from_json(br#"{"grade_moves": 3}"#).grade_moves, 3);
-        let auto = Persisted::from_json(br#"{"bands": "auto", "grade_moves": 3}"#);
-        assert_eq!((auto.bands, auto.grade_moves), (Some(mimizan_core::dubois::Bands::Auto), 3));
+        let kept = Persisted::from_json(br#"{"bands": "compromise", "grade_moves": 3}"#);
+        assert_eq!((kept.bands, kept.grade_moves), (Some(mimizan_core::dubois::Bands::Compromise), 3));
+        assert_eq!(
+            Persisted::from_json(br#"{"bands": "open", "grade_moves": 3}"#).bands,
+            Some(mimizan_core::dubois::Bands::Open)
+        );
+        assert_eq!(Persisted::from_json(br#"{"bands": "auto", "grade_moves": 3}"#).bands, None);
         assert_eq!(Persisted::from_json(br#"{"bands": "wider", "grade_moves": 3}"#).bands, None);
         // What is whole reads as before, and what is no JSON is the defaults.
         let whole = Persisted {

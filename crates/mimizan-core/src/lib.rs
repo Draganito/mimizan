@@ -41,7 +41,6 @@ pub mod tiffin;
 pub mod tiffout;
 pub mod tone;
 pub mod usm;
-pub mod width;
 pub mod zone;
 
 pub use error::{Error, Result};

@@ -5291,18 +5291,7 @@ impl App {
                 if let Some(bands) = info.bands {
                     ui.end_row();
                     ui.label("bands");
-                    match &info.bands_read {
-                        Some(read) => val(
-                            ui,
-                            format!("{}: set {}, noise read {:.2}", bands.name(), read.set, read.noise),
-                        )
-                        .on_hover_text(
-                            "The set of bands this mosaic chose, the pixel-sharp one (sharp) or the \
-                             open one, and the noise it read, as a deviation in steps of 0 to 255 of \
-                             an sRGB picture.",
-                        ),
-                        None => val(ui, bands.name()),
-                    };
+                    val(ui, bands.name());
                 }
             }
             ui.end_row();
@@ -5436,15 +5425,15 @@ impl App {
     }
 
     /// The bands the separation of this Bayer file is made with: the
-    /// pixel-sharp set, the open one, or the set the mosaic chooses.
-    /// Apply recomputes, and the recipe beside the file carries the
-    /// choice. What is chosen here is kept for the files that follow.
+    /// pixel-sharp set, the open one, or the compromise set. Apply
+    /// recomputes, and the recipe beside the file carries the choice.
+    /// What is chosen here is kept for the files that follow.
     fn bands_box(&mut self, ui: &mut egui::Ui) {
         let before = self.bands;
         let label = |bands: Bands| match bands {
             Bands::PixelSharp => "pixel-sharp",
             Bands::Open => "open",
-            Bands::Auto => "auto",
+            Bands::Compromise => "compromise",
         };
         ui.horizontal(|ui| {
             egui::ComboBox::from_id_salt("bands").selected_text(label(self.bands)).show_ui(ui, |ui| {
@@ -5455,21 +5444,18 @@ impl App {
                      photosite; behind a red filter little changes. A fine regular pattern, a fabric \
                      or a screen, can come out worse. Measured on pixel-shift series at ISO 100.",
                 );
-                ui.selectable_value(&mut self.bands, Bands::Auto, label(Bands::Auto)).on_hover_text(
-                    "The file chooses between the pixel-sharp and the open bands: its mosaic is read \
-                     for its noise and for what of its finest detail is colour and what luminance. \
-                     Noise and fine colour take the open bands, fine luminance keeps the pixel-sharp \
-                     ones. Measured on collections of pictures and on pixel-shift series at ISO 100 \
-                     with noise added to them, not on exposures of a high sensitivity. It is not \
-                     right on every picture: one that is fine structure all over can take the open \
-                     bands where the pixel-sharp ones are better. The row \"bands\" of this panel \
-                     says which set was taken.",
-                );
+                ui.selectable_value(&mut self.bands, Bands::Compromise, label(Bands::Compromise))
+                    .on_hover_text(
+                        "Between the pixel-sharp and the open bands: C1 at 0.116 and 0.284, the ring \
+                         opened with power 1.20 and the tensor 0.290. On Kodak as it is the luminance \
+                         is 0.20 dB under the pixel-sharp set in the mean; on McMaster 0.38 dB over it.",
+                    );
             });
             ui.label("bands").on_hover_text(
-                "The bands this Bayer file is separated with. Apply recomputes. What is chosen \
-                 here stays for every file opened after it, and when the program starts again. A \
-                 file with a saved recipe opens with the bands it was saved with.",
+                "The bands this Bayer file is separated with. Pixel-sharp until another is chosen. \
+                 Apply recomputes. What is chosen here stays for every file opened after it, and \
+                 when the program starts again. A file with a saved recipe opens with the bands \
+                 it was saved with.",
             );
         });
         if self.bands != before {
