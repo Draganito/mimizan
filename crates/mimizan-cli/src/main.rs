@@ -76,11 +76,11 @@ enum Cmd {
         /// Without the flag: the recipe's (--recipe), else dubois
         #[arg(long)]
         mask: Option<String>,
-        /// Bands of the dubois separation: pixel-sharp | open | compromise.
-        /// Open: the colour bands wider, the luminance takes less of each
-        /// photosite's noise, and a fine regular pattern can come out worse.
-        /// Compromise: 0.60 of the way from pixel-sharp to open.
-        /// Without the flag: the recipe's (--recipe), else pixel-sharp
+        /// Bands of the dubois separation: default | pixel-sharp.
+        /// Default: C1 at 0.116 and 0.284, the ring opened with power 1.20
+        /// and the tensor 0.290. Pixel-sharp: the bands measured for a
+        /// picture sharp to the photosite.
+        /// Without the flag: the recipe's (--recipe), else default
         #[arg(long)]
         bands: Option<String>,
         /// Override weights "r,g,b" (sum 1)

@@ -101,83 +101,65 @@ impl DuboisParams {
         Self { tensor_power: 0.0, ring_tensor: 0.0, ..Self::default() }
     }
 
-    /// The bands measured for a pixel-sharp picture, and what a file is
-    /// separated with unless its development names another set.
+    /// The bands measured for a pixel-sharp picture. A recipe that does
+    /// not name a set keeps these, because that is what such a file was
+    /// separated with.
     /// Same figure as the bench: luminance `(R+2G+B)/4`, sRGB-encoded
     /// 0..255, a border of 16 px, RGGB, no blur, all 24 Kodak images.
     /// Mean 39.39 dB, kodim19 38.95 dB, kodim08 36.06 dB, kodim13 32.55 dB.
     pub fn pixel_sharp() -> Self {
-        Self::default()
-    }
-
-    /// The bands of [`Bands::Open`]: `C1` wider both ways, and the ring of
-    /// a `C2` copy opened sooner. More of what lies between luminance and
-    /// colour goes to the colour. A picture without noise that is sharp
-    /// to the photosite loses by it: 0.53 dB of luminance on Kodak as it
-    /// is, 0.69 dB on Urban100. An exposure gains: of the noise of a
-    /// green photosite the luminance takes 0.831 where that of
-    /// [`Self::pixel_sharp`] takes 0.893. Against their pixel-shift
-    /// series, at the size of the exposure, 109 exposures of a Sony
-    /// A7R III at ISO 100 gain 0.40 dB of luminance in the mean and
-    /// 0.49 dB in the green plate, and every one gains in both; the red
-    /// plate loses on 80 of them, by up to 0.12 dB, and the blue on 41.
-    /// Three of the 109, each a fine regular pattern, lose luminance at
-    /// their green photosites, by up to 0.28 dB.
-    pub fn open() -> Self {
-        Self { c1_narrow: 0.13, c1_wide: 0.32, ring_power: 1.0, ring_tensor: 0.4, ..Self::default() }
-    }
-
-    /// The bands of [`Bands::Compromise`]: 0.60 of the way from
-    /// [`Self::pixel_sharp`] to [`Self::open`] in the four numbers those
-    /// two sets differ in. `C1` at 0.116 and 0.284, the ring opened with
-    /// power 1.20, and the tensor 0.290. The other numbers stay those of
-    /// the pixel-sharp set.
-    ///
-    /// Same figure as the bench of [`Self::pixel_sharp`]. On the 24 Kodak
-    /// pictures as they are the mean is 39.18 dB, 0.20 dB under the
-    /// pixel-sharp set: three rise and 21 fall, the worst kodim08 by
-    /// 0.58 dB. On the 18 of McMaster the mean is 38.10 dB, 0.38 dB over
-    /// the pixel-sharp set: 16 rise and two fall, mcm07 by 0.64 dB and
-    /// mcm08 by 0.12 dB. The open set on the same pictures is 0.53 dB
-    /// under pixel-sharp on Kodak and 0.47 dB over it on McMaster.
-    pub fn compromise() -> Self {
-        Self { c1_narrow: 0.116, c1_wide: 0.284, ring_power: 1.20, ring_tensor: 0.290, ..Self::default() }
+        Self {
+            c1_narrow: 0.095,
+            c1_wide: 0.23,
+            ring_power: 1.5,
+            ring_tensor: Self::default_ring_tensor(),
+            ..Self::default()
+        }
     }
 }
 
 /// The sets of bands a development can ask for by name.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Bands {
-    /// [`DuboisParams::pixel_sharp`]: what a file that does not say is
-    /// separated with.
+    /// [`DuboisParams::default`]: what a file opens with unless its
+    /// development names the pixel-sharp set.
     #[default]
+    Default,
+    /// [`DuboisParams::pixel_sharp`].
     PixelSharp,
-    /// [`DuboisParams::open`].
-    Open,
-    /// [`DuboisParams::compromise`].
-    Compromise,
+}
+
+impl<'de> Deserialize<'de> for Bands {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(deserializer)?;
+        match name.trim().to_ascii_lowercase().as_str() {
+            // Older recipes named the default set compromise, and some
+            // named the wider set that is no longer offered.
+            "default" | "compromise" | "open" => Ok(Self::Default),
+            "pixel-sharp" => Ok(Self::PixelSharp),
+            other => Err(serde::de::Error::unknown_variant(other, &["default", "pixel-sharp"])),
+        }
+    }
 }
 
 impl Bands {
     /// Every set a development has.
-    pub const ALL: [Self; 3] = [Self::PixelSharp, Self::Open, Self::Compromise];
+    pub const ALL: [Self; 2] = [Self::Default, Self::PixelSharp];
 
     /// The bands and weights of this set.
     pub fn params(self) -> DuboisParams {
         match self {
+            Self::Default => DuboisParams::default(),
             Self::PixelSharp => DuboisParams::pixel_sharp(),
-            Self::Open => DuboisParams::open(),
-            Self::Compromise => DuboisParams::compromise(),
         }
     }
 
     /// The name in a recipe file and on the command line.
     pub fn name(self) -> &'static str {
         match self {
+            Self::Default => "default",
             Self::PixelSharp => "pixel-sharp",
-            Self::Open => "open",
-            Self::Compromise => "compromise",
         }
     }
 
@@ -190,30 +172,35 @@ impl Bands {
     pub fn of(p: &DuboisParams) -> Option<Self> {
         Self::ALL.into_iter().find(|b| b.params() == *p)
     }
-
-    /// Whether this is the set a file that does not say is given.
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
 }
 
 impl Default for DuboisParams {
+    /// The bands a Bayer file opens with. `C1` at 0.116 and 0.284, the
+    /// ring opened with power 1.20, and the tensor 0.290. The other
+    /// numbers are those of [`Self::pixel_sharp`].
+    ///
+    /// Same figure as the bench of [`Self::pixel_sharp`]. On the 24 Kodak
+    /// pictures as they are the mean is 39.18 dB, 0.20 dB under the
+    /// pixel-sharp set. Behind a lens of σ 0.75 px it is 50.69 dB, 0.68 dB
+    /// over pixel-sharp, and every picture rises. At twice the size it is
+    /// 50.11 dB, 0.74 dB over pixel-sharp. On the 18 of McMaster as they
+    /// are the mean is 38.10 dB, 0.38 dB over pixel-sharp.
     fn default() -> Self {
         Self {
-            c1_narrow: 0.095,
-            c1_wide: 0.23,
+            c1_narrow: 0.116,
+            c1_wide: 0.284,
             c2_narrow: 0.095,
             c2_wide: 0.26,
             transition: 0.25,
             attenuation_db: 45.0,
             energy_sigma: 4.5,
             ring_wide: 0.25,
-            ring_power: 1.5,
+            ring_power: 1.20,
             ring_c1: true,
             tensor_power: Self::default_tensor_power(),
             tensor_band: Self::default_tensor_band(),
             tensor_sigma: Self::default_tensor_sigma(),
-            ring_tensor: Self::default_ring_tensor(),
+            ring_tensor: 0.290,
         }
     }
 }
@@ -521,12 +508,7 @@ mod tests {
     fn flat_colour_is_exact() {
         let (r, g, b) = (0.6, 0.3, 0.1);
         let m = mosaic_of(192, 160, |_, _| (r, g, b));
-        for p in [
-            DuboisParams::default(),
-            DuboisParams::without_tensor(),
-            DuboisParams::open(),
-            DuboisParams::compromise(),
-        ] {
+        for p in [DuboisParams::default(), DuboisParams::without_tensor(), DuboisParams::pixel_sharp()] {
             let s = separate_dubois(&m, BayerPhase::RGGB, &p);
             let l = (r + 2.0 * g + b) / 4.0;
             for y in 40..120 {
@@ -602,23 +584,17 @@ mod tests {
             (e / ((h - 64) * (w - 64)) as f64).sqrt()
         };
         let e_f = err(&fixed.lum);
-        for p in [
-            DuboisParams::default(),
-            DuboisParams::without_tensor(),
-            DuboisParams::open(),
-            DuboisParams::compromise(),
-        ] {
+        for p in [DuboisParams::default(), DuboisParams::without_tensor(), DuboisParams::pixel_sharp()] {
             let s = separate_dubois(&m, BayerPhase::RGGB, &p);
             let e_d = err(&s.lum);
             assert!(e_d < 0.1 * e_f, "dubois {e_d} fixed {e_f}");
         }
     }
 
-    /// The open set and the compromise set change where the bands end
-    /// and how soon a ring is opened, not how long a filter is: every
-    /// low-pass and both Gaussians have the taps of the pixel-sharp set,
-    /// so the estimate at a pixel reads as far around it and the margin
-    /// of a tile holds.
+    /// The default set changes where the bands end and how soon a ring
+    /// is opened, not how long a filter is: every low-pass and both
+    /// Gaussians have the taps of the pixel-sharp set, so the estimate
+    /// at a pixel reads as far around it and the margin of a tile holds.
     #[test]
     fn the_named_bands_read_as_far_as_the_pixel_sharp_ones() {
         let taps = |p: &DuboisParams| {
@@ -639,11 +615,13 @@ mod tests {
             assert_eq!(Bands::of(&p), Some(bands));
             assert_eq!(Bands::parse(bands.name()), Some(bands));
         }
-        assert_ne!(DuboisParams::open(), sharp);
-        assert_ne!(DuboisParams::compromise(), sharp);
-        assert_ne!(DuboisParams::compromise(), DuboisParams::open());
+        assert_ne!(DuboisParams::default(), sharp);
         assert_eq!(Bands::default().params(), DuboisParams::default());
-        let c = DuboisParams::compromise();
+        assert_eq!(Bands::parse("compromise"), None);
+        assert_eq!(Bands::parse("open"), None);
+        let c = DuboisParams::default();
         assert_eq!((c.c1_narrow, c.c1_wide, c.ring_power, c.ring_tensor), (0.116, 0.284, 1.20, 0.290));
+        let s = DuboisParams::pixel_sharp();
+        assert_eq!((s.c1_narrow, s.c1_wide, s.ring_power, s.ring_tensor), (0.095, 0.23, 1.5, 0.125));
     }
 }

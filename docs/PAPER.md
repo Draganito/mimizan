@@ -3,9 +3,10 @@
 **The Mimizan Bayer algorithm — a complete description**
 
 Dragan Bojovic, December 2026. Version of record for the separation,
-the bands measured for a pixel-sharp picture, as of Mimizan Lab 0.99.16
-(`github.com/Draganito/mimizan`, GPL-3.0-or-later). A Bayer file opens
-on this set. Where this text and the code disagree, the code and its
+as of Mimizan Lab 0.99.28 (`github.com/Draganito/mimizan`,
+GPL-3.0-or-later). A Bayer file opens on the default bands. The
+pixel-sharp bands remain the other set. The figures of §7 are the
+default set. Where this text and the code disagree, the code and its
 tests are right and this text has a bug.
 
 ---
@@ -43,10 +44,10 @@ colour band-limited to the carriers and the drawing that of the negative
 in two passes through the negative, with the two exposures as its only
 tone controls and dodging and burning as times under a hand or a card
 (§6.5–6.6). On a
-24-picture Kodak benchmark the separation reaches 39.39 dB luminance PSNR
+24-picture Kodak benchmark the separation reaches 39.18 dB luminance PSNR
 on the pictures as they stand (§7.4). It is behind the best of the
 sixteen demosaicers. Adobe DNG Converter 18.7, on the same pictures, is
-0.27 dB over the separation and 3.4 dB under LMMSE (§7.4). The whole
+0.48 dB over the separation and 3.4 dB under LMMSE (§7.4). The whole
 method, including every constant, is given here so that it can be
 re-implemented without access to the source.
 
@@ -379,7 +380,7 @@ Two kernel sets are used:
 |---|---|---|---|---|---|
 | fixed estimator (4.2) | 0.15 | 0.05 | 60 dB | 5.65 | 73 |
 | chroma core (Appendix A), designed at half resolution | 0.10 (= 0.05 at full resolution) | 0.10 (= 0.05) | 60 dB | 5.65 | 37 |
-| directional estimator (4.3–4.4) | 0.095 narrow; 0.23 ($C_1$) and 0.26 ($C_2$) wide; 0.25 ring | 0.25 | 45 dB | 3.98 | 11 |
+| directional estimator (4.3–4.4) | 0.116 ($C_1$) and 0.095 ($C_2$) narrow; 0.284 ($C_1$) and 0.26 ($C_2$) wide; 0.25 ring | 0.25 | 45 dB | 3.98 | 11 |
 | base band of the tensor (4.3) | 0.35 | 0.25 | 45 dB | 3.98 | 11 |
 
 (The core kernel runs on the 2× decimated chroma estimate, so its 37 taps
@@ -387,8 +388,8 @@ at half resolution are the 73 taps a 0.05 / 0.05 design would have at full
 resolution.)
 
 The separable product has a *square* pass band ($|f_x| < f_c$ and
-$|f_y| < f_c$). For the narrow band, $f_c = 0.095$, the corners lie at
-0.13 c/px, inside the ring at 0.25.
+$|f_y| < f_c$). For the narrow $C_2$ band, $f_c = 0.095$, the corners lie
+at 0.13 c/px, inside the ring at 0.25.
 
 ### 4.2 The fixed estimator (`--mask off`)
 
@@ -481,7 +482,7 @@ before they are blended with $w_H$.)
 
 The limit of the wide band: under V, $C_1$ at $(0.5, 0.5)$ and $\hat C_{2b}$
 at $(0, 0.5)$ both want to be wide along the same line $v = 0.5$ and meet at
-$u = 0.25$. The wide cutoffs of §4.5, 0.23 for $C_1$ and 0.26 for $C_2$,
+$u = 0.25$. The wide cutoffs of §4.5, 0.284 for $C_1$ and 0.26 for $C_2$,
 stay on the near side of that meeting.
 
 Properties verified by unit tests, each with and without the tensor: a
@@ -509,12 +510,12 @@ $\Delta f$, $A$). Before the weighting of the copies:
 $$ r_A = \mathrm{LP}_{r,x}\mathrm{LP}_{r,y}(a\, s_x\, m) - \mathrm{LP}_{n,x}\mathrm{LP}_{n,y}(a\, s_x\, m), \qquad
    r_B = \mathrm{LP}_{r,x}\mathrm{LP}_{r,y}(b\, s_y\, m) - \mathrm{LP}_{n,x}\mathrm{LP}_{n,y}(b\, s_y\, m), $$
 
-$$ \kappa = \mathrm{clamp}\!\left( \frac{G_\sigma * (r_A\, r_B)}{\sqrt{(G_\sigma * r_A^2)\,(G_\sigma * r_B^2)}},\ 0,\ 1 \right)^{\!1.5}
+$$ \kappa = \mathrm{clamp}\!\left( \frac{G_\sigma * (r_A\, r_B)}{\sqrt{(G_\sigma * r_A^2)\,(G_\sigma * r_B^2)}},\ 0,\ 1 \right)^{\!1.20}
    \qquad (\kappa = 0 \text{ if the denominator} \le 10^{-18}), $$
 
 i.e. the normalised cross-correlation of the two rings in the window
 $G_\sigma$ ($\sigma = 4.5$ px, the same window as 4.3), negative correlation
-set to 0, raised to `ring_power` = 1.5.
+set to 0, raised to `ring_power` = 1.20.
 
 At an oriented coloured edge the contaminated copy's ring carries leak,
 $\kappa$ drops, and the clean copy would lose chroma bandwidth exactly where
@@ -522,7 +523,7 @@ the edge needs it. Under a confident hypothesis the clean copy's ring is
 chrominance whatever the other ring says — a horizontal structure has no
 horizontal frequencies at 0.25–0.405 c/px, which is all copy a's ring could
 pick up. With the anisotropy $c = \min(1,\ \gamma\, |2t - 1|)$ of the
-tensor, $\gamma$ = `ring_tensor` = 0.125, each copy gets its own gain,
+tensor, $\gamma$ = `ring_tensor` = 0.290, each copy gets its own gain,
 scaled by its own weight:
 
 $$ \kappa_a = \kappa + (1 - \kappa)\, c\, w_H, \qquad \kappa_b = \kappa + (1 - \kappa)\, c\, (1 - w_H). $$
@@ -544,26 +545,31 @@ $\gamma$ is the value in §4.5.
 
 ### 4.5 Parameters
 
-`DuboisParams::pixel_sharp()` in the code. The bands measured for a
-pixel-sharp picture: luminance $(R+2G+B)/4$, sRGB 0..255, a border of
-16 px, the 24 Kodak pictures, no blur.
+`DuboisParams::default()` in the code. A Bayer file opens on this set.
+The table is that set. `C1` stands at 0.116 and 0.284, the ring is
+opened with power 1.20, and the tensor is 0.290.
+
+`DuboisParams::pixel_sharp()` is the other set: the bands measured for a
+pixel-sharp picture, luminance $(R+2G+B)/4$, sRGB 0..255, a border of
+16 px, the 24 Kodak pictures, no blur. It differs in four numbers:
+`c1_narrow` 0.095, `c1_wide` 0.23, `ring_power` 1.5, `ring_tensor` 0.125.
 
 | Parameter | Value | Meaning |
 |---|---|---|
-| `c1_narrow` | 0.095 c/px | $C_1$ across the structure direction |
-| `c1_wide` | 0.23 c/px | $C_1$ along the structure direction |
+| `c1_narrow` | 0.116 c/px | $C_1$ across the structure direction |
+| `c1_wide` | 0.284 c/px | $C_1$ along the structure direction |
 | `c2_narrow` | 0.095 c/px | $C_2$ across the carrier (towards luminance) |
 | `c2_wide` | 0.26 c/px | $C_2$ along the carrier |
 | `transition` | 0.25 c/px | transition width of all four |
 | `attenuation_db` | 45 dB | stop-band attenuation |
 | `energy_sigma` | 4.5 px | Gaussian window of the local energies and of $\kappa$ |
 | `ring_wide` | 0.25 c/px | square wide band of the coherence ring; 0 = off |
-| `ring_power` | 1.5 | exponent on $\kappa$ |
+| `ring_power` | 1.20 | exponent on $\kappa$ |
 | `ring_c1` | true | open $C_1$ with $\kappa$ too |
 | `tensor_band` | 0.35 c/px | square band of the base band the tensor reads |
 | `tensor_sigma` | 0.75 px | Gaussian window of the tensor |
 | `tensor_power` | 1.375 | exponent $\beta$ of the orientation in $w_H$; 0 = Dubois' weight alone |
-| `ring_tensor` | 0.125 | $\gamma$ of the clean copy's ring opening; 0 = off |
+| `ring_tensor` | 0.290 | $\gamma$ of the clean copy's ring opening; 0 = off |
 
 Cost on a 24.4-MP file (Ryzen 7 5700U, 16 threads, f64), the estimate on
 the whole frame: 2.6 s with the default path, 2.0 s without the tensor,
@@ -1091,7 +1097,7 @@ negative, and the colour resolves to the carriers' band limit, about
 0.25 c/px, like the red layer of a tripack film.
 
 CPSNR on sRGB-encoded values, Kodak set, channels filters, the plate of
-§7.4: 34.81 dB on the pictures as they stand, against LMMSE 39.42, ahead
+§7.4: 34.71 dB on the pictures as they stand, against LMMSE 39.42, ahead
 of all sixteen on none of 24. Green is the strongest channel. It is
 `L̂ + Ĉ1'`, not interpolated; the blue is the weakest, as it is on the
 mean for every one of the sixteen. Method, file format and limits are in
@@ -1099,23 +1105,24 @@ mean for every one of the sixteen. Method, file format and limits are in
 
 ### 7.4 The separation
 
-The parameters are §4.5. A Bayer file opens on this set. The comparison
-pages draw it beside the original.
+The parameters are the default set of §4.5. A Bayer file opens on this
+set. The comparison pages draw that set beside the original.
 
 Mean luminance PSNR (dB) on the 24 pictures as they stand. Ahead is the
 number of pictures at or above every one of the sixteen demosaicers.
 
 | separation | ahead | best of 16 |
 |---|---|---|
-| **39.39** | 0/24 | LMMSE (RT) 43.09, AMaZE 40.72, IGV 40.27, HPHD 40.00, DCB (RT) 39.79 |
+| **39.18** | 0/24 | LMMSE (RT) 43.09, AMaZE 40.72, IGV 40.27, HPHD 40.00, DCB (RT) 39.79 |
 
 Five of the sixteen are ahead on the mean: LMMSE, AMaZE (40.72), IGV
-(40.27), HPHD (40.00) and DCB (RT), which is 0.40 dB ahead. The
+(40.27), HPHD (40.00) and DCB (RT), which is 0.61 dB ahead. The
 separation is ahead of the other eleven, RCD (38.48) and DHT (38.30)
-among them. Adobe DNG Converter sits at 39.66, 0.27 dB over the separation
+among them. Adobe DNG Converter sits at 39.66, 0.48 dB over the separation
 and 0.13 dB under DCB. It is above the separation on 16 pictures and
 behind it on 8, and on kodim02 it is above every one of the sixteen.
-kodim19, the fence, is 38.95.
+kodim19, the fence, is 38.76. On the same pictures the pixel-sharp set
+is 39.39 dB.
 
 The plate is the weighted sum of §7.3, the channels as they are, before a
 negative channel is lifted. CPSNR and the three channels, sRGB 0..255, a
@@ -1123,10 +1130,10 @@ border of 16 px.
 
 | CPSNR | R | G | B | ahead |
 |---|---|---|---|---|
-| **34.81** | 35.91 | 39.27 | 32.27 | 0/24 |
+| **34.71** | 35.57 | 38.93 | 32.31 | 0/24 |
 
 The plate remains behind LMMSE (39.42), ahead of all sixteen on none of
-the 24. Adobe DNG Converter is 36.79 (R 36.78, G 38.19, B 35.88), 2.0 dB
+the 24. Adobe DNG Converter is 36.79 (R 36.78, G 38.19, B 35.88), 2.1 dB
 over the plate and above it on all 24, 0.3 dB over AMaZE and above it on
 13, and 2.6 dB under LMMSE.
 
@@ -1152,8 +1159,8 @@ the 18 pictures.
 | AAHD (libraw) | 38.38 |
 | AHD (libraw) | 38.29 |
 | Adobe DNG Converter 18.7 | 38.18 |
+| **separation** | **38.10** |
 | PPG (libraw) | 38.05 |
-| **separation** | **37.72** |
 | VNG (libraw) | 37.69 |
 | EAHD (RawTherapee) | 37.65 |
 | AHD (RawTherapee) | 37.60 |
@@ -1166,14 +1173,15 @@ the 18 pictures.
 | Bilinear | 34.76 |
 | IGV (RawTherapee) | 34.59 |
 
-The separation is 1.2 dB behind RCD on the mean. Adobe DNG Converter is
-0.5 dB over the separation and 0.8 dB under RCD.
+The separation is 0.8 dB behind RCD on the mean. Adobe DNG Converter is
+0.1 dB over the separation and 0.8 dB under RCD. On the same pictures
+the pixel-sharp set is 37.72 dB.
 
 The plate is the weighted sum of §7.3, the channels as they are.
 CPSNR, sRGB 0..255, the same border. The number is the mean over the
-18 pictures. The plate is 1.6 dB behind DHT on the mean. Adobe DNG Converter is 0.6 dB
-over DHT. The rows are what the comparison page draws. The means of the
-other eleven are not in this record.
+18 pictures. The plate is 1.4 dB behind DHT on the mean. Adobe DNG Converter is 0.6 dB
+over DHT. The rows of the demosaicers are what the comparison page draws.
+The means of the other eleven are not in this record.
 
 | Method | CPSNR | R | G | B |
 |---|---|---|---|---|
@@ -1183,7 +1191,7 @@ other eleven are not in this record.
 | LMMSE (RawTherapee) | 33.58 | 32.31 | 36.44 | 33.53 |
 | AMaZE (RawTherapee) | 33.17 | 31.94 | 38.80 | 32.24 |
 | DCB (RawTherapee) | 32.98 | 31.87 | 39.14 | 31.89 |
-| **the plate** | **32.39** | 33.72 | 36.93 | 29.71 |
+| **the plate** | **32.63** | 33.88 | 37.56 | 29.91 |
 
 ## 8. Implementation notes
 
@@ -1399,7 +1407,8 @@ input:  raw CFA array, black/white levels, CFA phase (ε, a, b), as-shot WB
     count always, replace only with --repair-defects            §3.4
 4.  m := m · k_c  (k_G = 1, as-shot normalised to G)           §3.5
 5.  kernels: Kaiser-sinc, Δf 0.25, A 45 dB, 11 taps, DC/Nyquist-corrected,
-    fc = 0.095 (n), 0.26 (C2 w) and 0.23 (C1 w), 0.25 (r), 0.35 (t);
+    fc = 0.116 (C1 n), 0.095 (C2 n), 0.284 (C1 w) and 0.26 (C2 w),
+    0.25 (r), 0.35 (t);
     every Gaussian: half-length ⌈3σ⌉, at least 1, reflect-101;
     G σ 4.5 px, tensor G σ 0.75 px                                  §4.1
 6.  C2a := LPn,x LPw,y (a·sx·m);  C2b := LPw,x LPn,y (b·sy·m)
@@ -1409,9 +1418,9 @@ input:  raw CFA array, black/white levels, CFA phase (ε, a, b), as-shot WB
     wH := G*C2b²·t^1.375 / (G*C2a²·(1−t)^1.375 + G*C2b²·t^1.375)
          (0.5 where the denominator ≤ 10⁻¹⁸)                        §4.3
 7.  rA := LPr,x LPr,y(a·sx·m) − LPn,x LPn,y(a·sx·m);  rB likewise with b·sy
-    κ := clamp(G*(rA·rB) / sqrt(G*rA² · G*rB²), 0, 1)^1.5
+    κ := clamp(G*(rA·rB) / sqrt(G*rA² · G*rB²), 0, 1)^1.20
          (0 where the denominator ≤ 10⁻¹⁸)
-    c := min(1, 0.125·|2t − 1|);  κa := κ + (1−κ)·c·wH;  κb := κ + (1−κ)·c·(1−wH)
+    c := min(1, 0.290·|2t − 1|);  κa := κ + (1−κ)·c·wH;  κb := κ + (1−κ)·c·(1−wH)
     C2a += κa·(LPr²(a·sx·m) − C2a);  C2b += κb·(LPr²(b·sy·m) − C2b)   §4.4
 8.  C2 := wH·C2a + (1−wH)·C2b;  C1 := wH·C1H + (1−wH)·C1V
     C1 += (wH·κa + (1−wH)·κb)·(LPr²(ε·sx·sy·m) − C1)
@@ -1433,9 +1442,11 @@ plate (--plate [camera|wratten|channels]):                     §7.3
     sRGB curve by default, Adobe RGB 1998 with gamma 2.2 on request)
 ```
 
-Every constant in this recipe is `DuboisParams::pixel_sharp()` and can be
+Every constant in this recipe is `DuboisParams::default()` and can be
 checked against `crates/mimizan-core/src/{filter,dubois,mix}.rs`,
-for the plate `{plate,print,icc}.rs`, and their tests.
+for the plate `{plate,print,icc}.rs`, and their tests. The pixel-sharp
+set is the same recipe with `c1_narrow` 0.095, `c1_wide` 0.23,
+`ring_power` 1.5 and `ring_tensor` 0.125.
 
 The colour benchmark of §7.3 is `mimizan bench plate`. It scores the
 plate against the demosaiced RGB of libraw and RawTherapee 5.11;

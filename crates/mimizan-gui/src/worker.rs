@@ -530,7 +530,7 @@ fn recipe_beside(path: &Path) -> Option<Recipe> {
 }
 
 /// Which Bayer demosaic runs as the file opens. At most one is set.
-/// With none set, the file is the separation, the pixel-sharp bands.
+/// With none set, the file is the separation, the default bands.
 #[derive(Clone, Copy)]
 struct BayerDemosaic {
     amaze: bool,
@@ -2207,7 +2207,7 @@ mod tests {
         let card = Develop {
             wb: WhiteBalance::Manual([2.2, 1.0, 1.4]),
             mask: MaskMode::Off,
-            bands: mimizan_core::dubois::Bands::Open,
+            bands: mimizan_core::dubois::Bands::PixelSharp,
             ..Develop::default()
         };
         let gray = Develop { wb: WhiteBalance::GrayWorld, mask: MaskMode::Adaptive, ..Develop::default() };
@@ -2227,8 +2227,8 @@ mod tests {
         assert_eq!(develop_for_open(&own, dng, || None), Develop::default());
         // The bands last chosen go on to a file that names no development,
         // and to no other: not the balance, and not over a recipe's own.
-        let kept_choice = Panel { bands: mimizan_core::dubois::Bands::Compromise, ..own.clone() };
-        let kept = Develop { bands: mimizan_core::dubois::Bands::Compromise, ..Develop::default() };
+        let kept_choice = Panel { bands: mimizan_core::dubois::Bands::PixelSharp, ..own.clone() };
+        let kept = Develop { bands: mimizan_core::dubois::Bands::PixelSharp, ..Develop::default() };
         assert_eq!(develop_for_open(&kept_choice, Path::new("/f/b.nef"), || None), kept);
         assert_eq!(develop_for_open(&kept_choice, raw, || Some(Recipe::on_paper())), card);
         assert_eq!(develop_for_open(&kept_choice, dng, || Some(Recipe::on_paper())), kept);

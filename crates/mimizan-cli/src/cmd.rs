@@ -127,7 +127,7 @@ pub fn parse_mask(s: &str) -> Result<MaskMode> {
     }
 }
 
-/// `pixel-sharp`, `open` or `compromise`.
+/// `default` or `pixel-sharp`.
 pub fn parse_bands(s: &str) -> Result<Bands> {
     Bands::parse(s).ok_or_else(|| {
         let names: Vec<&str> = Bands::ALL.iter().map(|b| b.name()).collect();

@@ -5425,34 +5425,28 @@ impl App {
     }
 
     /// The bands the separation of this Bayer file is made with: the
-    /// pixel-sharp set, the open one, or the compromise set. Apply
-    /// recomputes, and the recipe beside the file carries the choice.
-    /// What is chosen here is kept for the files that follow.
+    /// default set, or the pixel-sharp one. Apply recomputes, and the
+    /// recipe beside the file carries the choice. What is chosen here
+    /// is kept for the files that follow.
     fn bands_box(&mut self, ui: &mut egui::Ui) {
         let before = self.bands;
         let label = |bands: Bands| match bands {
+            Bands::Default => "default",
             Bands::PixelSharp => "pixel-sharp",
-            Bands::Open => "open",
-            Bands::Compromise => "compromise",
         };
         ui.horizontal(|ui| {
             egui::ComboBox::from_id_salt("bands").selected_text(label(self.bands)).show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.bands, Bands::PixelSharp, label(Bands::PixelSharp))
-                    .on_hover_text("The bands the separation has had all along.");
-                ui.selectable_value(&mut self.bands, Bands::Open, label(Bands::Open)).on_hover_text(
-                    "Wider colour bands. The luminance and the green take less of the noise of each \
-                     photosite; behind a red filter little changes. A fine regular pattern, a fabric \
-                     or a screen, can come out worse. Measured on pixel-shift series at ISO 100.",
+                ui.selectable_value(&mut self.bands, Bands::Default, label(Bands::Default)).on_hover_text(
+                    "The bands a Bayer file opens with: C1 at 0.116 and 0.284, the ring opened with \
+                     power 1.20 and the tensor 0.290. Behind a lens the luminance is 0.68 dB over \
+                     pixel-sharp on Kodak; on McMaster as they are 0.38 dB over it. On Kodak as they \
+                     are 0.20 dB under it.",
                 );
-                ui.selectable_value(&mut self.bands, Bands::Compromise, label(Bands::Compromise))
-                    .on_hover_text(
-                        "Between the pixel-sharp and the open bands: C1 at 0.116 and 0.284, the ring \
-                         opened with power 1.20 and the tensor 0.290. On Kodak as it is the luminance \
-                         is 0.20 dB under the pixel-sharp set in the mean; on McMaster 0.38 dB over it.",
-                    );
+                ui.selectable_value(&mut self.bands, Bands::PixelSharp, label(Bands::PixelSharp))
+                    .on_hover_text("The bands measured for a picture sharp to the photosite.");
             });
             ui.label("bands").on_hover_text(
-                "The bands this Bayer file is separated with. Pixel-sharp until another is chosen. \
+                "The bands this Bayer file is separated with. Default until another is chosen. \
                  Apply recomputes. What is chosen here stays for every file opened after it, and \
                  when the program starts again. A file with a saved recipe opens with the bands \
                  it was saved with.",
@@ -5520,7 +5514,7 @@ impl App {
 
     /// *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic*
     /// and *DHT demosaic*. One of them is on at a time. All off, the file
-    /// is the separation, the pixel-sharp bands. The RAW stays the file.
+    /// is the separation, the default bands. The RAW stays the file.
     #[cfg(feature = "ports")]
     fn bayer_demosaic_box(&mut self, ui: &mut egui::Ui, s: &Session) {
         let mut amaze = self.bayer_amaze;

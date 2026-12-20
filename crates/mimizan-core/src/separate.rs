@@ -832,14 +832,10 @@ mod tests {
                 differ("C2", phase, sp, &tiled.c2.data, &whole.c2.data);
                 differ("luminance", phase, sp, &tiled.lum.data, &whole.lum.data);
             }
-            // The named sets are not one: the test would pass on any of them twice.
-            let sharp = separate(&mosaic, &sets[0]).unwrap();
-            for sp in sets.iter().skip(1).take(2) {
-                let other = separate(&mosaic, sp).unwrap();
-                assert!(sharp.c1.data != other.c1.data, "{phase}: {} gives the pixel-sharp C1", {
-                    crate::dubois::Bands::of(&sp.dubois).map(|b| b.name()).unwrap_or("unnamed")
-                });
-            }
+            // The named sets are not one: the test would pass on either of them twice.
+            let first = separate(&mosaic, &sets[0]).unwrap();
+            let second = separate(&mosaic, &sets[1]).unwrap();
+            assert!(first.c1.data != second.c1.data, "{phase}: the two named sets give one C1");
         }
     }
 
