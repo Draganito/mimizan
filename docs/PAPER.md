@@ -3,7 +3,7 @@
 **The Mimizan Bayer algorithm — a complete description**
 
 Dragan Bojovic, December 2026. Version of record for the separation,
-as of Mimizan Lab 0.99.29 (`github.com/Draganito/mimizan`,
+as of Mimizan Lab 0.99.30 (`github.com/Draganito/mimizan`,
 GPL-3.0-or-later). A Bayer file opens on the default bands. The
 pixel-sharp bands remain the other set. The figures of §7 are the
 default set. Where this text and the code disagree, the code and its
@@ -582,8 +582,8 @@ where the bands are opened rather than held across the step (the same
 bits). The program gives the default path one window of the frame at a
 time and estimates the chrominance a second time where the frame stands
 above the ceiling (§5.5): on four files of that size the separation takes
-3.8 to 5.8 s and the whole run, file to TIFF, 4.8 to 6.9 s; with the
-fixed estimator, on two of them, 1.4 and 1.9 s and 2.4 and 3.0 s. The
+2.8 to 4.3 s and the whole run, file to TIFF, 3.9 to 5.4 s; with the
+fixed estimator 1.2 to 1.8 s and 2.2 to 2.9 s. The
 quoted hold of a 24-megapixel file is 1.0 GB, and the command peaked at
 1.2 to 1.3 GB. The 1.8 GB of nine planes are those of the whole frame.
 
@@ -729,14 +729,17 @@ What follows from it:
   and the rule is the same for every set of weights.
 
 The second estimate is run only where it differs. The frame is cut into
-tiles of 1024 px; a tile with a photosite above $c$ in it or within the
-estimator's reach (a margin of 64 px for the estimator of §4.5,
+cells as wide as the estimator's margin (64 px for the estimator of §4.5,
 which reaches 19 px, 128 px for the fixed kernel and the block mask of
-Appendix A) is estimated again on its own window of $\bar m$. For the default estimator the tiles
-give the chrominance of the whole held mosaic to the bit (a test holds
-it). A file with nothing above the ceiling is separated once. On a 45 MP
-frame with 13 % of the photosites above the ceiling the second estimate
-took 17 tiles and half the time of the first.
+Appendix A). A cell with a photosite above $c$ in it, and every cell next
+to one, is estimated again: such cells are gathered into rectangles, and
+each rectangle is estimated on its own window of $\bar m$, a margin wider
+on every side. For the default estimator and the fixed kernel the
+rectangles give the chrominance of the whole held mosaic to the bit (a
+test holds it). The block mask takes whole tiles of 1024 px instead. A
+file with nothing above the ceiling is separated once. On a 33 MP frame
+with 7 % of the photosites above the ceiling the second estimate ran on
+23 rectangles and took a quarter of the time of the first.
 
 Up to 0.18.14 a gate stood here: the chrominance was multiplied by 0 on
 burnt-out green and by the measured share of its support around it. A
