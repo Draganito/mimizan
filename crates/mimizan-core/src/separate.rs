@@ -6,9 +6,11 @@
 //! picture.
 
 use crate::cfa::BayerPhase;
-use crate::filter::{convolve_cols_signed, convolve_rows_mod, convolve_rows_mod_into, LowpassSpec};
+use crate::filter::{
+    convolve_cols_signed, convolve_cols_signed_into, convolve_rows_mod, convolve_rows_mod_into, LowpassSpec,
+};
 use crate::ingest::Mosaic;
-use crate::plane::Plane;
+use crate::plane::{Plane, Pool};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -216,7 +218,10 @@ pub fn separate(mosaic: &Mosaic, p: &SeparateParams) -> crate::Result<Separation
         let t = std::time::Instant::now();
         let tiles = chroma_below(mosaic, ceiling, phase, p, &mut sep);
         if tiles > 0 {
-            tracing::debug!("chrominance below the ceiling: {tiles} tiles in {} ms", t.elapsed().as_millis());
+            tracing::debug!(
+                "chrominance below the ceiling: {tiles} windows in {} ms",
+                t.elapsed().as_millis()
+            );
         }
     }
     Ok(sep)
@@ -244,14 +249,122 @@ pub(crate) fn tile_margin(mask: MaskMode) -> usize {
     }
 }
 
+/// What estimates the chrominance of a window in the `Dubois` and `Off`
+/// modes: the low-passes of the mode, built once for a frame.
+enum Estimator {
+    Dubois(crate::dubois::DuboisParams, Box<crate::dubois::Kernels>),
+    Off(Vec<f64>),
+}
+
+impl Estimator {
+    fn new(p: &SeparateParams) -> Self {
+        debug_assert!(p.mask != MaskMode::Adaptive);
+        match p.mask {
+            MaskMode::Dubois => Self::Dubois(p.dubois, Box::new(crate::dubois::Kernels::new(&p.dubois))),
+            MaskMode::Off | MaskMode::Adaptive => Self::Off(p.lowpass_spec().kernel()),
+        }
+    }
+
+    /// `(C1, C2)` of the window `m`, two planes of `pool`: what
+    /// [`separate_linear`] gives for it, without the luminance and the
+    /// mask of the window, which nobody reads.
+    fn chroma(&self, m: &Plane, phase: BayerPhase, pool: &Pool) -> (Plane, Plane) {
+        match self {
+            Self::Dubois(p, k) => crate::dubois::estimate(m, phase, p, k, pool),
+            Self::Off(k) => {
+                // [`chroma_estimates`] and the mean of the two copies, on
+                // planes of the pool.
+                let c = phase.carriers();
+                let (w, h) = (m.width, m.height);
+                let mut r = pool.take(w, h);
+                convolve_rows_mod_into(m, k, |x, _| sign_x(x), &mut r);
+                let mut c1 = pool.take(w, h);
+                convolve_cols_signed_into(&r, k, |y| c.eps * sign_x(y), &mut c1);
+                let mut c2 = pool.take(w, h);
+                convolve_cols_signed_into(&r, k, |_| c.a, &mut c2);
+                convolve_rows_mod_into(m, k, |_, _| 1.0, &mut r);
+                let mut c2b = pool.take(w, h);
+                convolve_cols_signed_into(&r, k, |y| c.b * sign_x(y), &mut c2b);
+                pool.give(r);
+                average_in_place(&mut c2, &c2b);
+                pool.give(c2b);
+                (c1, c2)
+            }
+        }
+    }
+}
+
+/// A rectangle of the frame, in pixels: origin and size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Rect {
+    x: usize,
+    y: usize,
+    w: usize,
+    h: usize,
+}
+
+/// Estimate the chrominance inside `inner` and write it into `c1` and
+/// `c2`, which are planes of the frame.
+///
+/// The window is `inner` plus `margin` on every side, cut at the frame.
+/// `inner` starts on a multiple of the margin, which is even, so the
+/// window has the phase of the frame. It is the mosaic as it is, or held
+/// to `ceiling`. Every filter of `est` is finite and shorter than the
+/// margin, so what is written is the chrominance the whole frame has
+/// there, to the bit. The window and what is estimated in it are planes
+/// of `pool` and go back to it.
+#[allow(clippy::too_many_arguments)]
+fn estimate_rect(
+    m: &Plane,
+    ceiling: Option<f64>,
+    phase: BayerPhase,
+    est: &Estimator,
+    margin: usize,
+    inner: Rect,
+    pool: &Pool,
+    c1: &mut Plane,
+    c2: &mut Plane,
+) {
+    let (w, h) = (m.width, m.height);
+    let (x0, y0) = (inner.x.saturating_sub(margin), inner.y.saturating_sub(margin));
+    let (x1, y1) = ((inner.x + inner.w + margin).min(w), (inner.y + inner.h + margin).min(h));
+    debug_assert!(x0.is_multiple_of(2) && y0.is_multiple_of(2));
+    let ww = x1 - x0;
+    let mut window = pool.take(ww, y1 - y0);
+    window.data.par_chunks_mut(ww).enumerate().for_each(|(y, row)| {
+        let from = &m.row(y0 + y)[x0..x1];
+        match ceiling {
+            Some(top) => row.iter_mut().zip(from).for_each(|(d, s)| *d = s.min(top)),
+            None => row.copy_from_slice(from),
+        }
+    });
+    let (p1, p2) = est.chroma(&window, phase, pool);
+    pool.give(window);
+    for (dst, src) in [(&mut *c1, &p1), (&mut *c2, &p2)] {
+        dst.data[inner.y * w..(inner.y + inner.h) * w].par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+            let from = &src.row(inner.y - y0 + y)[inner.x - x0..inner.x - x0 + inner.w];
+            row[inner.x..inner.x + inner.w].copy_from_slice(from);
+        });
+    }
+    pool.give(p1);
+    pool.give(p2);
+}
+
+/// A plane of one value.
+fn constant(w: usize, h: usize, v: f64) -> Plane {
+    let mut out = Plane::zeros(w, h);
+    out.data.par_chunks_mut(1 << 16).for_each(|part| part.fill(v));
+    out
+}
+
 /// Chrominance of a `Dubois` or `Off` mosaic, one tile at a time, then
 /// the luminance of the whole mosaic.
 ///
 /// A tile's window is the tile plus [`tile_margin`] of that mode, cut at
 /// the frame. The origin is even, so the window has the phase of the
-/// frame, and the window is the mosaic as it is. [`separate_linear`]
-/// estimates it, the tile's `C1` and `C2` are copied out, and the window
-/// is dropped before the next tile. Every filter in these two modes is
+/// frame, and the window is the mosaic as it is. Only `C1` and `C2` are
+/// estimated in it and copied out, and its planes are those of the tile
+/// before. Every filter in these two modes is
 /// finite and shorter than the margin, so the chrominance inside the tile
 /// is that of the whole frame, to the bit. The luminance is then that of
 /// the whole mosaic and these two planes, and the mask is the constant
@@ -263,44 +376,43 @@ fn separate_in_tiles(mosaic: &Mosaic, phase: BayerPhase, p: &SeparateParams) -> 
     let margin = tile_margin(p.mask);
     debug_assert!(p.mask != MaskMode::Adaptive);
     debug_assert!(FIRST_TILE.is_multiple_of(2) && margin.is_multiple_of(2));
+    let est = Estimator::new(p);
+    let pool = Pool::new();
     let mut c1 = Plane::zeros(w, h);
     let mut c2 = Plane::zeros(w, h);
     for ty in (0..h).step_by(FIRST_TILE) {
         for tx in (0..w).step_by(FIRST_TILE) {
-            let (x0, y0) = (tx.saturating_sub(margin), ty.saturating_sub(margin));
-            let (x1, y1) = ((tx + FIRST_TILE + margin).min(w), (ty + FIRST_TILE + margin).min(h));
-            let window = mosaic_window(mosaic, x0, y0, x1 - x0, y1 - y0);
-            let part = separate_linear(&window, phase, p);
-            drop(window);
-            let (tw, th) = ((tx + FIRST_TILE).min(w) - tx, (ty + FIRST_TILE).min(h) - ty);
-            for (dst, src) in [(&mut c1, &part.c1), (&mut c2, &part.c2)] {
-                for y in 0..th {
-                    let from = &src.row(ty - y0 + y)[tx - x0..tx - x0 + tw];
-                    dst.row_mut(ty + y)[tx..tx + tw].copy_from_slice(from);
-                }
-            }
+            let tile =
+                Rect { x: tx, y: ty, w: (tx + FIRST_TILE).min(w) - tx, h: (ty + FIRST_TILE).min(h) - ty };
+            estimate_rect(m, None, phase, &est, margin, tile, &pool, &mut c1, &mut c2);
         }
     }
+    drop(pool);
     let lum = luminance(m, phase, &c1, &c2);
-    let mask_max = Plane::from_vec(w, h, vec![FIXED_MASK_VALUE; w * h]);
+    let mask_max = constant(w, h, FIXED_MASK_VALUE);
     Separation { lum, c1, c2, mask_max, rounds: 1, phase }
 }
 
 /// Replace the chrominance of `sep` by the estimate of the mosaic held to
 /// `ceiling`: `min(m, ceiling)` through the same estimator. Returns the
-/// number of tiles estimated again.
+/// number of windows estimated again.
 ///
 /// The two estimates differ only as far around a photosite above the
-/// ceiling as the estimator reads, so the second one runs only on the
-/// tiles that have such a photosite inside their margin, each on its own
-/// window of the mosaic, one after the other. In the `dubois` and `off`
-/// modes every filter is finite and shorter than the margin, so the
-/// result is, to the bit, the chrominance of a separation of the whole
-/// held mosaic; in the `adaptive` mode the block mask of a window is the
-/// mask of the frame up to what its blocks see of their neighbours.
-/// A tile's window is at most `TILE + 2·margin` on a side. One window
-/// exists at a time, beside the planes the first separation left; a
-/// smaller frame is one window.
+/// ceiling as the estimator reads, and that is less than the margin. The
+/// frame is laid out in cells of one margin. A cell is estimated again
+/// when it or one of the eight around it holds such a photosite; no other
+/// cell has one within a margin of any of its pixels. In the `dubois` and
+/// `off` modes those cells are gathered into rectangles inside each tile
+/// ([`cover`]), and each rectangle is estimated on its own window, the
+/// rectangle and a margin. Every filter there is finite and shorter than
+/// the margin, so the result is, to the bit, the chrominance of a
+/// separation of the whole held mosaic. In the `adaptive` mode a tile
+/// that has such a photosite inside its margin is estimated again whole:
+/// the block mask of a window is the mask of the frame up to what its
+/// blocks see of their neighbours.
+/// A window is at most `TILE + 2·margin` on a side. One window exists at
+/// a time, beside the planes the first separation left; a smaller frame
+/// is one window.
 fn chroma_below(
     mosaic: &Mosaic,
     ceiling: f64,
@@ -325,6 +437,18 @@ fn chroma_below(
     });
     if !cells.iter().any(|&c| c) {
         return 0;
+    }
+
+    if p.mask != MaskMode::Adaptive {
+        let est = Estimator::new(p);
+        let pool = Pool::new();
+        // The largest first: a smaller window fits the planes of a larger.
+        let mut rects = below_rects(&cells, cw, ch, margin, w, h);
+        rects.sort_by_key(|r| std::cmp::Reverse(r.w * r.h));
+        for &rect in &rects {
+            estimate_rect(m, Some(ceiling), phase, &est, margin, rect, &pool, &mut sep.c1, &mut sep.c2);
+        }
+        return rects.len();
     }
 
     let mut tiles = 0usize;
@@ -352,6 +476,86 @@ fn chroma_below(
         }
     }
     tiles
+}
+
+/// The rectangles of the frame, in pixels, whose chrominance is estimated
+/// again: `cells` is the `cw×ch` grid of cells of `margin` pixels that
+/// hold a photosite above the ceiling. A cell is due when it or one of
+/// the eight around it is set. The due cells of each tile of [`TILE`] are
+/// covered by [`cover`]; a rectangle is cut at the frame.
+fn below_rects(cells: &[bool], cw: usize, ch: usize, margin: usize, w: usize, h: usize) -> Vec<Rect> {
+    let due: Vec<bool> = (0..cw * ch)
+        .map(|i| {
+            let (cx, cy) = (i % cw, i / cw);
+            (cy.saturating_sub(1)..(cy + 2).min(ch))
+                .any(|y| cells[y * cw + cx.saturating_sub(1)..y * cw + (cx + 2).min(cw)].iter().any(|&c| c))
+        })
+        .collect();
+    let side = TILE / margin;
+    debug_assert!(TILE.is_multiple_of(margin));
+    let mut rects = Vec::new();
+    for ty in (0..ch).step_by(side) {
+        for tx in (0..cw).step_by(side) {
+            let (tw, th) = ((tx + side).min(cw) - tx, (ty + side).min(ch) - ty);
+            let tile: Vec<bool> = (0..tw * th).map(|i| due[(ty + i / tw) * cw + tx + i % tw]).collect();
+            for (x0, y0, x1, y1) in cover(&tile, tw, th) {
+                let (x, y) = ((tx + x0) * margin, (ty + y0) * margin);
+                let (xe, ye) = (((tx + x1) * margin).min(w), ((ty + y1) * margin).min(h));
+                rects.push(Rect { x, y, w: xe - x, h: ye - y });
+            }
+        }
+    }
+    rects
+}
+
+/// Rectangles `(x0, y0, x1, y1)`, the ends exclusive, that cover every
+/// set cell of the `w×h` grid `cells`.
+///
+/// Each run of set cells in a row is a rectangle. Two rectangles become
+/// the one around both as long as that costs no more than the two: the
+/// cost of a rectangle is the cells of its window, itself and one cell
+/// of margin on every side. A speck stays a small window, and a patch
+/// that fills the grid is the whole grid once. A rectangle may hold
+/// cells that are not set and may lie over another.
+fn cover(cells: &[bool], w: usize, h: usize) -> Vec<(usize, usize, usize, usize)> {
+    let mut rects = Vec::new();
+    for y in 0..h {
+        let mut x = 0;
+        while x < w {
+            if !cells[y * w + x] {
+                x += 1;
+                continue;
+            }
+            let x0 = x;
+            while x < w && cells[y * w + x] {
+                x += 1;
+            }
+            rects.push((x0, y, x, y + 1));
+        }
+    }
+    let cost = |r: (usize, usize, usize, usize)| (r.2 - r.0 + 2) * (r.3 - r.1 + 2);
+    loop {
+        let mut merged = false;
+        let mut i = 0;
+        while i < rects.len() {
+            let mut j = i + 1;
+            while j < rects.len() {
+                let (a, b) = (rects[i], rects[j]);
+                let both = (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3));
+                if cost(both) <= cost(a) + cost(b) {
+                    rects[i] = both;
+                    rects.swap_remove(j);
+                    merged = true;
+                } else {
+                    j += 1;
+                }
+            }
+            i += 1;
+        }
+        if !merged {
+            return rects;
+        }
+    }
 }
 
 /// The `w×h` window of `mosaic` at `(x0, y0)`, as the mosaic is. The
@@ -738,11 +942,27 @@ mod tests {
             let plain = separate(&as_it_is, &sp).unwrap();
             let whole = separate(&held, &sp).unwrap();
             assert_eq!(sep.lum.data, plain.lum.data, "{mask:?}: luminance");
-            // Of the six tiles, the two at the seam and the one with the
-            // corner hold a bright photosite; the wider margin of the
-            // longer filters reaches the corner from its neighbour too.
-            let tiles = chroma_below(&mosaic, ceiling, phase, &sp, &mut plain.clone());
-            assert_eq!(tiles, if mask == MaskMode::Dubois { 3 } else { 4 }, "{mask:?}");
+            // Dubois and Off: the patch at the seam is a window in the
+            // tile on either side of it, the speck one more where it is
+            // too far from the patch to share its window, and the corner
+            // is the fourth. Adaptive: of the six tiles, the two at the
+            // seam, the one with the corner and its neighbour, whose
+            // margin reaches the corner.
+            let windows = chroma_below(&mosaic, ceiling, phase, &sp, &mut plain.clone());
+            assert_eq!(windows, 4, "{mask:?}");
+            if mask != MaskMode::Adaptive {
+                // What is estimated again is a small part of the frame.
+                let margin = tile_margin(mask);
+                let (cw, ch) = (w.div_ceil(margin), h.div_ceil(margin));
+                let mut cells = vec![false; cw * ch];
+                for (i, v) in mosaic.plane.data.iter().enumerate() {
+                    if *v > ceiling {
+                        cells[(i / w / margin) * cw + (i % w) / margin] = true;
+                    }
+                }
+                let again: usize = below_rects(&cells, cw, ch, margin, w, h).iter().map(|r| r.w * r.h).sum();
+                assert!(again * 4 < w * h, "{mask:?}: {again} of {}", w * h);
+            }
             if mask == MaskMode::Adaptive {
                 let worst = |a: &Plane, b: &Plane| {
                     a.data.iter().zip(&b.data).map(|(a, b)| (a - b).abs()).fold(0.0f64, f64::max)
@@ -755,6 +975,112 @@ mod tests {
             }
             // And it is not the chrominance of the mosaic as it is.
             assert!(sep.c1.data != plain.c1.data, "{mask:?}");
+        }
+    }
+
+    /// The cover of a grid holds every set cell and stays inside the
+    /// grid. No cell set gives nothing, one cell gives that cell, a full
+    /// grid gives the grid once, and two specks far apart stay two.
+    #[test]
+    fn the_cover_holds_every_set_cell() {
+        let (w, h) = (16usize, 16usize);
+        let grid = |set: &dyn Fn(usize, usize) -> bool| -> Vec<bool> {
+            (0..w * h).map(|i| set(i % w, i / w)).collect()
+        };
+        assert!(cover(&grid(&|_, _| false), w, h).is_empty());
+        assert_eq!(cover(&grid(&|x, y| (x, y) == (5, 9)), w, h), vec![(5, 9, 6, 10)]);
+        assert_eq!(cover(&grid(&|_, _| true), w, h), vec![(0, 0, w, h)]);
+        let mut two = cover(&grid(&|x, y| (x, y) == (0, 0) || (x, y) == (15, 15)), w, h);
+        two.sort();
+        assert_eq!(two, vec![(0, 0, 1, 1), (15, 15, 16, 16)]);
+        // A disc is one rectangle, not a rectangle a row.
+        let disc = grid(&|x, y| (x as i32 - 8).pow(2) + (y as i32 - 7).pow(2) <= 25);
+        assert_eq!(cover(&disc, w, h), vec![(3, 2, 14, 13)]);
+
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for round in 0..200 {
+            // From a few specks to most of the grid, on grids of any shape.
+            let (w, h) = (1 + (next() % 16) as usize, 1 + (next() % 16) as usize);
+            let share = [2u64, 10, 40, 90][round % 4];
+            let cells: Vec<bool> = (0..w * h).map(|_| next() % 100 < share).collect();
+            let rects = cover(&cells, w, h);
+            let runs = (0..h)
+                .map(|y| (0..w).filter(|&x| cells[y * w + x] && (x == 0 || !cells[y * w + x - 1])).count())
+                .sum::<usize>();
+            assert!(rects.len() <= runs, "round {round}");
+            for &(x0, y0, x1, y1) in &rects {
+                assert!(x0 < x1 && x1 <= w && y0 < y1 && y1 <= h, "round {round}: {:?}", (x0, y0, x1, y1));
+            }
+            for (i, _) in cells.iter().enumerate().filter(|(_, &c)| c) {
+                let (x, y) = (i % w, i / w);
+                let held =
+                    rects.iter().any(|&(x0, y0, x1, y1)| (x0..x1).contains(&x) && (y0..y1).contains(&y));
+                assert!(held, "round {round}: cell ({x}, {y}) is in no rectangle");
+            }
+        }
+    }
+
+    /// Whatever lies within a margin of a cell with a photosite above the
+    /// ceiling is inside a rectangle that is estimated again. A rectangle
+    /// starts on a multiple of the margin, lies in the frame and in one
+    /// tile. Both margins, on a frame that is odd on both sides and ends
+    /// in part of a cell and part of a tile.
+    #[test]
+    fn what_is_estimated_again_holds_a_margin_around_every_photosite_above() {
+        let (w, h) = (2 * TILE + 333, TILE + 77);
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for margin in [tile_margin(MaskMode::Dubois), tile_margin(MaskMode::Off)] {
+            let (cw, ch) = (w.div_ceil(margin), h.div_ceil(margin));
+            for share in [1u64, 5, 30] {
+                let mut cells: Vec<bool> = (0..cw * ch).map(|_| next() % 100 < share).collect();
+                // The last cell of the frame, which is cut on both sides.
+                cells[cw * ch - 1] = true;
+                let rects = below_rects(&cells, cw, ch, margin, w, h);
+                for r in &rects {
+                    assert!(r.x % margin == 0 && r.y % margin == 0, "{r:?}");
+                    assert!(r.w > 0 && r.h > 0 && r.x + r.w <= w && r.y + r.h <= h, "{r:?}");
+                    assert_eq!(
+                        (r.x / TILE, r.y / TILE),
+                        ((r.x + r.w - 1) / TILE, (r.y + r.h - 1) / TILE),
+                        "{r:?}"
+                    );
+                }
+                let mut held = vec![false; w * h];
+                for r in &rects {
+                    for y in r.y..r.y + r.h {
+                        held[y * w + r.x..y * w + r.x + r.w].fill(true);
+                    }
+                }
+                for (i, _) in cells.iter().enumerate().filter(|(_, &c)| c) {
+                    let (cx, cy) = (i % cw, i / cw);
+                    let (x0, y0) =
+                        ((cx * margin).saturating_sub(margin), (cy * margin).saturating_sub(margin));
+                    let (x1, y1) = (((cx + 2) * margin).min(w), ((cy + 2) * margin).min(h));
+                    for y in y0..y1 {
+                        assert!(
+                            held[y * w + x0..y * w + x1].iter().all(|&v| v),
+                            "margin {margin}: row {y} at cell ({cx}, {cy})"
+                        );
+                    }
+                }
+                // With few cells set, most of the frame is left as it is.
+                if share == 1 {
+                    let again = held.iter().filter(|&&v| v).count();
+                    assert!(again * 2 < w * h, "margin {margin}: {again} of {}", w * h);
+                }
+            }
         }
     }
 

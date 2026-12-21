@@ -158,6 +158,24 @@ pub fn convolve_rows_mod_into(
     carrier: impl Fn(usize, usize) -> f64 + Sync,
     out: &mut Plane,
 ) {
+    convolve_rows_of(src, k, |x, y, v| carrier(x, y) * v, out);
+}
+
+/// [`convolve_rows_mod_into`] over the squares of the samples: the row
+/// pass of a local energy, without a pass that squares the plane first.
+/// The square is the same product, so the sums are the same to the bit.
+pub(crate) fn convolve_rows_squared_into(src: &Plane, k: &[f64], out: &mut Plane) {
+    convolve_rows_of(src, k, |_, _, v| v * v, out);
+}
+
+/// The row pass: `sample(x, y, v)` is what the taps sum for the source
+/// sample `v` at `(x, y)`.
+fn convolve_rows_of(
+    src: &Plane,
+    k: &[f64],
+    sample: impl Fn(usize, usize, f64) -> f64 + Sync,
+    out: &mut Plane,
+) {
     let w = src.width;
     let half = k.len() / 2;
     assert!(out.width == w && out.height == src.height, "convolve_rows: size mismatch");
@@ -165,9 +183,13 @@ pub fn convolve_rows_mod_into(
         || vec![0.0f64; w + 2 * half + LANES],
         |pad, (y, orow)| {
             let row = src.row(y);
-            for (i, p) in pad.iter_mut().enumerate().take(w + 2 * half) {
+            // The row itself, then what is reflected in at either end.
+            for (x, (p, &v)) in pad[half..half + w].iter_mut().zip(row).enumerate() {
+                *p = sample(x, y, v);
+            }
+            for i in (0..half).chain(half + w..w + 2 * half) {
                 let xr = reflect(i as isize - half as isize, w);
-                *p = carrier(xr, y) * row[xr];
+                pad[i] = sample(xr, y, row[xr]);
             }
             let mut x0 = 0;
             while x0 < w {
