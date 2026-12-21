@@ -357,59 +357,58 @@ impl SplitGrade {
     /// A pair is read as the two things a printer sets. The grade is the
     /// hard exposure over the soft. The exposure is what both have beyond
     /// the pair of that same grade which prints the grey card at
-    /// [`GREY_DENSITY`] ([`matched_mean`]). Only the grade changes here,
-    /// so the tone that prints as that mid-grey keeps its place, to the
-    /// twelfth of a stop the pair is written in; at the base exposure it
-    /// is the grey card. Adding the same stops to both exposures is the
-    /// other half and changes only the exposure.
+    /// [`GREY_DENSITY`] ([`matched_sum`]). Only the grade changes here,
+    /// so the tone that prints as that mid-grey keeps its place; at the
+    /// base exposure it is the grey card. Adding the same stops to both
+    /// exposures is the other half and changes only the exposure.
     ///
     /// The grade stops at [`grade_ends`]. It does not stop because the
     /// print is light or dark: the exposure is held, and one filter's time
     /// may pass ±[`STOP_LIMIT`] by as much as the grade and the speed match
     /// need. A pair past an end stays there on a step outwards and comes
-    /// back on one inwards. Both exposures land on twelfths, and the same
-    /// steps back give the same pair again.
+    /// back on one inwards.
+    ///
+    /// The grade is on twelfths. The two times are not: the speed match
+    /// of a grade falls between them, so each time is written in
+    /// [`FINE`] parts of a twelfth. Before, both times were held on
+    /// twelfths, and a notch moved one of them alone: the hard one, and
+    /// the whole print went darker, or the soft one, and it went lighter.
+    /// The grey card ran from density 0.63 to 0.73 on the way from grade
+    /// 00 to grade 5, and near grade 5 every fifth notch took the
+    /// mid-grey back by 14 of 255. The same steps back give the same
+    /// pair again.
     pub fn graded(&self, notches: i32) -> Self {
-        let span = (2.0 * STOP_LIMIT * 12.0).round() as i32;
-        let (soft, hard) = (twelfths(self.soft), twelfths(self.hard));
-        // Twenty-fourths from here on: the grade's half and the mean are
-        // whole in them, and of one parity when the pair is on twelfths.
-        let grade = (hard - soft).clamp(-span, span);
-        let exposure = soft + hard - matched_mean(grade);
+        let (soft, hard) = (fine(self.soft), fine(self.hard));
+        let grade = grade_of(soft, hard);
+        let exposure = soft + hard - matched_sum(grade);
         let (soft_end, hard_end) = grade_ends();
         let to = grade.saturating_add(notches).clamp(soft_end.min(grade), hard_end.max(grade));
-        let mean = exposure + matched_mean(to);
-        Self {
-            soft: f64::from(mean - to) / 24.0,
-            hard: f64::from(mean + to) / 24.0,
-            paper: self.paper.clone(),
-        }
+        // The gap is whole twelfths and the soft time takes what is left
+        // of the sum, so the gap is the grade to the last part.
+        let gap = to * FINE;
+        let soft = (exposure + matched_sum(to) - gap).div_euclid(2);
+        Self { soft: stops(soft), hard: stops(soft + gap), paper: self.paper.clone() }
     }
 
     /// `delta` stops more time on both filters, snapped to a twelfth. The
     /// exposure, what both have beyond the speed-matched pair of this
-    /// grade, stops at ±[`STOP_LIMIT`]. The gap stays, so at grade 5 the
-    /// soft time may stand beyond −[`STOP_LIMIT`]: three stops less light
-    /// is still there, as the clock is still there after the filter is in.
+    /// grade, stops at the last twelfth inside ±[`STOP_LIMIT`]. The gap
+    /// stays, so at grade 5 the soft time may stand beyond
+    /// −[`STOP_LIMIT`]: three stops less light is still there, as the
+    /// clock is still there after the filter is in.
     pub fn shifted(&self, delta: f64) -> Self {
-        let span = (2.0 * STOP_LIMIT * 12.0).round() as i32;
-        let (soft_t, hard_t) = (twelfths(finite_or_zero(self.soft)), twelfths(finite_or_zero(self.hard)));
-        let grade = (hard_t - soft_t).clamp(-span, span);
-        // The same exposure `graded` holds, in twenty-fourths of a stop.
-        // A twelfth on both filters is two of them.
-        let exposure = soft_t + hard_t - matched_mean(grade);
-        let limit = (STOP_LIMIT * 24.0).round() as i32;
-        let requested = if delta.is_finite() { (delta * 12.0).round() as i32 * 2 } else { 0 };
-        let mut lo = -limit - exposure;
-        let mut hi = limit - exposure;
-        if lo % 2 != 0 {
-            lo += 1;
-        }
-        if hi % 2 != 0 {
-            hi -= 1;
-        }
+        let (soft, hard) = (fine(self.soft), fine(self.hard));
+        // The same exposure `graded` holds: the sum of the two times
+        // beyond the matched pair's. A twelfth on both filters is two
+        // twelfths of it.
+        let exposure = soft + hard - matched_sum(grade_of(soft, hard));
+        let limit = (STOP_LIMIT * 24.0).round() as i32 * FINE;
+        let twelfth = 2 * FINE;
+        let requested = if delta.is_finite() { (delta * 12.0).round() as i32 } else { 0 };
+        let lo = -(limit + exposure).div_euclid(twelfth);
+        let hi = (limit - exposure).div_euclid(twelfth);
         let steps = if lo > hi { 0 } else { requested.clamp(lo, hi) };
-        let d = f64::from(steps) / 24.0;
+        let d = f64::from(steps) / 12.0;
         Self {
             soft: finite_or_zero(self.soft) + d,
             hard: finite_or_zero(self.hard) + d,
@@ -418,20 +417,34 @@ impl SplitGrade {
     }
 }
 
-/// Twelfths of a stop, or zero when `v` is not a number. Far outside any
-/// print the value is held, so a broken file cannot overflow the arithmetic.
-fn twelfths(v: f64) -> i32 {
+/// Parts of a twelfth of a stop one filter's time is written in by
+/// [`SplitGrade::graded`]. A part is a 12000th of a stop. At grade 5 the
+/// paper gives 1.4 of density to the stop, so the grey card stands
+/// within 0.0001 of its density at every grade. Even, so that two
+/// times a whole number of twelfths apart have a whole mean.
+const FINE: i32 = 1000;
+
+/// A time in [`FINE`] parts of a twelfth of a stop, or zero when `v` is
+/// not a number. Far outside any print the value is held, so a broken
+/// file cannot overflow the arithmetic.
+fn fine(v: f64) -> i32 {
     if !v.is_finite() {
         return 0;
     }
-    let t = (v * 12.0).round();
-    if t > 1000.0 {
-        1000
-    } else if t < -1000.0 {
-        -1000
-    } else {
-        t as i32
-    }
+    let reach = 1000.0 * f64::from(FINE);
+    (v * 12.0 * f64::from(FINE)).round().clamp(-reach, reach) as i32
+}
+
+/// Stops of a time given in [`FINE`] parts of a twelfth.
+fn stops(parts: i32) -> f64 {
+    f64::from(parts) / (12.0 * f64::from(FINE))
+}
+
+/// The grade of a pair given in [`FINE`] parts: hard over soft, to the
+/// nearest twelfth of a stop, inside what the two times may be apart.
+fn grade_of(soft: i32, hard: i32) -> i32 {
+    let span = (2.0 * STOP_LIMIT * 12.0).round() as i32;
+    ((f64::from(hard - soft) / f64::from(FINE)).round() as i32).clamp(-span, span)
 }
 
 fn finite_or_zero(v: f64) -> f64 {
@@ -459,13 +472,13 @@ pub fn time_reach() -> f64 {
     *REACH
 }
 
-/// The mean of the two exposures, in twenty-fourths of a stop from the
-/// base exposure, of the pair with `grade` twelfths of hard over soft that
-/// prints the grey card at [`GREY_DENSITY`]: the speed matching of the
-/// grades. Zero at the base print. It is rounded to the twenty-fourth of
-/// the grade's own parity, so that the pair it makes lies on twelfths.
-fn matched_mean(grade: i32) -> i32 {
-    static MEANS: LazyLock<Vec<i32>> = LazyLock::new(|| {
+/// The sum of the two exposures, in [`FINE`] parts of a twelfth of a stop
+/// from the base exposure, of the pair with `grade` twelfths of hard over
+/// soft that prints the grey card at [`GREY_DENSITY`]: the speed matching
+/// of the grades. Zero at the base print. It is twice the mean to the
+/// nearest part, so the pair it makes lies on whole parts.
+fn matched_sum(grade: i32) -> i32 {
+    static SUMS: LazyLock<Vec<i32>> = LazyLock::new(|| {
         let p = paper();
         let reach = (2.0 * STOP_LIMIT * 12.0).round() as i32;
         (-reach..=reach)
@@ -483,13 +496,13 @@ fn matched_mean(grade: i32) -> i32 {
                         hi = mid;
                     }
                 }
-                let mean = 0.5 * (lo + hi) * 24.0;
-                grade + 2 * ((mean - f64::from(grade)) / 2.0).round() as i32
+                let mean = 0.5 * (lo + hi) * 12.0 * f64::from(FINE);
+                2 * mean.round() as i32
             })
             .collect()
     });
-    let reach = (MEANS.len() / 2) as i32;
-    MEANS[(grade.clamp(-reach, reach) + reach) as usize]
+    let reach = (SUMS.len() / 2) as i32;
+    SUMS[(grade.clamp(-reach, reach) + reach) as usize]
 }
 
 /// A split-grade print ready to evaluate: both times absolute.
@@ -894,8 +907,9 @@ mod tests {
         assert!(soft > -reach && hard < reach);
     }
 
+    /// A pair in [`FINE`] parts of a twelfth of a stop.
     fn pair(g: &SplitGrade) -> (i32, i32) {
-        ((g.soft * 24.0).round() as i32, (g.hard * 24.0).round() as i32)
+        (fine(g.soft), fine(g.hard))
     }
 
     /// The grade changes and the print's mid-grey stays: at the base
@@ -914,10 +928,55 @@ mod tests {
                 let density = start.graded(notches).curve().density(l);
                 worst = worst.max((density - GREY_DENSITY).abs());
             }
-            // The pair is written in twelfths, so the mean of a grade is
-            // off by a twenty-fourth of a stop at most; at grade 5 the
-            // paper gives 1.4 of density to the stop.
-            assert!(worst < 0.06, "exposure {exposure}: {worst}");
+            // The mean of a grade is off by half a part at most, a
+            // 24000th of a stop; at grade 5 the paper gives 1.4 of
+            // density to the stop. On twelfths it was 0.058.
+            assert!(worst < 1e-4, "exposure {exposure}: {worst}");
+        }
+    }
+
+    /// A notch harder turns the ramp round the mid-grey and does nothing
+    /// else: every tone under the grey card prints darker or stays, every
+    /// tone over it lighter or stays, on each notch from grade 00 to
+    /// grade 5, and the other way on the way back. Before, the two times
+    /// stood on twelfths and a notch moved one of them alone. Three or
+    /// four notches each made the whole print a little lighter, and the
+    /// next took it back at once: the grey card fell by up to 14 of 255
+    /// on one notch, and on 25 of the 68 notches a tone one stop off the
+    /// card went against the grade.
+    #[test]
+    fn every_notch_of_grade_goes_one_way() {
+        let (soft_end, hard_end) = grade_ends();
+        // What a step may go the other way: a fortieth of a level of 255.
+        let slack = 1e-4;
+        for exposure in [-1.0, 0.0, 1.0] {
+            let card = GREY * 2f64.powf(exposure / NEGATIVE_GAMMA);
+            let softest = SplitGrade::new(exposure, exposure).graded(-1000);
+            let print = |g: &SplitGrade, stops: f64| g.curve().eval(card * stops.exp2());
+            let mut at = softest.clone();
+            let (mut worst_card, mut notches) = (0.0f64, 0);
+            loop {
+                let next = at.graded(1);
+                if next == at {
+                    break;
+                }
+                for under in [-4.0, -3.0, -2.0, -1.0, -0.5] {
+                    let step = print(&next, under) - print(&at, under);
+                    assert!(step < slack, "exposure {exposure}, notch {notches}, {under} stops: {step}");
+                }
+                for over in [0.5, 1.0, 2.0] {
+                    let step = print(&next, over) - print(&at, over);
+                    assert!(step > -slack, "exposure {exposure}, notch {notches}, {over} stops: {step}");
+                }
+                worst_card = worst_card.max((print(&next, 0.0) - print(&at, 0.0)).abs());
+                // The way back is the same pairs.
+                assert_eq!(next.graded(-1), at, "exposure {exposure}, notch {notches}");
+                at = next;
+                notches += 1;
+            }
+            assert_eq!(notches, hard_end - soft_end);
+            assert_eq!(at, softest.graded(1000));
+            assert!(worst_card < slack, "exposure {exposure}: the card moved by {worst_card}");
         }
     }
 
@@ -952,38 +1011,45 @@ mod tests {
         // A pair from a file that stands past an end stays there on a step
         // outwards and comes back on one inwards.
         let past = SplitGrade::new(-1.5, 1.5);
-        assert_eq!(pair(&past.graded(1)), (-36, 36));
+        assert_eq!(pair(&past.graded(1)), (-18 * FINE, 18 * FINE));
         let back = past.graded(-1);
         assert!((back.hard - back.soft - (3.0 - 1.0 / 12.0)).abs() < 1e-12);
     }
 
-    /// Every pair on the twelfth grid: the result is on twelfths and inside
-    /// the limit, no step is the pair itself, and inside the grades as
-    /// many steps back as the pair was moved give the pair again.
+    /// Every pair on the twelfth grid, as the files before held them: the
+    /// grade of the result is on twelfths and the times inside the limit,
+    /// no step is the pair itself, and inside the grades as many steps
+    /// back as the pair was moved give the pair again.
     #[test]
     fn a_grade_step_is_undone_by_the_step_back() {
         let limit = (STOP_LIMIT * 12.0).round() as i32;
         let (soft_end, hard_end) = grade_ends();
+        let reach = (time_reach() * 12.0).round() as i32 * FINE;
         for s in -limit..=limit {
             for h in -limit..=limit {
                 let start = SplitGrade::new(f64::from(s) / 12.0, f64::from(h) / 12.0);
-                assert_eq!(pair(&start.graded(0)), (2 * s, 2 * h));
+                let unmoved = start.graded(0);
+                assert_eq!(pair(&unmoved), (FINE * s, FINE * h));
+                assert_eq!(
+                    (unmoved.soft, unmoved.hard),
+                    (start.soft, start.hard),
+                    "{s} {h}: the same numbers"
+                );
                 for notches in [-30, -7, -1, 1, 5, 30] {
                     let there = start.graded(notches);
                     let (ts, th) = pair(&there);
-                    let reach = (time_reach() * 24.0).round() as i32;
-                    assert!(ts % 2 == 0 && th % 2 == 0, "{s} {h} {notches}: off the twelfths");
+                    assert!((th - ts) % FINE == 0, "{s} {h} {notches}: the grade is off the twelfths");
                     assert!(ts.abs() <= reach && th.abs() <= reach, "{s} {h} {notches}");
-                    let moved = (th - ts) / 2 - (h - s);
+                    let moved = (th - ts) / FINE - (h - s);
                     // Never past the way asked for, never the other way.
                     assert!(moved * notches.signum() >= 0 && moved.abs() <= notches.abs());
                     // Never past an end the pair was inside of.
                     if (soft_end..=hard_end).contains(&(h - s)) {
-                        assert!((soft_end..=hard_end).contains(&((th - ts) / 2)), "{s} {h} {notches}");
+                        assert!((soft_end..=hard_end).contains(&((th - ts) / FINE)), "{s} {h} {notches}");
                     }
                     // Inside the grades the way back ends on the same pair.
                     if (soft_end..=hard_end).contains(&(h - s)) {
-                        assert_eq!(pair(&there.graded(-moved)), (2 * s, 2 * h), "{s} {h} {notches}");
+                        assert_eq!(pair(&there.graded(-moved)), (FINE * s, FINE * h), "{s} {h} {notches}");
                     }
                 }
             }
@@ -1002,10 +1068,30 @@ mod tests {
         // The grade's name is the same at every exposure.
         let name = |g: &SplitGrade| grade_label(g.curve().grade());
         assert_eq!(name(&start.graded(9)), name(&lighter(&start).graded(9)));
-        // A pair off the grid, or not a number, is taken to the grid first.
-        assert_eq!(pair(&SplitGrade::new(0.03, f64::NAN).graded(2)), pair(&SplitGrade::default().graded(2)));
+        // A time that is no number is zero. A grade off the twelfths is
+        // taken to the nearest one, and the mean of the two times stays.
+        let off = SplitGrade::new(0.03, f64::NAN);
+        assert_eq!(pair(&off.graded(0)), (fine(0.015), fine(0.015)));
+        assert_eq!(pair(&off.graded(2)), pair(&SplitGrade::new(0.015, 0.015).graded(2)));
         // The base print is matched to itself.
-        assert_eq!(matched_mean(0), 0);
+        assert_eq!(matched_sum(0), 0);
+        // The clock moves in twelfths from wherever the grade left the
+        // pair, and stops at the last twelfth inside its three stops.
+        let hard = SplitGrade::default().graded(100);
+        let longer = hard.shifted(0.25);
+        assert!(
+            (longer.soft - hard.soft - 0.25).abs() < 1e-12 && (longer.hard - hard.hard - 0.25).abs() < 1e-12
+        );
+        assert_eq!(pair(&longer.shifted(-0.25)), pair(&hard));
+        let longest = hard.shifted(100.0);
+        assert!((longest.soft - hard.soft - STOP_LIMIT).abs() < 1e-12, "{}", longest.soft - hard.soft);
+        assert_eq!(longest.shifted(1.0 / 12.0), longest);
+        // A pair from a file on twelfths, whose exposure is between them.
+        let old = SplitGrade::new(-10.0 / 12.0, 6.0 / 12.0);
+        let far = old.shifted(100.0);
+        let way = far.soft - old.soft;
+        assert!((way * 12.0 - (way * 12.0).round()).abs() < 1e-9 && way > STOP_LIMIT - 1.0 / 6.0, "{way}");
+        assert_eq!(far.shifted(1.0 / 12.0), far);
     }
 
     /// The time tables are as close as they claim, over the times a field

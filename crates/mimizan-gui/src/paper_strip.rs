@@ -22,7 +22,9 @@
 //! amber of its frame.
 //!
 //! Nothing here touches the paper's arithmetic: the pair the strip hands
-//! back is the same two numbers, on the same grid of twelfths. The drag
+//! back is the core's. The grade is on twelfths, and so is the way of a
+//! drag; the two times stand where the speed match of the grade puts
+//! them, between the twelfths. The drag
 //! moves the exposure, within ±[`STOP_LIMIT`] of the speed-matched time of
 //! the grade; one filter's time may stand further out, so grade 5 still
 //! has its three stops of light.
@@ -338,7 +340,10 @@ mod tests {
     /// of the two times and ran to their limit: by grade 5 the grey card
     /// had gone from density 0.67 to 1.33, so every change of grade had to
     /// be followed by a drag, and past grade 5 forty-eight more notches
-    /// only made the print darker.
+    /// only made the print darker. After that the two times stood on
+    /// twelfths, and the card still went up and down by 0.06 of density
+    /// from one notch to the next: three notches lighter, then one that
+    /// took the print back.
     #[test]
     fn the_wheel_turns_the_grade_and_leaves_the_grey_card_at_its_tone() {
         use mimizan_core::paper::{grade_label, GREY_DENSITY};
@@ -348,13 +353,18 @@ mod tests {
         let mut split = SplitGrade::default();
         let mut worst = 0.0f64;
         let mut names = vec![grade_label(split.curve().grade())];
+        // A tone a stop over the card: lighter with every notch harder.
+        let over = |s: &SplitGrade| s.curve().eval(GRAY_CARD * 2.0);
+        let mut last = over(&split);
         // Up, a notch at a time, well past the hard end.
-        for _ in 0..40 {
+        for notch in 0..40 {
             wheel_on_strip(&ctx, &mut time, 1.0, &mut split);
             worst = worst.max((split.curve().density(GRAY_CARD) - GREY_DENSITY).abs());
             names.push(grade_label(split.curve().grade()));
+            assert!(over(&split) >= last, "notch {notch} took the print back");
+            last = over(&split);
         }
-        assert!(worst < 0.06, "the grey card moved by {worst:.3} of density");
+        assert!(worst < 1e-4, "the grey card moved by {worst:.5} of density");
         assert_eq!(names.last().map(String::as_str), Some("5"));
         // It is the core's step, and it stopped at the end of the grades.
         assert_eq!(split, SplitGrade::default().graded(40));
