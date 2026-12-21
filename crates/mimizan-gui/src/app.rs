@@ -2370,10 +2370,11 @@ impl App {
         if same {
             return;
         }
-        // The camera set without a matrix would log a warning on every
-        // resolution; the panel says so instead, and the channels are taken.
+        // A set built on the matrix would log a warning on every resolution
+        // of a file without one; the panel says so instead, and the
+        // channels are taken.
         let mut asked = params;
-        if asked.filters == PlateFilters::Camera && !s.has_colour_matrix() {
+        if asked.filters.needs_matrix() && !s.has_colour_matrix() {
             asked.filters = PlateFilters::Channels;
         }
         let weights = s.plate_weights(&asked, base).map_err(|e| e.to_string());
@@ -5796,7 +5797,7 @@ impl App {
                 for (n, r) in ["red", "green", "blue"].iter().zip(w.rows.iter()) {
                     text.push_str(&format!("\n{n:<6} {:+.3} {:+.3} {:+.3}", r[0], r[1], r[2]));
                 }
-                if p.filters == PlateFilters::Camera && !s.has_colour_matrix() {
+                if p.filters.needs_matrix() && !s.has_colour_matrix() {
                     text.push_str("\nNo matrix in this file: the channels are taken.");
                 }
             }
@@ -5826,27 +5827,42 @@ impl App {
 
     /// The plate's taking filters as the row over the paper, where the
     /// monochrome mix stands: the same decision, the filter in front of
-    /// the paper. Camera without a matrix in the file is shown, not
-    /// offered: the channels would be taken.
+    /// the paper. The camera set and the looks, which stand on it, are
+    /// shown and not offered when the file carries no matrix: the
+    /// channels would be taken.
     fn plate_filter_strip(&mut self, ui: &mut egui::Ui, s: &Session, width: f32) {
         let Some(mut params) = self.edit.plate else { return };
         let has_matrix = s.has_colour_matrix();
         let fields: Vec<Field> = PlateFilters::ALL
             .into_iter()
             .map(|f| {
-                let hover = match f {
-                    PlateFilters::Camera if !has_matrix => {
-                        "The camera's colour matrix, as a RAW converter applies it: this file carries none."
-                    }
-                    PlateFilters::Camera => "The camera's colour matrix, as a RAW converter applies it.",
+                let what = match f {
+                    PlateFilters::Camera => "The camera's colour matrix, as a RAW converter applies it",
                     PlateFilters::Wratten => {
                         "Wratten 25, 58 and 47 in front of the panchromatic emulsion: the softer palette of \
-                         the historical glass."
+                         the historical glass"
                     }
-                    PlateFilters::Channels => "The sensor's channels as they are, straight into R, G and B.",
+                    PlateFilters::Channels => "The sensor's channels as they are, straight into R, G and B",
+                    PlateFilters::Standard => {
+                        "A look on the camera's matrix: the everyday palette, fuller than the matrix alone"
+                    }
+                    PlateFilters::Vivid => "A look on the camera's matrix: strong, saturated colour",
+                    PlateFilters::Documentary => {
+                        "A look on the camera's matrix: quiet colour, blue and green held back"
+                    }
+                    PlateFilters::Album => {
+                        "A look on the camera's matrix: the palette of a print from colour negative film, \
+                         blue towards cyan, green cooler"
+                    }
+                    PlateFilters::Bleach => {
+                        "A look on the camera's matrix: most of the colour taken out, as a bleach bypass \
+                         leaves it"
+                    }
                 };
-                Field::new(capitalise(f.name()), Color32::WHITE, hover)
-                    .dimmed(f == PlateFilters::Camera && !has_matrix)
+                let missing = f.needs_matrix() && !has_matrix;
+                let hover =
+                    if missing { format!("{what}: this file carries none.") } else { format!("{what}.") };
+                Field::new(capitalise(f.name()), Color32::WHITE, hover).dimmed(missing)
             })
             .collect();
         let selected = PlateFilters::ALL.iter().position(|f| *f == params.filters);
@@ -6027,7 +6043,8 @@ impl App {
     /// wraps, nothing shrinks, and this window does not scroll.
     fn enlarger_panel(&mut self, ui: &mut egui::Ui) {
         let visible = ui.available_width().max(0.0);
-        let width = visible.max(enlarger_content_width(ui));
+        let plate = self.edit.plate.is_some() && !self.session.as_ref().is_some_and(|s| s.is_mono());
+        let width = visible.max(enlarger_content_width(ui, plate));
         let origin = ui.cursor().min;
         // Taller than the glass, so a short window does not squeeze the rows.
         // The clip stays the glass. The used rectangle is what sizes the dock.
@@ -6109,23 +6126,33 @@ impl App {
         }
         ui.add_space(4.0);
         let curve = split.curve();
+        // A plate's lamps stand under this line as two bars that say no
+        // number; the line says it.
+        let lamps = self.plate_view().is_some().then_some(self.edit.lamps);
+        let mut hover = String::from(
+            "The single filter grade this pair of exposures equals (by its ISO range), and the scene \
+             stops between the paper's first tone and its near-black. The two exposures themselves \
+             are in the recipe file.",
+        );
+        if lamps.is_some() {
+            hover.push_str(
+                " R and B are the projector's lamps under this line: the stops added to the red and \
+                 to the blue positive.",
+            );
+        }
         ui.add(
             egui::Label::new(
-                RichText::new(format!(
-                    "≈ grade {} · {:.1} stops of scene",
-                    paper::grade_label(curve.grade()),
+                RichText::new(grade_line(
+                    &paper::grade_label(curve.grade()),
                     curve.scene_range_stops(),
+                    lamps,
                 ))
                 .weak(),
             )
             .wrap_mode(egui::TextWrapMode::Extend),
         )
-        .on_hover_text(
-            "The single filter grade this pair of exposures equals (by its ISO range), and the scene \
-             stops between the paper's first tone and its near-black. The two exposures themselves \
-             are in the recipe file.",
-        );
-        if self.plate_view().is_some() {
+        .on_hover_text(hover);
+        if lamps.is_some() {
             self.lamp_bars(ui, width);
         }
         if self.edit.recipe.place != 0.0 {
@@ -6154,6 +6181,8 @@ impl App {
         let lamps = [red.clamp(-LAMP_LIMIT, LAMP_LIMIT), blue.clamp(-LAMP_LIMIT, LAMP_LIMIT)];
         if lamps != self.edit.lamps {
             self.edit.lamps = lamps;
+            // The line over the bars was written before they moved.
+            ui.ctx().request_repaint();
         }
     }
 
@@ -8902,11 +8931,33 @@ struct Docks {
     stage: Rect,
 }
 
+/// The line under the paper strip: the grade the pair of exposures equals
+/// and the scene it holds. For a plate the two lamps follow, red and
+/// blue, in stops.
+fn grade_line(grade: &str, scene_stops: f64, lamps: Option<[f64; 2]>) -> String {
+    let mut line = format!("≈ grade {grade} · {scene_stops:.1} stops of scene");
+    if let Some([red, blue]) = lamps {
+        line.push_str(&format!(" · R {} · B {}", lamp_stops(red), lamp_stops(blue)));
+    }
+    line
+}
+
+/// A lamp's stops as the line writes them: with its sign off zero, bare
+/// at zero.
+fn lamp_stops(v: f64) -> String {
+    if v.abs() < 0.005 {
+        "0.00".to_owned()
+    } else {
+        format!("{v:+.2}")
+    }
+}
+
 /// Width of the side panels, points.
 const PANEL_W: f32 = 318.0;
 /// Width the enlarger controls are drawn at. The glass may be narrower
-/// and then clips them. Nothing in the enlarger wraps to fit.
-fn enlarger_content_width(ui: &egui::Ui) -> f32 {
+/// and then clips them. Nothing in the enlarger wraps to fit. `plate`:
+/// the process is the three-colour plate.
+fn enlarger_content_width(ui: &egui::Ui, plate: bool) -> f32 {
     let body = egui::TextStyle::Body.resolve(ui.style());
     let paint =
         |text: &str| ui.painter().layout_no_wrap(text.to_owned(), body.clone(), Color32::WHITE).size().x;
@@ -8914,7 +8965,15 @@ fn enlarger_content_width(ui: &egui::Ui) -> f32 {
     let labels: Vec<&str> =
         std::iter::once(MIX_NATIVE).chain(ColorFilter::ALL.into_iter().map(filter_short)).collect();
     let strip = filter_strip::min_width(ui, &labels);
-    grade.max(strip)
+    if !plate {
+        return grade.max(strip);
+    }
+    let grade = paint(&grade_line("00", 10.0, Some([-LAMP_LIMIT, -LAMP_LIMIT])));
+    // The plate's strip stands where the mix stands and holds more words:
+    // at least the room each of them needs.
+    let sets: Vec<String> = PlateFilters::ALL.into_iter().map(|f| capitalise(f.name())).collect();
+    let sets: Vec<&str> = sets.iter().map(String::as_str).collect();
+    grade.max(strip).max(filter_strip::fitted_min_width(ui, &sets))
 }
 
 /// The first field of the monochrome mix: the Bayer luminance. The others
@@ -9597,6 +9656,34 @@ fn help_toggled(help: bool, picture: bool, window: bool) -> (bool, bool) {
 }
 
 #[cfg(test)]
+mod grade_line_tests {
+    use super::grade_line;
+
+    #[test]
+    fn the_monochrome_line_is_the_grade_and_the_scene() {
+        assert_eq!(grade_line("2", 5.23, None), "≈ grade 2 · 5.2 stops of scene");
+    }
+
+    /// The lamps stand on twelfths of a stop: a sign off zero, none at it,
+    /// and no "-0.00" for a value that rounds there.
+    #[test]
+    fn a_plate_has_its_two_lamps_after_them() {
+        assert_eq!(
+            grade_line("2½", 5.2, Some([0.25, -1.0 / 12.0])),
+            "≈ grade 2½ · 5.2 stops of scene · R +0.25 · B -0.08"
+        );
+        assert_eq!(
+            grade_line("00", 9.0, Some([0.0, -0.001])),
+            "≈ grade 00 · 9.0 stops of scene · R 0.00 · B 0.00"
+        );
+        assert_eq!(
+            grade_line("5", 3.1, Some([-2.0, 2.0])),
+            "≈ grade 5 · 3.1 stops of scene · R -2.00 · B +2.00"
+        );
+    }
+}
+
+#[cfg(test)]
 mod guide_tests {
     use super::{guide_stands, help_toggled};
 
@@ -9677,7 +9764,7 @@ mod key_tests {
             });
         }
         let mut seen = (false, false);
-        let _ = ctx.run_ui(input, |ui| {
+        let mut output = ctx.run_ui(input, |ui| {
             let field = ui.add(egui::DragValue::new(value));
             if key.is_none() {
                 field.request_focus();
@@ -9686,6 +9773,8 @@ mod key_tests {
             let left = key.is_some_and(|key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key)));
             seen = (typing, left);
         });
+        // The test has no renderer. The font atlas is left unapplied on purpose.
+        output.textures_delta.clear();
         seen
     }
 
@@ -9708,12 +9797,14 @@ mod key_tests {
             let screen_rect = Some(Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(400.0, 300.0)));
             let input = egui::RawInput { events, time: Some(time), screen_rect, ..Default::default() };
             let mut seen = (false, None, None);
-            let _ = ctx.run_ui(input, |ui| {
+            let mut output = ctx.run_ui(input, |ui| {
                 let stage = Rect::from_min_size(pos2(20.0, 20.0), egui::vec2(300.0, 200.0));
                 let response = ui.allocate_rect(stage, Sense::click_and_drag());
                 let origin = ui.input(|i| i.pointer.press_origin());
                 seen = (response.double_clicked(), origin, response.interact_pointer_pos());
             });
+            // The test has no renderer. The font atlas is left unapplied on purpose.
+            output.textures_delta.clear();
             seen
         };
         frame(vec![Event::PointerMoved(at)]);
@@ -9760,7 +9851,7 @@ mod key_tests {
                 });
             }
             let mut seen = (false, false);
-            let _ = ctx.run_ui(input, |ui| {
+            let mut output = ctx.run_ui(input, |ui| {
                 let list = egui::ComboBox::from_id_salt("sheet")
                     .selected_text("8×10")
                     .show_ui(ui, |ui| {
@@ -9773,6 +9864,8 @@ mod key_tests {
                 let left = key.is_some_and(|key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key)));
                 seen = (egui::Popup::is_any_open(ui.ctx()), left);
             });
+            // The test has no renderer. The font atlas is left unapplied on purpose.
+            output.textures_delta.clear();
             seen
         };
         assert_eq!(frame(None, true), (true, false));

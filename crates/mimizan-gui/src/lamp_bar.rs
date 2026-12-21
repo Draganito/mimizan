@@ -3,7 +3,8 @@
 //! says nothing: the mark at the middle is zero, the handle stands on
 //! the stops the lamp is at, the letter at the left edge, in the lamp's
 //! colour, says which lamp. What the lamp does to the colour is in the
-//! picture. A click or a drag puts the handle there; the wheel is a
+//! picture, and its stops are written in the line over the bars, after
+//! the grade. A click or a drag puts the handle there; the wheel is a
 //! twelfth a notch; a double click is zero, and a second one brings the
 //! lamp back, this picture's lamp. The frame is amber off zero, as the
 //! paper strip's is.
@@ -232,12 +233,14 @@ mod tests {
             *time += 0.02;
             let screen_rect = Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 300.0)));
             let input = egui::RawInput { events, time: Some(*time), screen_rect, ..Default::default() };
-            let _ = ctx.run_ui(input, |ui| {
+            let mut output = ctx.run_ui(input, |ui| {
                 let bar = Rect::from_min_size(pos2(10.0, 8.0), vec2(300.0, BAR_H));
                 ui.scope_builder(egui::UiBuilder::new().max_rect(bar), |ui| {
                     lamp_bar(ui, Id::new(picture), Lamp::Red, v, 300.0)
                 });
             });
+            // The test has no renderer. The font atlas is left unapplied on purpose.
+            output.textures_delta.clear();
         }
     }
 

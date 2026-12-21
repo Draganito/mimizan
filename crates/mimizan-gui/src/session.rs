@@ -283,13 +283,15 @@ impl Session {
     }
 
     /// The three taking filters `p` asks for, in front of `base` (the
-    /// Wratten set filters the panchromatic mix; the camera set needs the
-    /// file's matrix and takes the channels as they are without one).
+    /// Wratten set filters the panchromatic mix; the camera set and the
+    /// looks need the file's matrix and take the channels as they are
+    /// without one).
     pub fn plate_weights(&self, p: &PlateParams, base: Weights) -> mimizan_core::Result<PlateWeights> {
         PlateWeights::resolve(p, base, self.frame.xyz_to_cam.as_ref())
     }
 
-    /// The file carries a colour matrix, so the camera set is colorimetric.
+    /// The file carries a colour matrix, so the camera set is colorimetric
+    /// and the looks have it to stand on.
     pub fn has_colour_matrix(&self) -> bool {
         self.frame.xyz_to_cam.is_some()
     }

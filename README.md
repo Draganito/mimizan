@@ -14,7 +14,7 @@ Don’t worry — that’s really just brightness and contrast. Click and drag i
 
 You can crop, straighten, and dodge and burn. I do all of that in the darkroom too.
 
-I included three taking filters with the enlarger. *Camera* is the manufacturer’s matrix. *Channels* is neutral. *Wratten* stands in for the old filters.
+I included three taking filters with the enlarger. *Camera* is the manufacturer’s matrix. *Channels* is neutral. *Wratten* stands in for the old filters. On top of *Camera* there are five looks: *Standard*, *Vivid*, *Documentary*, *Album*, and *Bleach*.
 
 With Mimizan Bayer, I start by separating the sensor image into sharp luminance and soft color components. It is the first app that does this, instead of guessing missing colors at every pixel like conventional software does.
 
@@ -49,19 +49,19 @@ I made it for photographs that should look naturally analog. A product shot, or 
 I publish the builds on the [releases page](https://github.com/Draganito/mimizan/releases).
 
 **Debian and Ubuntu**  
-[mimizan_0.99.28-1_amd64.deb](https://github.com/Draganito/mimizan/releases/download/v0.99.28/mimizan_0.99.28-1_amd64.deb)
+[mimizan_0.99.29-1_amd64.deb](https://github.com/Draganito/mimizan/releases/download/v0.99.29/mimizan_0.99.29-1_amd64.deb)
 
 ```bash
-sudo apt install ./mimizan_0.99.28-1_amd64.deb
+sudo apt install ./mimizan_0.99.29-1_amd64.deb
 ```
 
 **Windows, 64-bit Intel and AMD**  
-[mimizan-0.99.28-x86_64-windows.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.28/mimizan-0.99.28-x86_64-windows.zip)  
+[mimizan-0.99.29-x86_64-windows.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.29/mimizan-0.99.29-x86_64-windows.zip)  
 
 Unzip it and start `mimizan-gui.exe`. Leave `cameras` and `look` next to the program. An unsigned download asks SmartScreen for confirmation. A signed build is on the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5). It is this program without the loupe and without those six demosaicers.
 
 **Apple silicon**  
-[mimizan-0.99.28-aarch64-macos.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.28/mimizan-0.99.28-aarch64-macos.zip)  
+[mimizan-0.99.29-aarch64-macos.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.29/mimizan-0.99.29-aarch64-macos.zip)  
 
 Unzip it and open `Mimizan Lab.app`. The first launch is a right-click and Open. If macOS says the app is damaged, it is blocking the unsigned download. Open a terminal next to the unzipped app and run:
 

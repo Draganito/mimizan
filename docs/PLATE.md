@@ -65,6 +65,18 @@ triples, each summing to one so grey gives three equal plates:
 - `channels`: the balanced channels as they are, what the Library of
   Congress does. The fake-Bayer bench uses it, since the truth there is the
   picture itself and there is no camera.
+- Five looks: `standard`, `vivid`, `documentary`, `album`, `bleach`. A look is
+  the camera set with a fixed table in front of it: the matrix gives
+  linear sRGB, the table (3×3, every row summing to one) re-weights it,
+  and the result is stated in the output primaries, so a look is the same
+  colours through sRGB and through Adobe RGB. `standard` is the everyday
+  palette, fuller than the matrix alone; `vivid` is strong, saturated
+  colour; `documentary` is quiet colour, blue and green held back; `album` is the palette of a
+  print from colour negative film, blue towards cyan and green cooler;
+  `bleach` takes most of the colour out. They are three weight triples
+  like the other sets and nothing else: grey stays grey, and the contrast
+  is the paper's. Without a matrix in the file a look takes the channels,
+  as `camera` does.
 
 The white balance before the separation stays what it was: it is the ratio
 of the three exposure times. It also sets where each channel clips. A
@@ -133,6 +145,7 @@ blue positive, the lamps of the projector; it is the only colour control.
 ```bash
 mimizan negative photo.nef -o photo_plate.tif --plate            # camera filters
 mimizan negative photo.nef -o photo_plate.tif --plate wratten
+mimizan negative photo.nef -o photo_plate.tif --plate documentary  # a look on the camera filters
 mimizan print photo_plate.tif -o photo_colour.tif --paper 0,0 --size 30x40cm
 mimizan print photo_plate.tif -o photo_colour.tif --paper 0,-0.5 --lamp 0.1,-0.1
 ```
@@ -146,7 +159,7 @@ P. The choice is the darkroom's, not the file's: the strip shows the folder
 as slides, the Enlarger shows the taking filters and the primaries where
 the monochrome mix stands (the Wratten set keeps the mix beside it, since
 it follows it), the two lamps follow the paper's two exposures as sliders
-in stops, the Print window names the RGB file and its profile, and the next
+in stops, with their values in the line under the paper, the Print window names the RGB file and its profile, and the next
 file opens in the same process. It is a re-mix, not a re-development: the
 separation stays, the picture turns to colour at once, in the fitted view,
 at 100 % and in the print box, all through the same table as the grey. The

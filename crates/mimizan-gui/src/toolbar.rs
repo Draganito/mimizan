@@ -345,11 +345,13 @@ mod tests {
             time += 0.02;
             let screen_rect = Some(Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(400.0, 300.0)));
             let input = egui::RawInput { events, time: Some(time), screen_rect, ..Default::default() };
-            let _ = ctx.run_ui(input, |ui| {
+            let mut output = ctx.run_ui(input, |ui| {
                 let chip = ui.add_enabled(enabled, Chip::tool("Crop", Icon::Crop, false));
                 assert!(chip.rect.contains(at), "the press is not on the chip: {:?}", chip.rect);
                 clicked |= chip.clicked();
             });
+            // The test has no renderer. The font atlas is left unapplied on purpose.
+            output.textures_delta.clear();
         }
         clicked
     }
@@ -365,7 +367,7 @@ mod tests {
     #[test]
     fn a_chip_is_drawn_as_wide_as_it_says() {
         let ctx = egui::Context::default();
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
             let bare = Chip::action("Cancel").width(ui);
             let keyed = Chip::action("Cancel").key(Some("Esc")).width(ui);
             assert!(keyed > bare);
@@ -391,5 +393,7 @@ mod tests {
                 ui.add(Chip::keep("keep").icon(icon));
             }
         });
+        // The test has no renderer. The font atlas is left unapplied on purpose.
+        output.textures_delta.clear();
     }
 }

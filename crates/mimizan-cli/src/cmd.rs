@@ -51,7 +51,7 @@ pub struct NegativeArgs {
     pub dng: bool,
 }
 
-/// `camera`, `wratten` or `channels`.
+/// `camera`, `wratten`, `channels` or one of the looks.
 pub fn parse_plate_filters(s: &str) -> Result<PlateFilters> {
     PlateFilters::parse(s).ok_or_else(|| {
         let names: Vec<&str> = PlateFilters::ALL.iter().map(|f| f.name()).collect();

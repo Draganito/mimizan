@@ -3,7 +3,7 @@
 **The Mimizan Bayer algorithm — a complete description**
 
 Dragan Bojovic, December 2026. Version of record for the separation,
-as of Mimizan Lab 0.99.28 (`github.com/Draganito/mimizan`,
+as of Mimizan Lab 0.99.29 (`github.com/Draganito/mimizan`,
 GPL-3.0-or-later). A Bayer file opens on the default bands. The
 pixel-sharp bands remain the other set. The figures of §7 are the
 default set. Where this text and the code disagree, the code and its
@@ -1090,7 +1090,8 @@ pixel a weighted sum of measured photosites, the three in register by
 construction. Three such mixes through a set of taking filters (the
 camera's matrix towards the output primaries, inverted and row-normalised;
 or Wratten 25/58/47 in front of the panchromatic emulsion, the camera
-file's response or the native one, never the mix; or the bare channels), printed through one paper with one pair of exposures and three
+file's response or the native one, never the mix; or the bare channels;
+or one of five looks, the camera's set with a fixed table in front of it), printed through one paper with one pair of exposures and three
 lamps, are Prokudin-Gorsky's additive process on the separation. No
 demosaicing enters; the drawing of the colour print is the drawing of the
 negative, and the colour resolves to the carriers' band limit, about
@@ -1219,7 +1220,11 @@ The means of the other eleven are not in this record.
   camera channel sees the output white as 1 (the as-shot balance of §3.5
   therefore stays the only white balance); `wratten` multiplies the
   panchromatic weights by the transmissions of Wratten 25/58/47; `channels`
-  is the identity. Without a camera matrix `camera` falls back to
+  is the identity. The looks `standard`, `vivid`, `documentary`, `album` and
+  `bleach` are `camera` in linear sRGB with a fixed 3×3 table in front of
+  it, every row summing to one, stated in the output primaries and
+  row-normalised again; they are weights like the others, and grey stays
+  grey. Without a camera matrix `camera` and the looks fall back to
   `channels`.
 - The plate file is one 16-bit linear grey TIFF with the three mixes
   stacked, blue, green, red from the top, in sensor orientation, and a
@@ -1428,11 +1433,13 @@ input:  raw CFA array, black/white levels, CFA phase (ε, a, b), as-shot WB
 10. out := L + (wG − wR − wB)·C1 + 2·(wR − wB)·C2              §5
 11. TIFF 16 bit linear grey + JSON description; mask sidecar   §6
 
-plate (--plate [camera|wratten|channels]):                     §7.3
+plate (--plate [camera|wratten|channels|<look>]):              §7.3
 12. W := filter rows w_R, w_G, w_B (camera: row-normalised
     (xyz_to_cam · rgb_to_xyz)⁻¹; wratten: Wratten 25/58/47 × emulsion (camera file's weights, else
     native);
-    channels: identity)
+    channels: identity;
+    look (standard|vivid|documentary|album|bleach): its table · camera
+    in sRGB, then into the output primaries)
 13. plate_c := step 10 with w := W_c, for c = R, G, B
 14. TIFF 16 bit linear grey, frames stacked B, G, R from the top,
     `plate` object in the JSON (order, frame height, filters, W)

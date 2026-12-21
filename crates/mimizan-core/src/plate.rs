@@ -23,6 +23,11 @@
 //! * [`PlateFilters::Channels`]: the balanced sensor channels as they are,
 //!   which is how the Library of Congress composites the plates: each
 //!   frame straight into one channel.
+//! * Five looks ([`PlateFilters::LOOKS`]): the camera set with a fixed
+//!   table in front of it, which re-weights the colour the matrix gives.
+//!   From the fullest palette to nearly none: vivid, standard,
+//!   documentary, album, bleach. A look is three weight triples like the
+//!   others and nothing else: no curve of its own, and grey stays grey.
 //!
 //! A plate the weights drive below no light is brought back to none, and
 //! the other two give up the same share, so the hue stays and the light
@@ -55,22 +60,87 @@ pub enum PlateFilters {
     Wratten,
     /// The balanced channels as they are.
     Channels,
+    /// Look: the everyday palette, fuller than the matrix alone.
+    Standard,
+    /// Look: strong, saturated colour.
+    Vivid,
+    /// Look: quiet colour, blue and green held back.
+    Documentary,
+    /// Look: the palette of a print from colour negative film. Blue turns
+    /// towards cyan, green cools, the colours stand closer together.
+    Album,
+    /// Look: most of the colour taken out, as a bleach bypass leaves it.
+    Bleach,
 }
 
 impl PlateFilters {
-    pub const ALL: [PlateFilters; 3] = [PlateFilters::Camera, PlateFilters::Wratten, PlateFilters::Channels];
+    pub const ALL: [PlateFilters; 8] = [
+        PlateFilters::Camera,
+        PlateFilters::Wratten,
+        PlateFilters::Channels,
+        PlateFilters::Standard,
+        PlateFilters::Vivid,
+        PlateFilters::Documentary,
+        PlateFilters::Album,
+        PlateFilters::Bleach,
+    ];
+
+    /// The sets that are a look ([`PlateFilters::look`]).
+    pub const LOOKS: [PlateFilters; 5] = [
+        PlateFilters::Standard,
+        PlateFilters::Vivid,
+        PlateFilters::Documentary,
+        PlateFilters::Album,
+        PlateFilters::Bleach,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             PlateFilters::Camera => "camera",
             PlateFilters::Wratten => "wratten",
             PlateFilters::Channels => "channels",
+            PlateFilters::Standard => "standard",
+            PlateFilters::Vivid => "vivid",
+            PlateFilters::Documentary => "documentary",
+            PlateFilters::Album => "album",
+            PlateFilters::Bleach => "bleach",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
         let k = s.trim().to_ascii_lowercase();
         Self::ALL.iter().copied().find(|f| k == f.name())
+    }
+
+    /// A look's table, `None` for the three sets that are not one. It
+    /// stands in front of the camera set and re-weights the linear sRGB
+    /// the matrix gives: rows by output channel R, G, B, each
+    /// `[w_R, w_G, w_B]` summing to one, so a grey is left as it is.
+    pub fn look(self) -> Option<[[f64; 3]; 3]> {
+        match self {
+            PlateFilters::Camera | PlateFilters::Wratten | PlateFilters::Channels => None,
+            PlateFilters::Standard => {
+                Some([[1.281, -0.451, 0.170], [0.040, 0.776, 0.184], [0.065, -0.230, 1.165]])
+            }
+            PlateFilters::Vivid => {
+                Some([[1.446, -0.490, 0.044], [-0.021, 1.034, -0.013], [0.005, -0.381, 1.376]])
+            }
+            PlateFilters::Documentary => {
+                Some([[1.127, -0.215, 0.088], [0.107, 0.697, 0.196], [0.112, -0.050, 0.938]])
+            }
+            PlateFilters::Album => {
+                Some([[1.056, -0.277, 0.221], [0.113, 0.597, 0.290], [-0.040, 0.253, 0.787]])
+            }
+            PlateFilters::Bleach => {
+                Some([[0.564, 0.221, 0.215], [0.137, 0.617, 0.246], [0.154, 0.254, 0.592]])
+            }
+        }
+    }
+
+    /// The set is built on the file's colour matrix: the camera set and
+    /// every look. Without a matrix in the file the channels are taken.
+    pub fn needs_matrix(self) -> bool {
+        self == PlateFilters::Camera || self.look().is_some()
     }
 }
 
@@ -157,8 +227,8 @@ pub struct PlateParams {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PlateWeights {
     pub rows: [[f64; 3]; 3],
-    /// Which set the rows came from (`Camera` becomes `Channels` when the
-    /// file has no matrix).
+    /// Which set the rows came from (a set built on the camera's matrix
+    /// becomes `Channels` when the file has none).
     pub filters: PlateFilters,
 }
 
@@ -248,20 +318,39 @@ impl PlateWeights {
         Ok(Self { rows, filters: PlateFilters::Camera })
     }
 
+    /// A look: its table in front of the camera set. The matrix gives
+    /// linear sRGB, the table re-weights it, and the result is stated in
+    /// the primaries of `space`, so a look is the same colours whichever
+    /// primaries the plate is projected through. The rows sum to one.
+    pub fn look(filters: PlateFilters, xyz_to_cam: &[[f64; 3]; 3], space: PlateSpace) -> Result<Self> {
+        let table =
+            filters.look().ok_or_else(|| Error::Invalid(format!("{} is not a look", filters.name())))?;
+        let camera = Self::camera(xyz_to_cam, PlateSpace::Srgb)?;
+        let mut rows = mat_mul(&table, &camera.rows);
+        if space != PlateSpace::Srgb {
+            let xyz_to_space = mat_inv(&space.rgb_to_xyz())
+                .ok_or_else(|| Error::Invalid(format!("the primaries of {} are singular", space.name())))?;
+            let srgb_to_space = mat_mul(&xyz_to_space, &PlateSpace::Srgb.rgb_to_xyz());
+            rows = mat_mul(&srgb_to_space, &rows);
+        }
+        normalise_rows(&mut rows)?;
+        Ok(Self { rows, filters })
+    }
+
     /// The set `p` asks for. `base` is the panchromatic emulsion the
     /// Wratten set filters (`pipeline::plate_base`); `xyz_to_cam` the
-    /// file's matrix, if any.
+    /// file's matrix, if any. A set built on the matrix takes the
+    /// channels as they are when the file has none.
     pub fn resolve(p: &PlateParams, base: Weights, xyz_to_cam: Option<&[[f64; 3]; 3]>) -> Result<Self> {
-        match p.filters {
-            PlateFilters::Channels => Ok(Self::channels()),
-            PlateFilters::Wratten => Self::wratten(base),
-            PlateFilters::Camera => match xyz_to_cam {
-                Some(m) => Self::camera(m, p.space),
-                None => {
-                    tracing::warn!("no colour matrix in the file: the plate takes the channels as they are");
-                    Ok(Self::channels())
-                }
-            },
+        match (p.filters, xyz_to_cam) {
+            (PlateFilters::Channels, _) => Ok(Self::channels()),
+            (PlateFilters::Wratten, _) => Self::wratten(base),
+            (PlateFilters::Camera, Some(m)) => Self::camera(m, p.space),
+            (look, Some(m)) => Self::look(look, m, p.space),
+            (_, None) => {
+                tracing::warn!("no colour matrix in the file: the plate takes the channels as they are");
+                Ok(Self::channels())
+            }
         }
     }
 
@@ -471,12 +560,18 @@ mod tests {
         // Nikon Z f, D65 matrix as rawler's camera table states it, rows R, G, B.
         let m = [[1.1607, -0.4491, -0.0977], [-0.4522, 1.246, 0.2304], [-0.0458, 0.1519, 0.7616]];
         let base = Weights { r: 0.171, g: 0.489, b: 0.340 };
-        for w in [
+        let mut sets = vec![
             PlateWeights::channels(),
             PlateWeights::wratten(base).unwrap(),
             PlateWeights::camera(&m, PlateSpace::AdobeRgb).unwrap(),
             PlateWeights::camera(&m, PlateSpace::Srgb).unwrap(),
-        ] {
+        ];
+        for look in PlateFilters::LOOKS {
+            for space in PlateSpace::ALL {
+                sets.push(PlateWeights::look(look, &m, space).unwrap());
+            }
+        }
+        for w in sets {
             for row in w.rows {
                 assert!((row.iter().sum::<f64>() - 1.0).abs() < 1e-9, "{:?}", w.filters);
             }
@@ -564,6 +659,96 @@ mod tests {
         let w = PlateWeights::camera(&m, PlateSpace::AdobeRgb).unwrap();
         assert!((0..3).all(|i| w.rows[i][i] > 1.0), "{:?}", w.rows);
         assert!(mat_inv(&[[1.0, 2.0, 3.0], [2.0, 4.0, 6.0], [0.0, 0.0, 1.0]]).is_none());
+    }
+
+    /// Chroma of a linear RGB triple against its own mean, as a share of it.
+    fn colourfulness(p: [f64; 3]) -> f64 {
+        let mean = (p[0] + p[1] + p[2]) / 3.0;
+        p.iter().map(|v| (v - mean).abs()).fold(0.0, f64::max) / mean
+    }
+
+    fn apply(rows: &[[f64; 3]; 3], p: [f64; 3]) -> [f64; 3] {
+        rows.map(|r| r[0] * p[0] + r[1] * p[1] + r[2] * p[2])
+    }
+
+    #[test]
+    fn a_look_is_its_table_in_front_of_the_camera_set() {
+        // A camera whose channels are the sRGB primaries: the camera set is
+        // the identity, and the look is its table.
+        let srgb_camera = mat_inv(&PlateSpace::Srgb.rgb_to_xyz()).unwrap();
+        for look in PlateFilters::LOOKS {
+            let table = look.look().unwrap();
+            for row in table {
+                assert!((row.iter().sum::<f64>() - 1.0).abs() < 1e-12, "{look:?}");
+            }
+            let w = PlateWeights::look(look, &srgb_camera, PlateSpace::Srgb).unwrap();
+            assert_eq!(w.filters, look);
+            for i in 0..3 {
+                for j in 0..3 {
+                    assert!((w.rows[i][j] - table[i][j]).abs() < 1e-6, "{look:?} {:?}", w.rows);
+                }
+            }
+            // Through Adobe RGB the plate holds other numbers and the same
+            // colours: both stand for one XYZ.
+            let adobe = PlateWeights::look(look, &srgb_camera, PlateSpace::AdobeRgb).unwrap();
+            let patch = [0.5, 0.25, 0.1];
+            let xyz_srgb = apply(&PlateSpace::Srgb.rgb_to_xyz(), apply(&w.rows, patch));
+            let xyz_adobe = apply(&PlateSpace::AdobeRgb.rgb_to_xyz(), apply(&adobe.rows, patch));
+            for k in 0..3 {
+                assert!((xyz_srgb[k] - xyz_adobe[k]).abs() < 1e-5, "{look:?} {xyz_srgb:?} {xyz_adobe:?}");
+            }
+        }
+        for set in [PlateFilters::Camera, PlateFilters::Wratten, PlateFilters::Channels] {
+            assert!(set.look().is_none());
+            assert!(PlateWeights::look(set, &srgb_camera, PlateSpace::Srgb).is_err());
+        }
+        assert!(PlateFilters::Camera.needs_matrix() && PlateFilters::Vivid.needs_matrix());
+        assert!(!PlateFilters::Wratten.needs_matrix() && !PlateFilters::Channels.needs_matrix());
+    }
+
+    #[test]
+    fn the_looks_run_from_full_colour_to_nearly_none() {
+        // The Z f matrix; an orange, a green and a blue as the balanced
+        // channels hold them.
+        let m = [[1.1607, -0.4491, -0.0977], [-0.4522, 1.246, 0.2304], [-0.0458, 0.1519, 0.7616]];
+        let rows = |f: PlateFilters| PlateWeights::look(f, &m, PlateSpace::Srgb).unwrap().rows;
+        for patch in [[0.5, 0.35, 0.2], [0.25, 0.45, 0.2], [0.2, 0.3, 0.5]] {
+            let c = |f: PlateFilters| colourfulness(apply(&rows(f), patch));
+            assert!(c(PlateFilters::Vivid) > c(PlateFilters::Standard), "{patch:?}");
+            assert!(c(PlateFilters::Standard) > c(PlateFilters::Documentary), "{patch:?}");
+            assert!(c(PlateFilters::Documentary) > c(PlateFilters::Bleach), "{patch:?}");
+            assert!(c(PlateFilters::Album) > c(PlateFilters::Bleach), "{patch:?}");
+        }
+    }
+
+    #[test]
+    fn a_set_built_on_the_matrix_takes_the_channels_without_one() {
+        let base = Weights::default();
+        for filters in PlateFilters::ALL {
+            let p = PlateParams { filters, space: PlateSpace::Srgb };
+            let w = PlateWeights::resolve(&p, base, None).unwrap();
+            if filters.needs_matrix() {
+                assert_eq!(w, PlateWeights::channels(), "{filters:?}");
+            } else {
+                assert_eq!(w.filters, filters);
+            }
+        }
+        let m = [[1.1607, -0.4491, -0.0977], [-0.4522, 1.246, 0.2304], [-0.0458, 0.1519, 0.7616]];
+        for filters in PlateFilters::ALL {
+            let p = PlateParams { filters, space: PlateSpace::AdobeRgb };
+            assert_eq!(PlateWeights::resolve(&p, base, Some(&m)).unwrap().filters, filters);
+        }
+    }
+
+    /// A recipe holds the set by the name the command line takes.
+    #[test]
+    fn every_set_has_one_name_in_the_recipe_and_on_the_command_line() {
+        for filters in PlateFilters::ALL {
+            let json = serde_json::to_string(&filters).unwrap();
+            assert_eq!(json, format!("\"{}\"", filters.name()));
+            assert_eq!(serde_json::from_str::<PlateFilters>(&json).unwrap(), filters);
+            assert_eq!(PlateFilters::parse(filters.name()), Some(filters));
+        }
     }
 
     #[test]
