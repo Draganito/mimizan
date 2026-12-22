@@ -5562,7 +5562,10 @@ impl App {
             Some(FilmKind::BlackAndWhite) => "black-and-white",
             Some(FilmKind::Colour) => "colour",
         };
-        ui.horizontal(|ui| {
+        // The row is longer than a narrow panel: it wraps, a whole label or
+        // button at a time.
+        ui.horizontal_wrapped(|ui| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             egui::ComboBox::from_id_salt("film").selected_text(label(self.film_choice)).show_ui(ui, |ui| {
                 ui.selectable_value(&mut self.film_choice, None, label(None))
                     .on_hover_text("The file is a picture of the scene.");
