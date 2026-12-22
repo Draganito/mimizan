@@ -21,14 +21,17 @@
 //!   its photosite is full and a burnt-out one reads, is a denser negative
 //!   and prints lighter than the clip, towards the paper's white. More
 //!   time brings it back, as a sky is burnt in.
-//! * Each pass exposes one emulsion component. The hard pass (filter 5) is a
-//!   normal CDF in log exposure, `b = Φ((log₁₀E − μ)/σ)`, its width `σ` from
-//!   the ISO range [`ISO_R_HARD`]. The soft pass (filter 00) is the measured
-//!   grade-00 curve of Ilford Multigrade RC Deluxe: the logit fitted to the
-//!   separated stroke of the datasheet, and below that stroke a toe laid so
-//!   the ISO range is [`ISO_R_SOFT`] (0.04 above base to 90 % of Dmax). Both
-//!   are speed-matched: each pass alone at `t = 0` puts the grey card at the
-//!   ISO speed point, [`SPEED_DENSITY`] above base.
+//! * Each pass exposes one emulsion component, and each component is a curve
+//!   of the data sheet of Ilford Multigrade RC Deluxe: the soft pass (filter
+//!   00) is the chart's grade 00, the hard pass (filter 5) its grade 5
+//!   ([`multigrade`]). A curve is the silver fraction against log exposure:
+//!   the chart's density, from its base to its plateau. Below the first
+//!   tone the chart shows clear of its base line the foot goes on as a
+//!   straight line in the logit. Each curve lies on the exposure axis so
+//!   that its ISO range is the paper's, [`ISO_R_SOFT`] and [`ISO_R_HARD`]
+//!   (0.04 above base to 90 % of Dmax); the charts' own ranges are within
+//!   2 % of those. Both are speed-matched: each pass alone at `t = 0` puts
+//!   the grey card at the ISO speed point, [`SPEED_DENSITY`] above base.
 //! * The two passes share the silver: `D/Dmax = 1 − (1 − a)(1 − b)`. The
 //!   soft pass, with its long toe, is what the highlights see first; the
 //!   hard pass, steep, is what fills the shadows. That is the darkroom's
@@ -42,13 +45,17 @@
 //! (a textured white, Zone VIII), solved once from the constants. The user
 //! only ever moves the two times from there.
 
+mod multigrade;
+
+use multigrade::Chart;
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
 /// Maximum reflection density of the paper above its base (glossy RC).
 pub const DMAX: f64 = 2.0;
 /// ISO range of the soft component (grade 00 of Ilford Multigrade RC Deluxe)
-/// and of the hard one (grade 5), as `100 · Δlog₁₀E`.
+/// and of the hard one (grade 5), as `100 · Δlog₁₀E`: the ranges the data
+/// sheet gives, to the ten it gives them in.
 pub const ISO_R_SOFT: f64 = 160.0;
 pub const ISO_R_HARD: f64 = 50.0;
 /// Straight-line gamma of the negative at normal development.
@@ -77,125 +84,124 @@ pub const PAPER_NAME: &str = "multigrade";
 const LOG10_2: f64 = std::f64::consts::LOG10_2;
 const GREY: f64 = crate::zone::GRAY_CARD;
 
-/// Standard normal CDF.
-#[inline]
-fn phi(x: f64) -> f64 {
-    0.5 * libm::erfc(-x / std::f64::consts::SQRT_2)
+/// One emulsion component: the silver fraction against log₁₀ exposure, a
+/// curve of the data sheet ([`multigrade`]) laid on the paper's exposure
+/// axis.
+#[derive(Debug)]
+struct Emulsion {
+    /// log₁₀ exposure of the first entry.
+    start: f64,
+    /// log₁₀ exposure from one entry to the next.
+    step: f64,
+    /// The fraction at each entry: 1 at the last, the plateau.
+    fraction: Vec<f64>,
+    /// The slope of the fraction at each entry, per step.
+    slope: Vec<f64>,
+    /// The logit of the fraction at the first entry.
+    foot_logit: f64,
+    /// The slope of that logit below the first entry, per unit of log₁₀
+    /// exposure.
+    foot_slope: f64,
 }
 
-/// Its inverse, by bisection (only used for the constants).
-fn probit(p: f64) -> f64 {
-    let (mut lo, mut hi) = (-12.0, 12.0);
-    for _ in 0..200 {
-        let mid = 0.5 * (lo + hi);
-        if phi(mid) < p {
-            lo = mid;
-        } else {
-            hi = mid;
+impl Emulsion {
+    /// The curve on the chart's own axis. The fraction is the density
+    /// between the base and the plateau. Between the entries it is a cubic
+    /// that rises wherever they do (Fritsch and Carlson) and arrives level
+    /// at the plateau. Below the first entry the chart has less than a
+    /// stroke's width between the curve and its base line, and the logit
+    /// goes on in a straight line with the slope it has at that entry.
+    fn on_chart(chart: &Chart) -> Self {
+        let density = chart.density;
+        let top = density[density.len() - 1];
+        let fraction: Vec<f64> = density.iter().map(|&d| (d - chart.base) / (top - chart.base)).collect();
+        let rise = |i: usize| fraction[i + 1] - fraction[i];
+        let mut slope = vec![0.0; fraction.len()];
+        for (at, around) in slope[1..].iter_mut().zip(fraction.windows(3)) {
+            let (a, b) = (around[1] - around[0], around[2] - around[1]);
+            if a > 0.0 && b > 0.0 {
+                *at = 2.0 * a * b / (a + b);
+            }
+        }
+        let logit = |f: f64| (f / (1.0 - f)).ln();
+        let z = [logit(fraction[0]), logit(fraction[1]), logit(fraction[2])];
+        // The slope of the logit at the first entry, from the first three.
+        let per_step = 0.5 * (4.0 * z[1] - 3.0 * z[0] - z[2]);
+        // The cubic leaves the entry with the slope the foot arrives with.
+        slope[0] = (per_step * fraction[0] * (1.0 - fraction[0])).min(3.0 * rise(0));
+        Self {
+            start: chart.start,
+            step: chart.step,
+            fraction,
+            slope,
+            foot_logit: z[0],
+            foot_slope: per_step / chart.step,
         }
     }
-    0.5 * (lo + hi)
-}
 
-/// Logit of the measured grade-00 stroke, `z(h) = a + bh + ch² + dh³`.
-/// `h` counts half-stops of relative log exposure from 2.0 on that chart.
-const SOFT_A: f64 = -0.05416490427546971;
-const SOFT_B: f64 = 1.1447781589403825;
-const SOFT_C: f64 = 0.04294224462390111;
-const SOFT_D: f64 = 0.1770836763782222;
-/// The separated stroke. Left of this the grades share one line on the chart,
-/// so the toe is not a measurement.
-const SOFT_H1: f64 = -0.8533834586466166;
-const SOFT_H2: f64 = 2.048872180451122;
+    /// The chart's curve with its speed point, the fraction
+    /// [`SPEED_DENSITY`]/[`DMAX`], at the log₁₀ exposure `speed`, and the
+    /// exposure axis stretched about that point until the log exposure from
+    /// fraction [`R_LOW`] to [`R_HIGH`] is `iso_r`/100.
+    fn placed(chart: &Chart, speed: f64, iso_r: f64) -> Self {
+        let mut curve = Self::on_chart(chart);
+        let at_speed = curve.exposure_at(SPEED_DENSITY / DMAX);
+        let stretch = iso_r / 100.0 / (curve.exposure_at(R_HIGH) - curve.exposure_at(R_LOW));
+        curve.start = speed + (curve.start - at_speed) * stretch;
+        curve.step *= stretch;
+        curve.foot_slope /= stretch;
+        curve
+    }
 
-fn soft_cubic_z(h: f64) -> f64 {
-    SOFT_A + SOFT_B * h + SOFT_C * h * h + SOFT_D * h * h * h
-}
-
-fn soft_cubic_dz(h: f64) -> f64 {
-    SOFT_B + 2.0 * SOFT_C * h + 3.0 * SOFT_D * h * h
-}
-
-fn soft_cubic_f(h: f64) -> f64 {
-    let z = soft_cubic_z(h).clamp(-40.0, 40.0);
-    1.0 / (1.0 + (-z).exp())
-}
-
-/// `h` of the speed point and the quadratic coefficient of the toe, solved
-/// so the silver fraction is [`SPEED_DENSITY`]/[`DMAX`] at `h_speed` and the
-/// log exposure from fraction [`R_LOW`] to [`R_HIGH`] is [`ISO_R_SOFT`]/100.
-fn soft_anchors() -> (f64, f64) {
-    let h_at = |target: f64| {
-        let (mut lo, mut hi) = (SOFT_H1, SOFT_H2);
-        for _ in 0..80 {
+    /// The log₁₀ exposure that gives the fraction `f`, by bisection (only
+    /// used for the constants).
+    fn exposure_at(&self, f: f64) -> f64 {
+        let (mut lo, mut hi) = (self.start - 8.0, self.start + self.step * (self.fraction.len() - 1) as f64);
+        for _ in 0..200 {
             let mid = 0.5 * (lo + hi);
-            if soft_cubic_f(mid) < target {
+            if self.fraction(mid) < f {
                 lo = mid;
             } else {
                 hi = mid;
             }
         }
         0.5 * (lo + hi)
-    };
-    let h_speed = h_at(SPEED_DENSITY / DMAX);
-    let h_low = h_at(R_HIGH) - 2.0 * (ISO_R_SOFT / 100.0);
-    let u = h_low - SOFT_H1;
-    let z_low = (R_LOW / (1.0 - R_LOW)).ln();
-    let toe = (z_low - soft_cubic_z(SOFT_H1) - soft_cubic_dz(SOFT_H1) * u) / (u * u);
-    (h_speed, toe)
-}
-
-/// One emulsion component.
-#[derive(Clone, Copy, Debug)]
-enum Component {
-    /// Grade 5: a normal CDF in log₁₀ exposure. `mu` is its median.
-    Normal { mu: f64, sigma: f64 },
-    /// Grade 00: the measured curve. `mu` is the log₁₀ exposure of the speed
-    /// point, `h_speed` that point's chart coordinate, `toe` the quadratic
-    /// coefficient below the separated stroke.
-    Soft { mu: f64, h_speed: f64, toe: f64 },
-}
-
-/// Where the toe's quadratic turns: below this `u` it would rise again.
-/// A toe that keeps falling (`toe ≤ 0`) has no such point. Exposures
-/// that far under the stroke (some forty stops) only come from a dodge
-/// that takes nearly all the time away; the toe is held at its lowest
-/// there, so the curve stays monotone down to no light at all.
-fn toe_floor(toe: f64) -> f64 {
-    if toe > 0.0 {
-        -soft_cubic_dz(SOFT_H1) / (2.0 * toe)
-    } else {
-        f64::NEG_INFINITY
     }
-}
 
-impl Component {
     #[inline]
     fn fraction(&self, log_e: f64) -> f64 {
-        match *self {
-            Component::Normal { mu, sigma } => phi((log_e - mu) / sigma),
-            Component::Soft { mu, h_speed, toe } => {
-                let h = h_speed + 2.0 * (log_e - mu);
-                let z = if h < SOFT_H1 {
-                    let u = (h - SOFT_H1).max(toe_floor(toe));
-                    soft_cubic_z(SOFT_H1) + soft_cubic_dz(SOFT_H1) * u + toe * u * u
-                } else if h > SOFT_H2 {
-                    soft_cubic_z(SOFT_H2) + soft_cubic_dz(SOFT_H2) * (h - SOFT_H2)
-                } else {
-                    soft_cubic_z(h)
-                };
-                let z = z.clamp(-40.0, 40.0);
-                1.0 / (1.0 + (-z).exp())
-            }
+        let t = (log_e - self.start) / self.step;
+        if t <= 0.0 {
+            let z = self.foot_logit + self.foot_slope * (log_e - self.start);
+            return 1.0 / (1.0 + (-z).exp());
         }
+        let last = self.fraction.len() - 1;
+        if t >= last as f64 {
+            return 1.0;
+        }
+        let i = t as usize;
+        let t = t - i as f64;
+        let u = 1.0 - t;
+        // From the entry up, so that a level stretch is level to the bit.
+        self.fraction[i]
+            + (self.fraction[i + 1] - self.fraction[i]) * t * t * (3.0 - 2.0 * t)
+            + self.slope[i] * t * u * u
+            - self.slope[i + 1] * t * t * u
     }
 }
+
+/// The soft component, grade 00 of the chart, and the hard one, grade 5.
+/// Speed matching: at `t = 0` the grey card alone reaches the speed point.
+static SOFT: LazyLock<Emulsion> =
+    LazyLock::new(|| Emulsion::placed(&multigrade::GRADE_00, log_exposure(GREY, 0.0), ISO_R_SOFT));
+static HARD: LazyLock<Emulsion> =
+    LazyLock::new(|| Emulsion::placed(&multigrade::GRADE_5, log_exposure(GREY, 0.0), ISO_R_HARD));
 
 /// The paper's constants, solved once.
 #[derive(Clone, Copy, Debug)]
 pub struct Paper {
-    soft: Component,
-    hard: Component,
+    soft: &'static Emulsion,
+    hard: &'static Emulsion,
     /// Base exposure of each pass, in stops, on top of the speed-matched
     /// time: `t = 0` in a [`SplitGrade`] means this.
     base_soft: f64,
@@ -212,15 +218,8 @@ fn log_exposure(l: f64, t: f64) -> f64 {
 
 impl Paper {
     fn solve() -> Self {
-        let span = probit(R_HIGH) - probit(R_LOW);
-        let sigma = |r: f64| r / 100.0 / span;
-        // Speed matching: at t = 0 the grey card alone reaches the speed point.
-        let speed = SPEED_DENSITY / DMAX;
-        let mu = |s: f64| log_exposure(GREY, 0.0) - probit(speed) * s;
-        let (h_speed, toe) = soft_anchors();
-        let soft = Component::Soft { mu: log_exposure(GREY, 0.0), h_speed, toe };
-        let hard = Component::Normal { mu: mu(sigma(ISO_R_HARD)), sigma: sigma(ISO_R_HARD) };
-        let mut p = Self { soft, hard, base_soft: 0.0, base_hard: 0.0, black: 10f64.powf(-DMAX) };
+        let mut p =
+            Self { soft: &SOFT, hard: &HARD, base_soft: 0.0, base_hard: 0.0, black: 10f64.powf(-DMAX) };
         // Base exposure: the hard time that puts the grey card at its density
         // for a given soft time, and the soft time that then puts the clip at
         // its density. Both are monotone in the time, so two nested bisections.
@@ -275,7 +274,7 @@ impl Paper {
         if soft_time == 1.0 && hard_time == 1.0 {
             return self.fraction_at(l, soft, hard);
         }
-        let pass = |c: &Component, t: f64, time: f64| -> f64 {
+        let pass = |c: &Emulsion, t: f64, time: f64| -> f64 {
             if time <= 0.0 {
                 0.0
             } else if l <= 0.0 {
@@ -285,8 +284,8 @@ impl Paper {
                 c.fraction(log_exposure(l, t + time.log2()))
             }
         };
-        let a = pass(&self.soft, soft, soft_time);
-        let b = pass(&self.hard, hard, hard_time);
+        let a = pass(self.soft, soft, soft_time);
+        let b = pass(self.hard, hard, hard_time);
         1.0 - (1.0 - a) * (1.0 - b)
     }
 
@@ -656,13 +655,13 @@ impl PaperTable {
     pub fn new(curve: &PaperCurve) -> Self {
         let per_stop = (PASS_TABLE - 1) as f64 / (2.0 * PASS_SPAN);
         // Entry `i` is the pass at `time + i / per_stop − PASS_SPAN` stops.
-        let pass = |c: &Component, t: f64| -> Vec<f32> {
+        let pass = |c: &Emulsion, t: f64| -> Vec<f32> {
             (0..PASS_TABLE)
                 .map(|i| c.fraction(LOG10_2 * (t - PASS_SPAN + i as f64 / per_stop)) as f32)
                 .collect()
         };
-        let soft = pass(&curve.paper.soft, curve.soft);
-        let hard = pass(&curve.paper.hard, curve.hard);
+        let soft = pass(curve.paper.soft, curve.soft);
+        let hard = pass(curve.paper.hard, curve.hard);
         let encode = (0..ENCODE_TABLE)
             .map(|i| curve.paper.encode(i as f64 / (ENCODE_TABLE - 1) as f64) as f32)
             .collect();
@@ -1128,18 +1127,42 @@ mod tests {
         assert!((hard_only.iso_range() - ISO_R_HARD).abs() < 0.01);
         assert_eq!(grade_label(soft_only.grade()), "00");
         assert_eq!(grade_label(hard_only.grade()), "5");
-        // The separated stroke of grade 00, silver fraction against log
-        // exposure relative to the speed point. These are the fitted curve.
-        let Component::Soft { mu, h_speed, toe } = p.soft else { panic!("soft") };
-        let f = |x: f64| Component::Soft { mu, h_speed, toe }.fraction(mu + x);
-        for (x, want) in [(0.0, 0.300000), (0.2, 0.411751), (0.4, 0.525649), (0.8, 0.768536), (1.2, 0.952068)]
-        {
-            assert!((f(x) - want).abs() < 1e-5, "x {x}: {} != {want}", f(x));
+        // Each pass, silver fraction against log exposure from its speed
+        // point. These are the chart's curves on the paper's exposure axis,
+        // worked out a second time outside this crate.
+        let speed = log_exposure(GREY, 0.0);
+        let soft = [
+            (-0.6, 0.007169),
+            (-0.4, 0.071492),
+            (-0.2, 0.187450),
+            (0.0, 0.300000),
+            (0.2, 0.409647),
+            (0.4, 0.521144),
+            (0.8, 0.763604),
+            (1.2, 0.945423),
+            (1.5, 0.999198),
+        ];
+        let hard = [
+            (-0.3, 0.004558),
+            (-0.2, 0.026765),
+            (-0.1, 0.118285),
+            (0.0, 0.300000),
+            (0.1, 0.540197),
+            (0.2, 0.779208),
+            (0.4, 0.968518),
+            (0.6, 0.992500),
+            (0.9, 0.999310),
+        ];
+        for (pass, values) in [(p.soft, soft), (p.hard, hard)] {
+            for (x, want) in values {
+                let f = pass.fraction(speed + x);
+                assert!((f - want).abs() < 1e-6, "x {x}: {f} != {want}");
+            }
         }
-        // The base split lands near grade 2, a little over five scene stops.
+        // The base split lands at grade 2, five scene stops.
         let g = c.grade();
-        assert!((1.7..=2.0).contains(&g), "grade {g}");
-        assert!((5.0..=5.4).contains(&c.scene_range_stops()), "{}", c.scene_range_stops());
+        assert!((1.9..=2.1).contains(&g), "grade {g}");
+        assert!((4.9..=5.1).contains(&c.scene_range_stops()), "{}", c.scene_range_stops());
     }
 
     /// Monotone and bounded for any pair of times in range; a stop of time
@@ -1271,13 +1294,66 @@ mod tests {
             last = v;
         }
         assert!((last - c.eval(0.3)).abs() < 1e-9);
-        // The fitted toe opens downward, so it keeps falling to no light at
-        // all and needs no floor; a toe that turned would be held far below
-        // the stroke. Either way nothing within forty stops is touched.
-        let Component::Soft { toe, .. } = paper().soft else { panic!("soft") };
-        assert!(toe_floor(toe) < -20.0, "toe {toe}, floor {}", toe_floor(toe));
-        assert_eq!(toe_floor(0.01), -soft_cubic_dz(SOFT_H1) / 0.02);
-        assert!(toe_floor(0.01) < -20.0);
+        // The foot of each pass keeps falling to no light at all: less
+        // silver with every twelfth of a stop for eight stops under the
+        // first entry of the chart, and never more down to forty.
+        for pass in [paper().soft, paper().hard] {
+            let under = |twelfths: i32| pass.fraction(pass.start - LOG10_2 * f64::from(twelfths) / 12.0);
+            assert!((1..=96).all(|i| under(i) < under(i - 1) && under(i) > 0.0));
+            assert!((96..=480).all(|i| under(i) <= under(i - 1)));
+        }
+    }
+
+    /// Each pass is its chart. The curve runs through every entry of the
+    /// table and never falls. The foot below the first entry meets it
+    /// without a step or a corner. The chart's own ISO range is within 2 %
+    /// of the paper's, and that is all the exposure axis is stretched by.
+    #[test]
+    fn each_pass_is_its_chart() {
+        let speed = log_exposure(GREY, 0.0);
+        for (chart, pass, iso_r, own_range, own_speed) in [
+            (&multigrade::GRADE_00, paper().soft, ISO_R_SOFT, 156.92, 2.1676),
+            (&multigrade::GRADE_5, paper().hard, ISO_R_HARD, 50.29, 2.3700),
+        ] {
+            let drawn = Emulsion::on_chart(chart);
+            let top = chart.density[chart.density.len() - 1];
+            let end = chart.start + chart.step * (chart.density.len() - 1) as f64;
+            for (i, &d) in chart.density.iter().enumerate() {
+                let want = (d - chart.base) / (top - chart.base);
+                let f = drawn.fraction(chart.start + chart.step * i as f64);
+                assert!((f - want).abs() < 1e-9, "entry {i}: {f} != {want}");
+            }
+            // The first entry stands clear of the base line, under the
+            // lower point of the ISO range. From the last one on is black.
+            let first = (chart.density[0] - chart.base) / (top - chart.base);
+            assert!((0.01..R_LOW).contains(&first), "{first}");
+            assert_eq!((drawn.fraction(end), drawn.fraction(end + 0.01)), (1.0, 1.0));
+            // From a unit of log exposure under the first entry to past the
+            // last, in steps of a thousandth.
+            let at = |i: i32| drawn.fraction(chart.start - 1.0 + 0.001 * f64::from(i));
+            let steps = ((end - chart.start + 1.1) * 1000.0) as i32;
+            assert!((1..=steps).all(|i| at(i) >= at(i - 1)), "falls");
+            assert!((1..=1100).all(|i| at(i) > at(i - 1)), "the foot is level");
+            // The foot meets the first entry with the slope the cubic
+            // leaves it by.
+            let h = 1e-6;
+            let below = (drawn.fraction(chart.start) - drawn.fraction(chart.start - h)) / h;
+            let above = (drawn.fraction(chart.start + h) - drawn.fraction(chart.start)) / h;
+            assert!((below / above - 1.0).abs() < 1e-3, "{below} {above}");
+            // The chart's own speed point and range.
+            let range = 100.0 * (drawn.exposure_at(R_HIGH) - drawn.exposure_at(R_LOW));
+            assert!((range - own_range).abs() < 0.01, "{range}");
+            assert!((drawn.exposure_at(SPEED_DENSITY / DMAX) - own_speed).abs() < 1e-4);
+            assert!((range / iso_r - 1.0).abs() < 0.02, "{range} against {iso_r}");
+            // On the paper: the same curve about its speed point, the axis
+            // stretched to the paper's range.
+            let stretch = iso_r / range;
+            for x in [-0.5, -0.2, 0.0, 0.3, 0.9, 1.5] {
+                let f = pass.fraction(speed + x * stretch);
+                let want = drawn.fraction(own_speed + x);
+                assert!((f - want).abs() < 1e-4, "{x}: {f} != {want}");
+            }
+        }
     }
 
     #[test]

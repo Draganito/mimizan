@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.99.31"
+version = "0.99.32"
 edition = "2021"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/Draganito/mimizan"
@@ -28,7 +28,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 clap = { version = "4.6", features = ["derive"] }
 thiserror = "2"
-libm = "0.2"
 anyhow = "1"
 egui = "0.36"
 egui-file-dialog = "0.15"

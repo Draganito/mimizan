@@ -346,7 +346,7 @@ mod tests {
     /// took the print back.
     #[test]
     fn the_wheel_turns_the_grade_and_leaves_the_grey_card_at_its_tone() {
-        use mimizan_core::paper::{grade_label, GREY_DENSITY};
+        use mimizan_core::paper::{grade_ends, grade_label, GREY_DENSITY};
         use mimizan_core::zone::GRAY_CARD;
         let ctx = egui::Context::default();
         let mut time = 0.0;
@@ -367,10 +367,12 @@ mod tests {
         assert!(worst < 1e-4, "the grey card moved by {worst:.5} of density");
         assert_eq!(names.last().map(String::as_str), Some("5"));
         // It is the core's step, and it stopped at the end of the grades.
+        let (_, hard_end) = grade_ends();
+        assert!((1..40).contains(&hard_end), "hard end {hard_end}");
         assert_eq!(split, SplitGrade::default().graded(40));
-        assert_eq!(split, SplitGrade::default().graded(24));
+        assert_eq!(split, SplitGrade::default().graded(hard_end));
         // Down again by as many notches as it went up: the base print.
-        for _ in 0..24 {
+        for _ in 0..hard_end {
             wheel_on_strip(&ctx, &mut time, -1.0, &mut split);
         }
         assert_eq!((split.soft, split.hard), (0.0, 0.0));

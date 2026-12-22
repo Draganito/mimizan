@@ -1,0 +1,58 @@
+NEW MULTIGRADE RC DELUXE – Gradationen 00 und 5
+
+Die PNGs zeigen die digitalisierte Kurve auf der jeweiligen Originalzeichnung
+in vierfacher Kantenlänge. In den SVGs sind die unveränderte Vorlage und die
+Gradation getrennte Ebenen. Die Vektorkurve ist ein kubischer Bézierpfad.
+
+CSV: Spalte 1 = relative logarithmische Belichtung (logH) wie im Diagramm,
+Spalten 2 und 3 = optische Dichte D einschließlich Grunddichte, kein Abzug.
+Dezimalpunkt, Komma als Trennzeichen. Leere Zellen: außerhalb des sichtbaren
+Kurvenzugs. Beide Kurven enden am jeweils letzten sichtbaren Linienband.
+Die Schrittweite 0.001 ist ein Interpolationsraster, keine Messgenauigkeit.
+
+status_00 und status_5 beschreiben die Zuordnung abschnittsweise:
+  getrennt   – überwiegend isolierter Strich, Mitte aus beiden Flanken
+  Rand       – teilweise überdeckt, Mitte aus Außenkante und Strichbreite
+  Kreuzung   – Zuordnung im Schnittbereich aus dem Kurvenverlauf geschätzt
+  gemeinsam  – Fuß oder oberes Plateau, wo mehrere Striche aufeinanderliegen:
+               Mitte aus der Bandkante und der halben Strichbreite (5,0 px).
+               00 ist am Fuß der oberste Strich des Bands, 5 im zweiten Bild
+               am Fuß und auf dem Plateau der unterste. Auf dem Plateau des
+               ersten Bilds ist 00 verdeckt; der Verlauf bis zum Strichende
+               ist dort geschätzt.
+
+Grundlage: zwei bereitgestellte PNGs, jeweils 1183 × 828 px. Beide Achsen
+je Bild separat linear an alle Rasterlinien angepasst. Indizes x,y ab 0
+an den Pixelmitten, Ursprung links oben. Die SVG-Koordinaten sind um 0.5
+versetzt. Querprofile der schwarzen Linien, typische Strichbreite etwa 5 px.
+Gradation 00 verläuft unterhalb des Schnitts auf der linken, oberhalb auf der
+rechten Seite der Kurvenschar. Gradation 5 ist der rechte Ast im zweiten Bild.
+Geglättete, monoton nicht fallende kubische Splines. Keine Hersteller-Messdaten.
+
+Grunddichte unmittelbar vor dem Kurvenfuß: 00 D = 0.0605, 5 D = 0.0590.
+Links davon (logH < 0,9) liegen beide Linien rund 1 px tiefer; diese Stufe
+steckt in beiden Zeichnungen. Dichte am Strichende: 00 D = 2.0886,
+5 D = 2.0857.
+
+Im Programm (crates/mimizan-core/src/paper/multigrade.rs, geschrieben von
+tabelle.py aus der CSV) endet jede Kurve am Plateau, dem Schwarz des Papiers:
+00 bei logH = 3,66 (D = 2,0799), 5 bei logH = 3,42 (D = 2,0704). Ab etwa
+logH = 3,6 steigen die Striche beider Zeichnungen noch einmal an, bei
+derselben Belichtung unabhängig von der Gradation; dieser Anstieg gehört
+nicht zur Kurve einer Emulsion und steht nicht in der Tabelle.
+
+Neu erzeugen: digitalisierung/mg_export.py (Python mit numpy, scipy, Pillow;
+pycairo im System-Python) schreibt PNG, SVG, CSV und diese Datei aus den
+beiden Vorlagen in digitalisierung/. Danach schreibt tabelle.py die Tabelle
+des Programms. Im Repository liegen die Skripte, die CSV und diese Datei.
+Die beiden Vorlagen (Vorlage-1-Gradation-00-bis-3.png und
+Vorlage-2-Gradation-4-und-5.png) und die Bilder, die die Zeichnungen des
+Herstellers enthalten, liegen dort nicht.
+
+Kontrolle: absoluter Abstand der digitalisierten Kurve von der Strichmitte,
+senkrecht zur Kurventangente in trennbaren Abschnitten (Originalpixel).
+Das ist eine Prüfung der Deckung im Bild, keine absolute Dichtegenauigkeit.
+Gradation 00: logH = 0 … 4.135; x = 86.51818 + 221.56970 · logH; y = 695.90476 − 228.85714 · D.
+  510 auswertbare Querprofile: Median 0.19 px, 95. Perzentil 0.62 px.
+Gradation 5: logH = 0 … 4.086; x = 96.87273 + 220.54545 · logH; y = 696.38095 − 229.17143 · D.
+  387 auswertbare Querprofile: Median 0.20 px, 95. Perzentil 0.60 px.

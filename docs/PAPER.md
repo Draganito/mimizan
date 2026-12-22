@@ -3,7 +3,7 @@
 **The Mimizan Bayer algorithm — a complete description**
 
 Dragan Bojovic, December 2026. Version of record for the separation,
-as of Mimizan Lab 0.99.31 (`github.com/Draganito/mimizan`,
+as of Mimizan Lab 0.99.32 (`github.com/Draganito/mimizan`,
 GPL-3.0-or-later). A Bayer file opens on the default bands. The
 pixel-sharp bands remain the other set. The figures of §7 are the
 default set. Where this text and the code disagree, the code and its
@@ -150,8 +150,9 @@ standing.
 The print is the second thing built here, and it takes nothing from the
 two papers. Its tone is not a curve but a paper (§6.5): a variable-contrast
 paper exposed in a soft and a hard pass through a straight-line negative,
-the soft pass the measured grade-00 curve of a real paper, the hard one
-set by the ISO range of grade 5, the two sharing the silver. The two
+the soft pass the grade-00 curve of a real paper and the hard one its
+grade-5 curve, both read from the maker's chart, the two sharing the
+silver. The two
 exposures, in stops of time, are all there is to set. Dodging and burning
 (§6.6) are times as well: a hand or a card over the paper, with the
 penumbra of a lens that is a disc of light and not a point, in closed
@@ -900,37 +901,58 @@ compressed the scene. The line does not end at the clip: a value above 1
 unexposed paper. $L \le 0$ is a clear negative and prints the paper's
 black.
 
-**The hard pass** (filter 5) is a normal CDF in log exposure,
+**The two passes** each expose one emulsion component, and each component
+is a curve of the data sheet of Ilford Multigrade RC Deluxe: the soft pass
+(filter 00) is the chart's grade 00, the hard pass (filter 5) its grade 5.
+A curve is the silver fraction against the chart's relative log exposure
+$x$,
 
-$$ b = \Phi\!\left(\frac{\log_{10}E_h - \mu_h}{\sigma_h}\right), \qquad
-   \sigma_h = \frac{R_h/100}{\Phi^{-1}(0.9) - \Phi^{-1}(0.02)} = 0.150 , \quad R_h = 50 , $$
+$$ F_g(x) = \frac{D_g(x) - D_{g,\mathrm{base}}}{D_{g,\mathrm{top}} - D_{g,\mathrm{base}}} , $$
 
-its width set by the ISO range of grade 5 (ISO 6846): the log exposure
-between a density of 0.04 above the base (the fraction
-$0.04/D_{\max} = 0.02$) and 90 % of $D_{\max}$.
+with $D_g$ the density of the grade's stroke, read every 0.02 of $x$ and
+joined by a cubic that rises wherever the entries do (Fritsch and
+Carlson), $D_{g,\mathrm{base}}$ the density of the line before its foot
+and $D_{g,\mathrm{top}}$ that of its plateau:
 
-**The soft pass** (filter 00) is the measured grade-00 curve of Ilford
-Multigrade RC Deluxe, as the logit of the silver fraction:
+| grade | base | plateau | first entry | last entry |
+|---|---|---|---|---|
+| 00 | 0.0605 | 2.0799 | $x = 1.62$ | $x = 3.66$ |
+| 5 | 0.0590 | 2.0704 | $x = 2.12$ | $x = 3.42$ |
 
-$$ a = \frac{1}{1 + e^{-z(h)}}, \qquad h = h_s + 2\,(\log_{10}E_s - \mu_s), \qquad
-   z(h) = c_0 + c_1 h + c_2 h^2 + c_3 h^3 \quad (h_1 \le h \le h_2) , $$
+From the plateau on the fraction is 1. From $x \approx 3.6$ the strokes of
+both charts climb again, by four pixels at the most, and at that same
+exposure whatever the grade, though grade 3 has reached its shoulder at 2.6
+and grade 5 at 2.9; that is no part of an emulsion's curve, and the tables
+end before it. The first entry is where the stroke stands a hundredth of
+the way to its plateau. Below it the chart has less than a stroke's width
+between the curve and its base line, and the logit of $F_g$ goes on in a
+straight line with the slope it has at that entry, 15.9 per unit of $x$
+for grade 00 and 17.9 for grade 5.
 
-with $c_0 = -0.054165$, $c_1 = 1.144778$, $c_2 = 0.042942$,
-$c_3 = 0.177084$, $h_1 = -0.853383$, $h_2 = 2.048872$; $h$ counts half
-units of $\log_{10}E$. Between $h_1$ and $h_2$ lies the stroke of the data
-sheet's chart on which grade 00 runs apart from the other grades; it is
-the measurement. Above $h_2$ the logit goes on in a straight line of slope
-$z'(h_2)$. Below $h_1$ the grades share one line on the chart, so the toe
-is not a measurement: it is the quadratic
-$z(h_1) + z'(h_1)\,u + \tau u^2$, $u = h - h_1$, with $\tau$ set so that
-the fraction 0.02 lies 1.60 in $\log_{10}E$ below the fraction 0.9, the
-ISO range R 160 of grade 00 ($\tau = -1.7405$).
+The charts are drawings: a pixel is 0.0045 of log exposure and 0.0044 of
+density, a stroke 5 px wide. Where the stroke of a grade runs apart from
+the others the curve lies within 0.2 px of its centre for half of the
+stroke and within 0.6 px for 95 % of it. Where strokes lie on each other
+the centre is half a stroke from the edge of the band that is the grade's
+own (`paper/multigrade.rs`).
+
+On the exposure axis of the print the two fractions are
+
+$$ a = F_{00}\!\left(x_{00} + \frac{\log_{10}E_s - \mu}{k_{00}}\right), \qquad
+   b = F_{5}\!\left(x_{5} + \frac{\log_{10}E_h - \mu}{k_{5}}\right), \qquad
+   \mu = \log_{10}E(0.18,\, 0) . $$
 
 **Speed matching.** Each pass alone at $t = 0$ puts the grey card at the
 ISO speed point, a density of 0.6 above the base, the fraction 0.3:
+$x_g$ is where the chart's curve has it, $F_g(x_g) = 0.3$, at
+$x_{00} = 2.1676$ and $x_5 = 2.3700$.
 
-$$ \mu_h = \log_{10}E(0.18,\, 0) - \Phi^{-1}(0.3)\,\sigma_h , \qquad
-   \mu_s = \log_{10}E(0.18,\, 0) , \quad a(h_s) = 0.3 . $$
+**The range.** The ISO range (ISO 6846) is the log exposure between a
+density of 0.04 above the base (the fraction $0.04/D_{\max} = 0.02$) and
+90 % of $D_{\max}$. The data sheet gives it to the ten: R 160 for grade
+00, R 50 for grade 5. The charts' own curves have 156.9 and 50.3. $k_g$
+stretches the exposure axis about the speed point until the range is the
+data sheet's, $k_{00} = 1.0196$ and $k_5 = 0.9942$.
 
 **The silver.** The two passes expose the same sheet and share its silver,
 
@@ -952,7 +974,7 @@ Unexposed paper is 1.
 $D = 0.67$ and the clip ($L = 1$) at $D = 0.10$, a textured white, solved
 once from the constants above by two nested bisections (the density rises
 with either time). What the negative holds above the clip prints between
-that white and the unexposed paper: $L = 1.34$ at $v = 0.944$, where the
+that white and the unexposed paper: $L = 1.34$ at $v = 0.954$, where the
 clip is at $v = 0.900$. The two exposures of a print are stops of time from
 that pair. A pair is read as a printer reads it: the grade is the hard
 exposure over the soft, the exposure is what both have beyond the pair of
@@ -1343,7 +1365,8 @@ The means of the other eleven are not in this record.
   Determination of ISO speed and ISO range for printing" (the speed point
   and the range of §6.5).
 - Ilford Photo, technical information for Multigrade RC Deluxe paper (the
-  characteristic curves; grade 00 is the soft pass of §6.5).
+  characteristic curves; grade 00 is the soft pass of §6.5 and grade 5 the
+  hard pass).
 - D. Bojovic, `docs/whitepaper_v1.pdf` (the original idea). Where this text
   and the code disagree, the code and its tests are right.
 

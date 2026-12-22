@@ -135,9 +135,10 @@ fn history_does_not_exist_for_the_export() {
 
 /// What the paper cannot do: for any pair of exposures within the limits
 /// the print is monotone in the scene and the border is unexposed paper;
-/// within the working range of the exposures no zone collapses (every
-/// zone keeps a share of the paper; at the extremes the outer zones sit on
-/// the paper's black or white, as they do on a real sheet). The soft pass
+/// within the working range of the exposures no zone collapses but zone 0
+/// under the longest hard pass (every other zone keeps a share of the
+/// paper; at the extremes the outer zones sit on the paper's black or
+/// white, as they do on a real sheet). The soft pass
 /// is the highlights' exposure, the hard pass the shadows'.
 #[test]
 fn the_paper_is_monotone_and_keeps_every_zone() {
@@ -155,15 +156,22 @@ fn the_paper_is_monotone_and_keeps_every_zone() {
             }
             // Zone widths on the print: positive for every zone under the clip
             // while the exposures stay within a stop and a half of the base.
+            // But zone 0 under a hard pass a stop and a half over the base:
+            // the hard emulsion has a top, the plateau of its chart, and
+            // that pass has the whole of zone 0 on it, the paper's black.
             let working = soft.abs() <= 1.5 && hard.abs() <= 1.5;
             let mut prev = c.eval(0.0);
             for k in zone::boundaries() {
                 let v = c.eval(zone::boundary_linear(k));
-                assert!(
-                    v >= prev && (!working || v > prev),
-                    "zone {} collapsed at {soft},{hard}",
-                    zone::numeral(k)
-                );
+                if working && k == 0 && hard >= 1.5 {
+                    assert_eq!(v, 0.0, "zone 0 off the black at {soft},{hard}");
+                } else {
+                    assert!(
+                        v >= prev && (!working || v > prev),
+                        "zone {} collapsed at {soft},{hard}",
+                        zone::numeral(k)
+                    );
+                }
                 prev = v;
             }
             assert!(c.eval(1.0) >= prev && (!working || c.eval(1.0) > prev));
