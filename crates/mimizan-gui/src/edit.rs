@@ -58,6 +58,10 @@ impl Edit {
             lamps: self.lamps,
         });
         r.develop = develop;
+        // The file does not say whether the paper lies under a film: the
+        // development does. Two recipes that differ in nothing a file
+        // holds are one recipe.
+        r.curve = r.curve.on_film(false);
         r
     }
 
@@ -134,6 +138,11 @@ pub struct CopiedLook {
 
 /// Linear history with a cursor. `commit` is cheap to call every frame: it
 /// records only when the state differs from the current entry.
+///
+/// Whether the paper lies under a film is the development's, not the
+/// edit's (`SplitGrade::film`): the entries are held without it, and two
+/// edits that differ in nothing else are one state. The window lays the
+/// paper under the film again when it takes an entry back.
 pub struct History {
     entries: Vec<Edit>,
     cursor: usize,
@@ -142,8 +151,16 @@ pub struct History {
 /// Oldest states fall off once the list is this long.
 const MAX: usize = 200;
 
+/// Lay the paper of `e` under a film, or take it from under one.
+fn set_film(e: &mut Edit, film: bool) {
+    if let Some(split) = e.recipe.curve.as_paper_mut() {
+        split.film = film;
+    }
+}
+
 impl History {
-    pub fn new(first: Edit) -> Self {
+    pub fn new(mut first: Edit) -> Self {
+        set_film(&mut first, false);
         Self { entries: vec![first], cursor: 0 }
     }
 
@@ -155,11 +172,19 @@ impl History {
     /// Anything after the cursor (undone states) is dropped. Returns whether
     /// a new entry was made.
     pub fn commit(&mut self, e: &Edit) -> bool {
-        if self.current() == e {
+        // Compared as `e` is, under its film or not, without a copy.
+        let film = e.recipe.curve.is_film();
+        let current = &mut self.entries[self.cursor];
+        set_film(current, film);
+        let same = current == e;
+        set_film(current, false);
+        if same {
             return false;
         }
         self.entries.truncate(self.cursor + 1);
-        self.entries.push(e.clone());
+        let mut held = e.clone();
+        set_film(&mut held, false);
+        self.entries.push(held);
         if self.entries.len() > MAX {
             let extra = self.entries.len() - MAX;
             self.entries.drain(0..extra);
@@ -282,6 +307,37 @@ mod tests {
         assert_eq!(h.position(), (3, 3));
         assert_eq!(h.undo().unwrap().recipe.place, 0.5);
         assert_eq!(h.undo().unwrap().recipe.place, 0.0);
+    }
+
+    /// The film under the paper is not a step: the development lays it
+    /// there, and an undo does not take it away. A step made under a film
+    /// is held without it, and so is the first one.
+    #[test]
+    fn the_film_under_the_paper_is_not_a_step() {
+        let under = |place: f64| {
+            let mut e = with_place(place);
+            e.recipe.curve = Tone::paper().on_film(true);
+            e
+        };
+        let off = |place: f64| {
+            let mut e = with_place(place);
+            e.recipe.curve = Tone::paper();
+            e
+        };
+        let mut h = History::new(under(0.0));
+        assert!(!h.current().recipe.curve.is_film());
+        assert!(!h.commit(&under(0.0)) && !h.commit(&off(0.0)));
+        assert!(h.commit(&under(0.5)));
+        assert!(!h.commit(&off(0.5)) && !h.commit(&under(0.5)));
+        assert_eq!(h.position(), (2, 2));
+        assert_eq!(h.current(), &off(0.5));
+        assert_eq!(h.undo(), Some(&off(0.0)));
+        // A look has no paper: nothing to lay, nothing to compare.
+        assert!(h.commit(&with_place(0.0)) == (with_place(0.0) != off(0.0)));
+        // The file beside the RAW does not say it either.
+        let (a, b) = (under(0.5), off(0.5));
+        assert_ne!(a, b);
+        assert_eq!(a.recipe_for_file(Some(Develop::default())), b.recipe_for_file(Some(Develop::default())));
     }
 
     #[test]

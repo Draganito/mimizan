@@ -3,7 +3,7 @@
 **The Mimizan Bayer algorithm — a complete description**
 
 Dragan Bojovic, December 2026. Version of record for the separation,
-as of Mimizan Lab 0.99.32 (`github.com/Draganito/mimizan`,
+as of Mimizan Lab 0.99.33 (`github.com/Draganito/mimizan`,
 GPL-3.0-or-later). A Bayer file opens on the default bands. The
 pixel-sharp bands remain the other set. The figures of §7 are the
 default set. Where this text and the code disagree, the code and its
@@ -1060,10 +1060,111 @@ strokes are read through the same affine map as the pixels, so the
 fitted print, the desktop's 1:1 window, its preview and its histogram
 all show the same stroke.
 
+### 6.7 A photographed film negative
+
+The file may be the negative itself: a film negative on a light table,
+photographed (`negative --film bw|colour`; in the window, the film row of
+the Development panel). Then the negative of §6.5 is not thought up. The
+camera measured the light the film lets through, and that light is what
+an enlarger puts on the paper. Nothing is inverted and no curve is drawn:
+the planes stay the film's transmission through the separation, the mix,
+the enlargement and the strokes, and the paper darkens where more light
+arrives.
+
+**The clear film.** One thing has to be known: what the film's base and
+fog let through on the three raw channels, $b_R, b_G, b_B$, each a part
+of its full scale. The channels are balanced on it,
+$[b_G/b_R,\, 1,\, b_G/b_B]$, in place of the white balance (§3.5), so the
+colour of the lamp and of the film, the orange mask of a colour negative,
+leave with it; and every plane is divided by $b_G$. A value $n$ is then
+the transmission above the base, 1 for the clear film, 0.5 for a density
+of 0.30. Light beside the film, a sprocket hole, stands above 1 and is
+kept (§6.1). The clear film is read from the frame: the block means of
+16×16 photosites in the middle of the frame (0.6 of its width and of its
+height, so the rebate, the holes and the holder lie outside), blocks with
+a saturated photosite left out, and of those on each channel the level
+under which 99.5 % lie. That is the thinnest place of the picture, and it
+is the clear film when the picture has a shadow without detail. Where it
+has none the print comes out a little dark and the time puts it right; a
+measured base (`--film-base r,g,b`, or a click on the rebate in the
+window, the mean of 32×32 photosites) is exact.
+
+**Black and white.** The film holds no colour. What the channels still
+differ by is noise, so $\hat C_1$ and $\hat C_2$ are set to zero: the
+negative is $\hat L$ at the sensor's full resolution, whatever the mix.
+
+**Colour.** A colour negative (C-41) has three layers, and through a
+camera's channels they do not have one contrast. The density range above
+the clear film of four negatives by four photographers, as the channels
+read it and after the matching below. The figures are measured on RAW
+files their authors shared on discuss.pixls.us under CC BY-SA 4.0, and
+are not a data sheet's; a row is named after its author. The set is
+twelve such files, ten of them Bayer, and is not in the repository:
+
+| film | red | green | blue | red, matched | green | blue, matched |
+|---|---|---|---|---|---|---|
+| jjbraun | 0.59 | 0.71 | 0.83 | 0.69 | 0.71 | 0.69 |
+| europlatus | 0.70 | 0.84 | 1.05 | 0.83 | 0.84 | 0.87 |
+| hpbirkeland | 0.72 | 0.84 | 1.01 | 0.85 | 0.84 | 0.84 |
+| clennep | 0.32 | 0.43 | 0.59 | 0.38 | 0.43 | 0.49 |
+
+A colour paper has three emulsions made for that. This paper has one, so
+the film is matched: each channel is raised to the power $1/\kappa_c$,
+$\kappa = (0.85,\, 1,\, 1.2)$, its density divided by the contrast of its
+layer, and the three stand as one film of the green layer's contrast. The
+two constants are the whole colour model. Three of the four films agree
+on them; the fourth, a thin negative, has a red layer flatter still and a
+blue one steeper, and keeps a part of that. The plate (§7.3) of a colour
+negative is always the three channels: a camera's matrix and the Wratten
+glasses are made for the light of a scene, and behind the film there are
+three dyes. With one pair of exposures and the two lamps it is a colour
+print. Without the plate the same film prints in black and white.
+
+**The paper under the film** gets, at an exposure time of $t$ stops,
+
+$$ \log_{10}E = \log_{10}2\,(t + \log_2 n + s_f) , \qquad
+   s_f = \frac{0.10}{\log_{10}2} - \gamma_n \log_2 L_{\mathrm{I}} = 4.22 . $$
+
+The constant lays the film where the model's negative lies: the film's
+speed point, a density of 0.10 above the clear film, passes the light the
+model's negative passes for Zone I, $L_{\mathrm{I}} = 0.18 \cdot 2^{-4}$.
+A film exposed at its speed and developed to $\gamma_n$ prints at the
+base exposure as the scene itself would. The paper, its two passes and
+their times are those of §6.5. No light is unexposed paper; the black
+edge of the sheet is what the clear film prints, not the paper's black.
+A stop of placing and a stop of a lamp remain stops of the scene: the
+factor on the planes is $2^{-\gamma_n s}$, a lighter scene being a denser
+film. The strokes of §6.6 are times, and need nothing.
+
+**The reading.** A real negative is thin or dense, flat or hard, and the
+base exposure prints few of them well. The development reads the negative
+as a darkroom analyser does: block means of 8×8 pixels in the middle of
+the plane, the level under which 1 % of them lie as the dense place, the
+level above which 1 % lie as the thin one. The pair of exposures is the
+grade whose range is the negative's and the time at which the dense place
+prints at a density of 0.04 above the base and the thin one at 90 % of
+$D_{\max}$, the two ends of the ISO range (§6.5), on twelfths of a stop.
+A negative flatter than grade 5 or longer than grade 00 gets that grade
+and misses both ends by the same exposure. Of a colour negative's plate
+each of the three frames is read; the pair is the green frame's, and the
+lamps are $\log_2(m_c/m_G)/\gamma_n$ stops for red and blue, $m$ the
+geometric mean of a frame's two places, to a hundredth and within ±2
+stops. Of the ten Bayer files of the set one is the bare light table and
+is refused, and one holds parts of three frames and an opaque bar of the
+holder, which the reading takes for its densest place until the picture
+is cropped.
+The other eight read density ranges of 0.43 to 0.84 and grades from 2½
+to 5. The lamps are within 0.07 stops of zero for the first three films
+of the table, 0.18 for the fourth, and +0.48 on both for a film whose red
+and blue layers are both flatter than its green. The reading is written
+into the negative's description, and `print` starts from it when nothing
+else is said (`--paper auto` says it). It is a place to start from, as
+any pair is: a print is judged by looking at it.
+
 The claim about the negative rests on §§2–4 and does not depend on
-§§6.4–6.6. The paper and the strokes are a second piece of work built here
-(§1.1): a model of the darkroom's sensitometry, fixed, with two exposures
-and the hand as its only controls.
+§§6.4–6.7. The paper, the strokes and the film are a second piece of work
+built here (§1.1): a model of the darkroom's sensitometry, fixed, with two
+exposures and the hand as its only controls.
 
 ---
 
@@ -1342,6 +1443,17 @@ The means of the other eleven are not in this record.
 - Adobe DNG Converter 18.7 was measured on the pictures as they stand,
   through the same mosaic DNG as libraw and RawTherapee. Enhance in
   Lightroom and Camera Raw was not.
+- A photographed film negative (§6.7) is printed with two constants for
+  the contrast of a colour negative's layers, found on four films. A film
+  that does not follow them, expired or cross-processed, keeps a cast that
+  changes with density, and the two lamps take only its middle. The clear
+  film read from the frame is the thinnest place of the picture, not the
+  rebate. The development reads the middle of the frame; a holder or a
+  second frame there is read with the picture, and the window's measure
+  reads the crop instead. A negative photographed through its base is
+  mirrored, and there
+  is no mirror yet; the film strip of the window shows such a file as the
+  negative it is.
 - The plate has two lamps and nothing else: no saturation, no hue, no
   per-channel curve. The filter transmissions of `wratten` are the same
   approximations as the monochrome weights; the `camera` matrix is the

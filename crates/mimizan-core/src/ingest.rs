@@ -417,7 +417,7 @@ pub fn even_crop(c: Rect) -> Rect {
 /// The crop lies inside the frame, covers at least one pixel, and the
 /// frame holds its samples. Every reader of `frame.data` through a crop
 /// asks this first, so a bad crop is an error, not an index out of range.
-fn check_crop(frame: &RawFrame, crop: Rect) -> crate::Result<()> {
+pub(crate) fn check_crop(frame: &RawFrame, crop: Rect) -> crate::Result<()> {
     let (w, h) = (crop.w, crop.h);
     let fits = w > 0
         && h > 0
@@ -436,7 +436,7 @@ fn check_crop(frame: &RawFrame, crop: Rect) -> crate::Result<()> {
 /// Every white level is finite and above every black level, so the
 /// normalisation `(raw − black) / (white − black)` is finite and positive
 /// for a sample above black.
-fn check_levels(frame: &RawFrame) -> crate::Result<()> {
+pub(crate) fn check_levels(frame: &RawFrame) -> crate::Result<()> {
     let levels_ok = frame.black_tile.iter().all(|b| b.is_finite())
         && frame.white_rgb.iter().all(|wl| wl.is_finite())
         && frame.black_tile.iter().all(|b| frame.white_rgb.iter().all(|wl| wl > b));

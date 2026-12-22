@@ -44,6 +44,18 @@
 //! puts the grey card at [`GREY_DENSITY`] and the clip at [`CLIP_DENSITY`]
 //! (a textured white, Zone VIII), solved once from the constants. The user
 //! only ever moves the two times from there.
+//!
+//! A file may be the negative itself: a film negative photographed on a
+//! light table ([`SplitGrade::film`]). Then there is no negative to think
+//! up. The file's value `n` is the light the film lets through, 1 for
+//! the clear film and 0 for none, and the paper gets
+//! `log₁₀ E = log₁₀2 · (t + log₂ n) + c`. The paper, its two passes and
+//! their times are the same. The constant `c` lays the film where a
+//! negative of the model would lie: the film's speed point, a density of
+//! [`FILM_SPEED_DENSITY`] above the clear film, passes the light the
+//! model's negative passes for Zone I ([`film_scene`]). A film exposed
+//! at its speed and developed to the model's gamma then prints at the
+//! base exposure as the scene itself would.
 
 mod multigrade;
 
@@ -80,6 +92,9 @@ const R_HIGH: f64 = 0.9;
 pub const STOP_LIMIT: f64 = 3.0;
 /// Name of the one paper this version knows.
 pub const PAPER_NAME: &str = "multigrade";
+/// Density of a film negative above its clear film (base and fog) at its
+/// speed point, where the scene's Zone I stands (ISO 6).
+pub const FILM_SPEED_DENSITY: f64 = 0.10;
 
 const LOG10_2: f64 = std::f64::consts::LOG10_2;
 const GREY: f64 = crate::zone::GRAY_CARD;
@@ -208,6 +223,9 @@ pub struct Paper {
     base_hard: f64,
     /// `10^−Dmax`, the reflectance of the paper's black.
     black: f64,
+    /// Stops of light the clear film of a photographed negative gives the
+    /// paper over what a scene value of 1 gives it ([`film_stops`]).
+    film: f64,
 }
 
 /// log₁₀ paper exposure of scene value `l` at `t` stops of time.
@@ -216,10 +234,37 @@ fn log_exposure(l: f64, t: f64) -> f64 {
     LOG10_2 * (t - NEGATIVE_GAMMA * l.log2())
 }
 
+/// Stops of light the clear film of a photographed negative gives the
+/// paper over what the model's negative gives it for a scene value of 1.
+/// The film's speed point, [`FILM_SPEED_DENSITY`] above the clear film,
+/// passes what the model's negative passes for Zone I.
+fn film_stops() -> f64 {
+    FILM_SPEED_DENSITY / LOG10_2 - NEGATIVE_GAMMA * crate::zone::linear(1).log2()
+}
+
+/// The scene value the model's negative would need to pass the light a
+/// film negative passes where its value is `n` (1 the clear film, 0 no
+/// light): `n` to the power `−1/γₙ`, the speed point at Zone I. The
+/// clear film is 0.0077, two and a half stops under Zone III. A place
+/// with no light has no scene value and gives infinity.
+pub fn film_scene(n: f64) -> f64 {
+    if n > 0.0 {
+        (-(n.log2() + film_stops()) / NEGATIVE_GAMMA).exp2()
+    } else {
+        f64::INFINITY
+    }
+}
+
 impl Paper {
     fn solve() -> Self {
-        let mut p =
-            Self { soft: &SOFT, hard: &HARD, base_soft: 0.0, base_hard: 0.0, black: 10f64.powf(-DMAX) };
+        let mut p = Self {
+            soft: &SOFT,
+            hard: &HARD,
+            base_soft: 0.0,
+            base_hard: 0.0,
+            black: 10f64.powf(-DMAX),
+            film: film_stops(),
+        };
         // Base exposure: the hard time that puts the grey card at its density
         // for a given soft time, and the soft time that then puts the clip at
         // its density. Both are monotone in the time, so two nested bisections.
@@ -289,6 +334,46 @@ impl Paper {
         1.0 - (1.0 - a) * (1.0 - b)
     }
 
+    /// `D/Dmax` under a film negative where it lets the part `n` of the
+    /// light through, 1 being the clear film. No light is no silver: the
+    /// paper's white. More than the clear film passes (the bare light
+    /// beside the film) is more light. A value that is no number prints
+    /// as the clear film.
+    #[inline]
+    fn fraction_film(&self, n: f64, soft: f64, hard: f64) -> f64 {
+        if n <= 0.0 {
+            return 0.0;
+        }
+        let light = if n.is_nan() { self.film } else { n.log2() + self.film };
+        let a = self.soft.fraction(LOG10_2 * (soft + light));
+        let b = self.hard.fraction(LOG10_2 * (hard + light));
+        1.0 - (1.0 - a) * (1.0 - b)
+    }
+
+    /// [`Self::fraction_film`] with each pass's time multiplied by a
+    /// factor, as [`Self::fraction_timed`]. A factor of 1 is
+    /// `fraction_film` to the bit.
+    #[inline]
+    fn fraction_film_timed(&self, n: f64, soft: f64, hard: f64, soft_time: f64, hard_time: f64) -> f64 {
+        if soft_time == 1.0 && hard_time == 1.0 {
+            return self.fraction_film(n, soft, hard);
+        }
+        if n <= 0.0 {
+            return 0.0;
+        }
+        let light = if n.is_nan() { self.film } else { n.log2() + self.film };
+        let pass = |c: &Emulsion, t: f64, time: f64| -> f64 {
+            if time <= 0.0 {
+                0.0
+            } else {
+                c.fraction(LOG10_2 * (t + time.log2() + light))
+            }
+        };
+        let a = pass(self.soft, soft, soft_time);
+        let b = pass(self.hard, hard, hard_time);
+        1.0 - (1.0 - a) * (1.0 - b)
+    }
+
     /// Encoded print value of a density fraction: reflectance relative to the
     /// base, the paper's black taken to 0, gamma 1/2.2.
     #[inline]
@@ -317,11 +402,19 @@ pub struct SplitGrade {
     /// Hard pass (filter 5), stops of time.
     #[serde(default)]
     pub hard: f64,
+    /// The file is a photographed film negative, and the paper is exposed
+    /// through it: the file's values are the light the film lets through
+    /// and not the scene (the module doc). A fact of the development
+    /// (`Develop::film`, and the negative's description), not of the
+    /// recipe's paper: it is not written here and not read, and whoever
+    /// prints sets it from the negative ([`Self::on_film`]).
+    #[serde(skip)]
+    pub film: bool,
 }
 
 impl Default for SplitGrade {
     fn default() -> Self {
-        Self { paper: PAPER_NAME.into(), soft: 0.0, hard: 0.0 }
+        Self { paper: PAPER_NAME.into(), soft: 0.0, hard: 0.0, film: false }
     }
 }
 
@@ -343,10 +436,24 @@ impl SplitGrade {
         Ok(())
     }
 
-    /// The tone function of these two exposures.
+    /// The same pair for a photographed film negative, or for the scene.
+    pub fn on_film(self, film: bool) -> Self {
+        Self { film, ..self }
+    }
+
+    /// The tone function of these two exposures over the scene, through
+    /// the model's negative: the paper itself, whatever the file is. The
+    /// strip draws this, and the grade is read from it.
     pub fn curve(&self) -> PaperCurve {
         let p = paper();
-        PaperCurve { paper: *p, soft: p.base_soft + self.soft, hard: p.base_hard + self.hard }
+        PaperCurve { paper: *p, soft: p.base_soft + self.soft, hard: p.base_hard + self.hard, film: false }
+    }
+
+    /// The tone function of these two exposures over the file's values:
+    /// [`Self::curve`], or the same paper under the film when the file is
+    /// a photographed negative. What the print evaluates.
+    pub fn print_curve(&self) -> PaperCurve {
+        PaperCurve { film: self.film, ..self.curve() }
     }
 
     /// The pair `notches` twelfths of a stop harder, or softer below zero,
@@ -386,7 +493,50 @@ impl SplitGrade {
         // of the sum, so the gap is the grade to the last part.
         let gap = to * FINE;
         let soft = (exposure + matched_sum(to) - gap).div_euclid(2);
-        Self { soft: stops(soft), hard: stops(soft + gap), paper: self.paper.clone() }
+        Self { soft: stops(soft), hard: stops(soft + gap), paper: self.paper.clone(), film: self.film }
+    }
+
+    /// The pair for a film negative an analyser has read
+    /// (`film::meter`): `thin` and `dense` are the light its thinnest and
+    /// its densest place let through, the clear film being 1. The grade
+    /// is the one whose range is the negative's, and the time the one at
+    /// which the dense place prints as the paper's first tone and the
+    /// thin one as its near-black, the two ends of the ISO range. A
+    /// negative flatter than grade 5 or harder than grade 00 gets that
+    /// grade and misses both ends by the same exposure. Grade and time
+    /// are on twelfths, the time inside ±[`STOP_LIMIT`], as every pair.
+    pub fn metered(thin: f64, dense: f64) -> Self {
+        let on_film = Self::default().on_film(true);
+        if !(thin.is_finite() && dense.is_finite() && thin > 0.0 && dense > 0.0) {
+            return on_film;
+        }
+        let dense = dense.min(thin);
+        let p = paper();
+        // The time, added to both passes of `pair`, at which the light
+        // `n` makes the fraction `f` of the paper's silver.
+        let time_for = |pair: &Self, n: f64, f: f64| -> f64 {
+            let (mut lo, mut hi) = (-16.0f64, 16.0f64);
+            for _ in 0..60 {
+                let mid = 0.5 * (lo + hi);
+                if p.fraction_film(n, p.base_soft + pair.soft + mid, p.base_hard + pair.hard + mid) < f {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            0.5 * (lo + hi)
+        };
+        let (soft_end, hard_end) = grade_ends();
+        let mut best = (f64::INFINITY, on_film.clone(), 0.0);
+        for grade in soft_end..=hard_end {
+            let pair = on_film.graded(grade);
+            let light = time_for(&pair, dense, R_LOW);
+            let dark = time_for(&pair, thin, R_HIGH);
+            if (dark - light).abs() < best.0 {
+                best = ((dark - light).abs(), pair, 0.5 * (dark + light));
+            }
+        }
+        best.1.shifted(best.2)
     }
 
     /// `delta` stops more time on both filters, snapped to a twelfth. The
@@ -412,6 +562,7 @@ impl SplitGrade {
             soft: finite_or_zero(self.soft) + d,
             hard: finite_or_zero(self.hard) + d,
             paper: self.paper.clone(),
+            film: self.film,
         }
     }
 }
@@ -510,12 +661,26 @@ pub struct PaperCurve {
     paper: Paper,
     soft: f64,
     hard: f64,
+    /// The values are those of a photographed film negative, the light it
+    /// lets through, and not the scene ([`SplitGrade::film`]).
+    film: bool,
 }
 
 impl PaperCurve {
+    /// The values this curve takes are those of a photographed film
+    /// negative.
+    pub fn is_film(&self) -> bool {
+        self.film
+    }
+
     /// Print value of scene value `l` when both passes see the same `l`.
+    /// Under a film negative `l` is the light the film lets through, and
+    /// more of it is a darker print.
     #[inline]
     pub fn eval(&self, l: f64) -> f64 {
+        if self.film {
+            return self.paper.encode(self.paper.fraction_film(l, self.soft, self.hard));
+        }
         self.paper.encode(self.paper.fraction_at(l, self.soft, self.hard))
     }
 
@@ -527,6 +692,11 @@ impl PaperCurve {
     /// passes prints the scene value `l` where the clip printed.
     #[inline]
     pub fn eval_timed(&self, l: f64, soft_time: f64, hard_time: f64) -> f64 {
+        if self.film {
+            return self
+                .paper
+                .encode(self.paper.fraction_film_timed(l, self.soft, self.hard, soft_time, hard_time));
+        }
         self.paper.encode(self.paper.fraction_timed(l, self.soft, self.hard, soft_time, hard_time))
     }
 
@@ -536,8 +706,31 @@ impl PaperCurve {
         self.paper.encode(0.0)
     }
 
-    /// Density above base of scene value `l`.
+    /// The print under clear film: what the black edge is made of. The
+    /// model's negative is clear where the scene is 0, and that is the
+    /// paper's black. A photographed negative is clear at 1, its base and
+    /// fog, and prints as dark as this exposure prints its rebate.
+    pub fn clear_film(&self) -> f64 {
+        self.eval(if self.film { 1.0 } else { 0.0 })
+    }
+
+    /// The factor on the file's values that `stops` of the scene are:
+    /// `2^stops`, and under a film negative `2^(−γₙ·stops)`, a lighter
+    /// scene being a denser film.
+    pub fn gain(&self, stops: f64) -> f64 {
+        if self.film {
+            2f64.powf(-NEGATIVE_GAMMA * stops)
+        } else {
+            2f64.powf(stops)
+        }
+    }
+
+    /// Density above base of scene value `l`; under a film negative, of
+    /// the place that lets the part `l` of the light through.
     pub fn density(&self, l: f64) -> f64 {
+        if self.film {
+            return DMAX * self.paper.fraction_film(l, self.soft, self.hard);
+        }
         DMAX * self.paper.fraction_at(l, self.soft, self.hard)
     }
 
@@ -646,6 +839,9 @@ pub struct PaperTable {
     /// Entries per stop of exposure.
     per_stop: f64,
     white: f64,
+    /// Under a film negative: the stops of light its clear film gives
+    /// the paper ([`film_stops`]). `None` prints the scene.
+    film: Option<f64>,
 }
 
 /// Entries of the scene table: 16-bit steps of `√l`.
@@ -668,7 +864,8 @@ impl PaperTable {
         let scene = (0..SCENE_TABLE)
             .map(|i| (2.0 * NEGATIVE_GAMMA * (i.max(1) as f64 / (SCENE_TABLE - 1) as f64).log2()) as f32)
             .collect();
-        Self { soft, hard, encode, scene, per_stop, white: curve.white() }
+        let film = curve.film.then_some(curve.paper.film);
+        Self { soft, hard, encode, scene, per_stop, white: curve.white(), film }
     }
 
     #[inline]
@@ -696,6 +893,9 @@ impl PaperTable {
     /// pixel to pixel, their logarithms are taken once.
     #[inline]
     pub fn eval_logged(&self, l: f64, soft_log2: f64, hard_log2: f64) -> f64 {
+        if let Some(film) = self.film {
+            return self.eval_film(l, film, soft_log2, hard_log2);
+        }
         if l <= 0.0 {
             // A clear negative: the paper's black from any pass that ran.
             return if soft_log2 == f64::NEG_INFINITY && hard_log2 == f64::NEG_INFINITY {
@@ -717,6 +917,33 @@ impl PaperTable {
                 0.0
             } else {
                 Self::read(table, (log_time - scene + PASS_SPAN) * self.per_stop)
+            }
+        };
+        let a = pass(&self.soft, soft_log2);
+        let b = pass(&self.hard, hard_log2);
+        self.encode_fraction(1.0 - (1.0 - a) * (1.0 - b))
+    }
+
+    /// [`Self::eval_logged`] under a film negative: `l` is the light it
+    /// lets through. The scene table holds `γₙ log₂` of a value up to 1,
+    /// so the logarithm is read from it.
+    #[inline]
+    fn eval_film(&self, l: f64, film: f64, soft_log2: f64, hard_log2: f64) -> f64 {
+        if l <= 0.0 {
+            return self.white;
+        }
+        let log2 = if l > 1.0 {
+            l.log2()
+        } else {
+            let code = (l.min(1.0).sqrt() * (SCENE_TABLE - 1) as f64 + 0.5) as usize;
+            f64::from(self.scene[code.clamp(1, SCENE_TABLE - 1)]) / NEGATIVE_GAMMA
+        };
+        let light = log2 + film;
+        let pass = |table: &[f32], log_time: f64| -> f64 {
+            if log_time == f64::NEG_INFINITY {
+                0.0
+            } else {
+                Self::read(table, (log_time + light + PASS_SPAN) * self.per_stop)
             }
         };
         let a = pass(&self.soft, soft_log2);
@@ -1119,8 +1346,8 @@ mod tests {
         assert_eq!(c.eval(0.0), 0.0);
         assert!(c.eval(1.0) < 1.0 && c.eval(1.0) > 0.85);
         // One pass alone at its speed-matched time: speed point and ISO R.
-        let soft_only = PaperCurve { paper: *p, soft: 0.0, hard: -60.0 };
-        let hard_only = PaperCurve { paper: *p, soft: -60.0, hard: 0.0 };
+        let soft_only = PaperCurve { paper: *p, soft: 0.0, hard: -60.0, film: false };
+        let hard_only = PaperCurve { paper: *p, soft: -60.0, hard: 0.0, film: false };
         assert!((soft_only.density(GREY) - SPEED_DENSITY).abs() < 1e-9);
         assert!((hard_only.density(GREY) - SPEED_DENSITY).abs() < 1e-9);
         assert!((soft_only.iso_range() - ISO_R_SOFT).abs() < 0.01);
@@ -1369,5 +1596,147 @@ mod tests {
         assert!(SplitGrade::new(time_reach() + 1.0 / 12.0, 0.0).validate().is_err());
         assert!(SplitGrade { paper: "fb".into(), ..SplitGrade::default() }.validate().is_err());
         assert!(tone(0.0, 0.0, 0.18) > tone(0.0, 0.0, 0.17));
+    }
+
+    /// The light the model's negative passes for the scene value `l`, as
+    /// a film negative's value: the clear film is 1.
+    fn film_of(l: f64) -> f64 {
+        (-NEGATIVE_GAMMA * l.log2() - film_stops()).exp2()
+    }
+
+    /// A film negative that is the model's negative prints as the scene
+    /// does: the same paper, the same times, the same print, with and
+    /// without a stroke. Its speed point, 0.10 of density above the clear
+    /// film, is Zone I. Stops on the scene are the gain on the file.
+    #[test]
+    fn a_film_like_the_models_negative_prints_as_the_scene() {
+        assert!((film_scene(10f64.powf(-FILM_SPEED_DENSITY)) / crate::zone::linear(1) - 1.0).abs() < 1e-12);
+        assert_eq!(film_scene(0.0), f64::INFINITY);
+        for (soft, hard) in [(0.0, 0.0), (1.5, -2.0), (-3.0, 3.5)] {
+            let pair = SplitGrade::new(soft, hard);
+            let (scene, film) = (pair.curve(), pair.clone().on_film(true).print_curve());
+            assert!(film.is_film() && !scene.is_film());
+            for i in 0..=80 {
+                let l = 2f64.powf(-12.0 + 0.2 * f64::from(i));
+                let n = film_of(l);
+                assert!((film_scene(n) / l - 1.0).abs() < 1e-12);
+                assert!((film.eval(n) - scene.eval(l)).abs() < 1e-12, "{soft} {hard} l {l}");
+                assert!((film.density(n) - scene.density(l)).abs() < 1e-12);
+                for (ts, th) in [(0.0, 1.0), (1.0, 0.0), (0.37, 2.9), (0.0, 0.0)] {
+                    let (a, b) = (film.eval_timed(n, ts, th), scene.eval_timed(l, ts, th));
+                    assert!((a - b).abs() < 1e-12, "{soft} {hard} l {l} times {ts} {th}: {a} vs {b}");
+                }
+                for stops in [-2.0, -0.25, 1.0] {
+                    let (a, b) = (film.eval(n * film.gain(stops)), scene.eval(l * scene.gain(stops)));
+                    assert!((a - b).abs() < 1e-12, "{stops} stops at l {l}: {a} vs {b}");
+                }
+            }
+            // The whole exposure is the whole print, to the bit.
+            assert_eq!(film.eval_timed(0.3, 1.0, 1.0).to_bits(), film.eval(0.3).to_bits());
+        }
+    }
+
+    /// Under a film the paper is exposed by what comes through: no light
+    /// is the paper's white, more light is more silver, the bare light
+    /// beside the film more than the clear film. The black edge is what
+    /// the clear film prints, not the paper's black. A value that is no
+    /// number prints as the clear film.
+    #[test]
+    fn under_a_film_more_light_is_more_silver() {
+        let pair = SplitGrade::default().on_film(true);
+        let film = pair.print_curve();
+        assert_eq!(film.eval(0.0), film.white());
+        assert_eq!(film.eval(-1.0), film.white());
+        assert_eq!(film.eval_timed(0.0, 2.0, 0.5), film.white());
+        assert_eq!(film.eval_timed(0.5, 0.0, 0.0), film.white());
+        assert_eq!(film.clear_film(), film.eval(1.0));
+        assert_eq!(film.eval(f64::NAN), film.clear_film());
+        assert_eq!(film.eval_timed(f64::NAN, 0.5, 2.0), film.eval_timed(1.0, 0.5, 2.0));
+        let mut last = film.white();
+        for i in 0..=120 {
+            let v = film.eval(2f64.powf(-8.0 + 0.1 * f64::from(i)));
+            assert!(v <= last, "a print value falls as the silver grows: {v} after {last}");
+            last = v;
+        }
+        assert!(film.eval(4.0) < film.eval(1.0) || film.eval(1.0) == film.eval(f64::INFINITY));
+        assert!(film.eval(1.0) < film.eval(0.05));
+        // The scene's curve is the pair's own whatever the file is: the
+        // grade, the range and the strip are the paper's.
+        let scene = pair.curve();
+        assert!(!scene.is_film());
+        assert_eq!(scene.clear_film(), scene.eval(0.0));
+        assert_eq!(scene.eval(0.18).to_bits(), SplitGrade::default().curve().eval(0.18).to_bits());
+        assert_eq!(pair.print_curve().grade(), scene.grade());
+        assert_eq!(scene.gain(1.5), 2f64.powf(1.5));
+        assert_eq!(film.gain(1.5), 2f64.powf(-NEGATIVE_GAMMA * 1.5));
+        // A step of grade or of time keeps the film under the paper.
+        assert!(pair.graded(3).film && pair.shifted(0.5).film);
+        assert!(!SplitGrade::default().graded(3).film && !SplitGrade::default().shifted(0.5).film);
+    }
+
+    /// The tables read the paper under a film as they read it under the
+    /// model's negative, from a density of 3.6 to the bare light.
+    #[test]
+    fn the_table_reads_the_paper_under_a_film() {
+        for (soft, hard) in [(0.0, 0.0), (-2.35, -1.43), (1.5, -2.0), (-3.0, 3.5)] {
+            let curve = SplitGrade::new(soft, hard).on_film(true).print_curve();
+            let table = PaperTable::new(&curve);
+            let mut worst = 0.0f64;
+            for i in 0..=320 {
+                let n = 2f64.powf(-12.0 + 0.05 * f64::from(i));
+                for (ts, th) in [(1.0, 1.0), (0.0, 1.0), (1.0, 0.0), (0.37, 2.9), (16.0, 1.0), (1.0, 0.01)] {
+                    let (exact, fast) = (curve.eval_timed(n, ts, th), table.eval_timed(n, ts, th));
+                    worst = worst.max((exact - fast).abs());
+                    assert!((exact - fast).abs() < 2e-3, "n {n} times {ts} {th}: {exact} vs {fast}");
+                }
+            }
+            assert!(worst < 1.5e-3, "{worst}");
+            assert_eq!(table.eval_timed(0.0, 1.0, 1.0), curve.white());
+            assert_eq!(table.eval_timed(0.5, 0.0, 0.0), curve.white());
+        }
+    }
+
+    /// The analyser's pair: the dense place of the negative prints as the
+    /// paper's first tone and the thin one as its near-black, as near as
+    /// a twelfth of a grade and of a stop come. A negative of a longer
+    /// range gets a softer grade, a denser one more time and the same
+    /// grade. Past the paper's grades the nearest one is taken.
+    #[test]
+    fn a_metered_negative_fills_the_paper() {
+        let (soft_end, hard_end) = grade_ends();
+        let mut last_grade = f64::INFINITY;
+        for range in [0.6, 0.8, 1.0, 1.2, 1.4] {
+            let (thin, dense) = (0.8, 0.8 * 10f64.powf(-range));
+            let pair = SplitGrade::metered(thin, dense);
+            assert!(pair.film);
+            pair.validate().unwrap();
+            let curve = pair.print_curve();
+            let (light, dark) = (curve.density(dense), curve.density(thin));
+            assert!((light - 0.04).abs() < 0.02, "range {range}: first tone at {light}");
+            assert!((dark / DMAX - R_HIGH).abs() < 0.03, "range {range}: near-black at {}", dark / DMAX);
+            let grade = curve.grade();
+            assert!(grade < last_grade, "range {range}: grade {grade} after {last_grade}");
+            last_grade = grade;
+            // The range of the pair is the negative's.
+            assert!((curve.iso_range() - 100.0 * range).abs() < 6.0, "range {range}: {}", curve.iso_range());
+            // A stop more density all over is a stop more time.
+            let denser = SplitGrade::metered(thin / 2.0, dense / 2.0);
+            assert!(
+                (denser.soft - pair.soft - 1.0).abs() < 1e-9 && (denser.hard - pair.hard - 1.0).abs() < 1e-9
+            );
+        }
+        // Flatter than the hardest grade, and longer than the softest.
+        let flat = SplitGrade::metered(0.8, 0.6);
+        assert_eq!(grade_of(fine(flat.soft), fine(flat.hard)), hard_end);
+        let c = flat.print_curve();
+        assert!(c.density(0.6) > 0.04 && c.density(0.8) < R_HIGH * DMAX, "both ends are missed alike");
+        let long = SplitGrade::metered(1.0, 1e-3);
+        assert_eq!(grade_of(fine(long.soft), fine(long.hard)), soft_end);
+        // Nothing to read is the base exposure, under the film.
+        for (thin, dense) in [(0.0, 0.0), (f64::NAN, 0.1), (0.5, -1.0), (f64::INFINITY, 0.1)] {
+            assert_eq!(SplitGrade::metered(thin, dense), SplitGrade::default().on_film(true));
+        }
+        // The ends the wrong way round are one place.
+        assert_eq!(SplitGrade::metered(0.2, 0.5), SplitGrade::metered(0.2, 0.2));
     }
 }

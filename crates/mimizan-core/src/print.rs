@@ -352,6 +352,7 @@ pub fn render_within(neg_path: &Path, p: &PrintParams, budget: Option<u64>) -> R
     // Scene values: the file's samples times the range it states.
     let neg = read_negative(neg_path)?;
     let src_desc = neg.description.as_deref().and_then(|d| serde_json::from_str::<serde_json::Value>(d).ok());
+    warn_of_a_look_under_film(p, src_desc.as_ref());
     let plate_info = crate::plate::PlateInfo::from_description(src_desc.as_ref())?;
     // A plate is three frames stacked; the print works on one frame's size.
     let frames = match &plate_info {
@@ -447,6 +448,33 @@ pub fn render_within(neg_path: &Path, p: &PrintParams, budget: Option<u64>) -> R
     Ok(out)
 }
 
+/// The pass for a source whose description says it is a photographed
+/// film negative (`film.rs`): the recipe's paper is exposed through it. A
+/// recipe does not carry that; the negative does. Any other source
+/// prints as the pass was given, and so does a look, which has no paper.
+/// Every print goes through here ([`render_planes`], [`prepare_print`]),
+/// so a pass cannot print a film as a scene, from a file or from memory.
+fn under_film<'a>(
+    p: &'a PrintParams,
+    description: Option<&serde_json::Value>,
+) -> std::borrow::Cow<'a, PrintParams> {
+    if !crate::film::described(description) || p.recipe.curve.is_film() || p.recipe.curve.as_paper().is_none()
+    {
+        return std::borrow::Cow::Borrowed(p);
+    }
+    let mut q = p.clone();
+    q.recipe.curve = q.recipe.curve.on_film(true);
+    std::borrow::Cow::Owned(q)
+}
+
+/// Said once for a negative file: a look does not turn a film negative
+/// into a print.
+fn warn_of_a_look_under_film(p: &PrintParams, description: Option<&serde_json::Value>) {
+    if crate::film::described(description) && p.recipe.curve.as_paper().is_none() {
+        warn!("a film negative through a look stays a negative: a look has no paper to expose");
+    }
+}
+
 /// The print of a negative file, written in strips. The same load and the
 /// same mask as [`render_within`], without holding the sheet.
 pub fn write_negative_in_strips(
@@ -457,6 +485,7 @@ pub fn write_negative_in_strips(
 ) -> Result<PrintInfo> {
     let neg = read_negative(neg_path)?;
     let src_desc = neg.description.as_deref().and_then(|d| serde_json::from_str::<serde_json::Value>(d).ok());
+    warn_of_a_look_under_film(p, src_desc.as_ref());
     let plate_info = crate::plate::PlateInfo::from_description(src_desc.as_ref())?;
     let frames = match &plate_info {
         Some(pi) => Some(crate::plate::split(&neg.plane, pi)?),
@@ -1090,7 +1119,7 @@ fn render_rect(
     let white = tone.white();
     let mut tile = Plane::from_vec(g.tile_w, g.tile_h, vec![white; g.tile_w * g.tile_h]);
     if lay.black_px > 0 {
-        paint_sheet_rect(&mut tile, g.tile_x, g.tile_y, black_rect(&lay), tone.eval(0.0));
+        paint_sheet_rect(&mut tile, g.tile_x, g.tile_y, black_rect(&lay), tone.clear_film());
     }
     // With a turn, the picture pixels are read back through the window
     // and the turn into the upright negative, as `render_planes` does;
@@ -1228,6 +1257,7 @@ fn apply_sharpen(plane: &mut Plane, mask: Option<&Plane>, recipe: &Recipe, lay: 
 /// The recipe's 90° turns are carried out first, on top of the source's
 /// orientation; the print says the recipe that was asked for.
 pub fn render_planes(src: &PrintSource<'_>, p: &PrintParams) -> PrintOutput {
+    let p = &*under_film(p, src.description.as_ref());
     if !p.recipe.quarter_turns.is_multiple_of(4) {
         let (orientation, recipe) =
             p.recipe.with_turns_applied(src.orientation, src.plane.width, src.plane.height);
@@ -1315,7 +1345,7 @@ pub fn render_planes(src: &PrintSource<'_>, p: &PrintParams) -> PrintOutput {
             "black edge {} px ({:.2} mm) at clear film {:.4}",
             lay.black_px,
             px_mm(lay.black_px),
-            tone.eval(0.0)
+            tone.clear_film()
         );
     }
     if lay.border_px > 0 {
@@ -1365,7 +1395,7 @@ pub fn render_planes(src: &PrintSource<'_>, p: &PrintParams) -> PrintOutput {
                 lay.out_w, lay.out_h, lay.picture_x, lay.picture_y
             );
         }
-        plane = on_sheet(&plane, &lay, tone.eval(0.0), tone.white());
+        plane = on_sheet(&plane, &lay, tone.clear_film(), tone.white());
     }
     let info = PrintInfo {
         mimizan: env!("CARGO_PKG_VERSION"),
@@ -1546,6 +1576,7 @@ struct Prepared {
 
 fn prepare_print(src: &PrintSource<'_>, p: &PrintParams) -> Result<Prepared> {
     let asked = p.recipe.clone();
+    let p = &*under_film(p, src.description.as_ref());
     let (orientation, params) = if !p.recipe.quarter_turns.is_multiple_of(4) {
         let (orientation, recipe) =
             p.recipe.with_turns_applied(src.orientation, src.plane.width, src.plane.height);
@@ -2011,6 +2042,95 @@ mod tests {
         assert!(PrintSize::parse("1000x10in").is_err());
         assert!(PrintSize::parse("2048px").is_err());
         assert_eq!(PrintSize::parse("100x100mm").unwrap().pixels(254.0), (1000, 1000));
+    }
+
+    /// A source that says it is a photographed film negative is printed
+    /// through the film, whatever the recipe's paper says: the recipe
+    /// does not carry the film, the negative does. In memory, in strips
+    /// and turned it is the same print. The film that is the model's
+    /// negative of a scene prints as that scene; its black edge is what
+    /// the clear film prints. A look has no paper and stays as it is.
+    #[test]
+    fn a_film_negative_prints_through_its_description() {
+        let (w, h) = (60, 40);
+        let light =
+            Plane::from_vec(w, h, (0..w * h).map(|i| 0.02 + 0.98 * ((i * 7) % 61) as f64 / 60.0).collect());
+        let scene = Plane::from_vec(w, h, light.data.iter().map(|&n| crate::paper::film_scene(n)).collect());
+        let film = serde_json::json!({
+            "film": {"kind": "black-and-white", "base": [0.25, 0.2, 0.125], "source": "auto", "meter": []}
+        });
+        assert!(crate::film::FilmInfo::from_description(Some(&film)).is_some());
+        let source = |plane, description: Option<&serde_json::Value>| PrintSource {
+            plane,
+            mask: None,
+            orientation: 1,
+            name: "t".into(),
+            description: description.cloned(),
+        };
+        let pass = |recipe: &Recipe| PrintParams { recipe: recipe.clone(), ..PrintParams::default() };
+        let recipe = Recipe {
+            place: 0.5,
+            dpi: 254.0,
+            black_mm: 0.5,
+            border_mm: 1.0,
+            curve: crate::tone::Tone::Paper(crate::paper::SplitGrade::new(-0.5, 0.25)),
+            ..Recipe::default()
+        };
+        let under = Recipe { curve: recipe.curve.clone().on_film(true), ..recipe.clone() };
+        let said = render_planes(&source(&light, Some(&film)), &pass(&recipe));
+        let set = render_planes(&source(&light, None), &pass(&under));
+        let both = render_planes(&source(&light, Some(&film)), &pass(&under));
+        assert_eq!(said.plane.data, set.plane.data);
+        assert_eq!(said.plane.data, both.plane.data);
+        // Without either it is the file's values printed as a scene.
+        let as_scene = render_planes(&source(&light, None), &pass(&recipe));
+        assert_ne!(said.plane.data, as_scene.plane.data);
+        // The scene the film stands for: the same picture, another edge.
+        let of_scene = render_planes(&source(&scene, None), &pass(&recipe));
+        let tone = under.curve.compile();
+        let paper_black = recipe.curve.compile().clear_film();
+        let (px, py, black) = (said.info.picture_x, said.info.picture_y, said.info.black_px);
+        assert!(black > 0 && px > black);
+        for y in 0..said.plane.height {
+            for x in 0..said.plane.width {
+                let (a, b) = (said.plane.at(x, y), of_scene.plane.at(x, y));
+                let picture = (px..px + w).contains(&x) && (py..py + h).contains(&y);
+                let edge =
+                    (px - black..px + w + black).contains(&x) && (py - black..py + h + black).contains(&y);
+                if picture {
+                    assert!((a - b).abs() < 1e-12, "({x}, {y}): {a} vs {b}");
+                } else if edge {
+                    assert_eq!(a, tone.clear_film());
+                    assert_eq!(b, paper_black);
+                } else {
+                    assert_eq!((a, b), (tone.white(), tone.white()));
+                }
+            }
+        }
+        assert!(tone.clear_film() > paper_black);
+        // The strips are the sheet.
+        let rows = render_rows(&source(&light, Some(&film)), &pass(&recipe), 3, 20).unwrap();
+        for y in 0..20 {
+            assert_eq!(rows.row(y), said.plane.row(y + 3), "row {y}");
+        }
+        // Turned, it is the same print turned.
+        let turned = Recipe { quarter_turns: 2, ..recipe.clone() };
+        let half = render_planes(&source(&light, Some(&film)), &pass(&turned));
+        let (sw, sh) = (said.plane.width, said.plane.height);
+        for y in 0..sh {
+            for x in 0..sw {
+                assert_eq!(half.plane.at(x, y), said.plane.at(sw - 1 - x, sh - 1 - y));
+            }
+        }
+        // The print says the recipe that was asked for, as it is written.
+        let written = serde_json::to_string(&said.info.recipe).unwrap();
+        assert_eq!(written, serde_json::to_string(&recipe).unwrap());
+        // A look has no paper to expose.
+        let look = Recipe { place: 0.5, ..Recipe::default() };
+        assert!(look.curve.as_paper().is_none());
+        let a = render_planes(&source(&light, Some(&film)), &pass(&look));
+        let b = render_planes(&source(&light, None), &pass(&look));
+        assert_eq!(a.plane.data, b.plane.data);
     }
 
     /// The recipe's 90° turns turn the print and nothing else: the picture

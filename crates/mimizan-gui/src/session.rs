@@ -46,6 +46,7 @@ pub fn negative_params(develop: &Develop, cam: Option<CameraFile>) -> NegativePa
     let mut p = NegativeParams { keep_separation: true, ..NegativeParams::default() };
     let separate = develop.separate_params();
     p.ingest.wb = develop.wb;
+    p.film = develop.film;
     p.separate.mask = separate.mask;
     p.separate.dubois = separate.dubois;
     if let Some(c) = cam {
@@ -939,7 +940,7 @@ fn paint_gray(
     {
         return;
     }
-    let global = 2f64.powf(place);
+    let global = table.gain(place);
     let x0 = rect.x;
     let x1 = rect.x + rect.w;
     let paint_row = |y: usize, row: &mut [u8]| {
@@ -983,7 +984,7 @@ fn paint_rgb(
     {
         return;
     }
-    let gains = lamps.map(|l| 2f64.powf(place + l));
+    let gains = lamps.map(|l| table.gain(place + l));
     let x0 = rect.x;
     let x1 = rect.x + rect.w;
     let stride = width * 3;
@@ -1286,7 +1287,7 @@ fn display_rgb_with(
 ) -> Vec<u8> {
     let n = planes.iter().map(|p| p.data.len()).min().unwrap_or(0);
     debug_assert!(planes.iter().all(|p| p.data.len() == n));
-    let gains = lamps.map(|l| 2f64.powf(place + l));
+    let gains = lamps.map(|l| table.gain(place + l));
     let mut out = vec![0u8; n * 3];
     if let Some(field) = field {
         let width = planes[0].width.max(1);
@@ -1337,7 +1338,7 @@ fn plate_histograms(
     field: Option<&Field>,
 ) -> [[u32; 256]; 3] {
     let n = planes.iter().map(|p| p.data.len()).min().unwrap_or(0);
-    let gains = lamps.map(|l| 2f64.powf(place + l));
+    let gains = lamps.map(|l| table.gain(place + l));
     let width = planes[0].width.max(1);
     (0..n.div_ceil(width))
         .into_par_iter()
@@ -1828,6 +1829,8 @@ impl<'a> Timed<'a> {
     fn solve(&self, times: Times) -> Solved {
         let t = self.table;
         match &t.timed {
+            // Under a film negative the values are the light: the time is the factor.
+            Some(_) if times.is_even() && times.soft > 0.0 && t.tone.is_film() => Solved::Factor(times.soft),
             Some(_) if times.is_even() && times.soft > 0.0 => Solved::Factor(paper::scene_factor(times.soft)),
             Some(_) => {
                 Solved::Logged { soft: paper::log2_time(times.soft), hard: paper::log2_time(times.hard) }
@@ -1928,6 +1931,14 @@ impl ToneTable {
             0
         };
         (view, show, clip)
+    }
+
+    /// The factor on the picture's values that placing by `stops` is:
+    /// `2^stops`, and under a film negative the other way, by its gamma
+    /// (`ToneMap::gain`).
+    #[inline]
+    fn gain(&self, stops: f64) -> f64 {
+        self.tone.gain(stops)
     }
 
     /// The three faces of one print value on this table's screen.
@@ -2096,7 +2107,7 @@ fn display_bytes(plane: &Plane, place: f64, table: &ToneTable) -> Vec<u8> {
 /// `v · 2^place`, which is what the histogram counts. `field` is the burns
 /// over this plane's own pixels; without one every pixel has unit times.
 fn display_bytes_with(plane: &Plane, place: f64, table: &ToneTable, field: Option<&Field>) -> Vec<u8> {
-    let global = 2f64.powf(place);
+    let global = table.gain(place);
     let placed = |v: f64| if place == 0.0 { v } else { v * global };
     let Some(field) = field else {
         return plane.data.par_iter().map(|&v| table.show_of(placed(v))).collect();
@@ -2291,7 +2302,7 @@ impl Histogram {
         // A code as the placed scene value: the code itself when the file
         // has no range and nothing is placed.
         let plain = place == 0.0 && range == 1.0;
-        let scale = if plain { 1.0 } else { range * 2f64.powf(place) };
+        let scale = if plain { 1.0 } else { range * table.gain(place) };
         let placed = |q: u16| if plain { f64::from(q) / 65535.0 } else { f64::from(q) / 65535.0 * scale };
         let mut unit = tally.bins.clone();
         let mut burned = Counts::default();
@@ -2426,7 +2437,7 @@ impl Histogram {
         let (x0, y0, x1, y1) = hist_bounds(width, height, window);
         let quad = window.filter(|w| w.quad.is_some());
         let lut_neg = neg_lut();
-        let global = 2f64.powf(place);
+        let global = table.gain(place);
         let parts: Vec<Counts> = (y0..y1)
             .into_par_iter()
             .map(|y| {
@@ -2663,6 +2674,15 @@ impl HistWindow {
             }
         }
     }
+}
+
+/// The crop of the view in sensor pixels, `x, y, w, h`, for a reading of
+/// a film negative (`film::meter`): the rectangle around it when the
+/// picture is straightened. `None` without a crop: the reading is then
+/// taken in the middle of the frame.
+pub fn crop_window(s: &Session, v: &ViewParams) -> Option<(usize, usize, usize, usize)> {
+    v.crop?;
+    hist_window(s, v).map(|w| (w.x, w.y, w.w, w.h))
 }
 
 /// What the histograms count: the crop, in sensor pixels. Without a crop

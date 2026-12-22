@@ -7,6 +7,7 @@ use mimizan_core::calib::CameraFile;
 use mimizan_core::cfa::BayerPhase;
 use mimizan_core::decode::{RawlerDecoder, SensorKind};
 use mimizan_core::dubois::Bands;
+use mimizan_core::film::{Film, FilmBase, FilmKind};
 use mimizan_core::icc::GrayTrc;
 use mimizan_core::ingest::{ingest, IngestParams, WhiteBalance};
 use mimizan_core::mix::{ColorFilter, WeightSpace, Weights};
@@ -35,6 +36,12 @@ pub struct NegativeArgs {
     pub filter: Option<String>,
     /// `None` is the recipe's balance, else the default.
     pub wb: Option<String>,
+    /// `Some` develops a photographed film negative of that kind. `None`
+    /// is the recipe's, else no film.
+    pub film: Option<String>,
+    /// The clear film: `auto` or its level `r,g,b`. `None` is the
+    /// recipe's, else `auto`.
+    pub film_base: Option<String>,
     pub cutoff: f64,
     pub rounds: usize,
     pub repair_defects: bool,
@@ -78,6 +85,23 @@ pub fn parse_lamps(s: &str) -> Result<[f64; 3]> {
         bail!("lamps must be within ±{LAMP_LIMIT} stops");
     }
     Ok(lamps)
+}
+
+/// `bw` or `colour`.
+pub fn parse_film_kind(s: &str) -> Result<FilmKind> {
+    FilmKind::parse(s).ok_or_else(|| anyhow::anyhow!("unknown film '{s}' (bw|colour)"))
+}
+
+/// `auto`, or the clear film's level `"r,g,b"` on the raw channels.
+pub fn parse_film_base(s: &str) -> Result<FilmBase> {
+    if s.eq_ignore_ascii_case("auto") {
+        return Ok(FilmBase::Auto);
+    }
+    let v = parse_list(s).with_context(|| format!("film base '{s}' is not auto|r,g,b"))?;
+    if v.len() != 3 {
+        bail!("a film base needs three levels r,g,b, each a part of the channel's full scale");
+    }
+    Ok(FilmBase::Measured([v[0], v[1], v[2]]))
 }
 
 /// `"r,g,b"` mix weights, validated.
@@ -251,6 +275,26 @@ pub fn negative(a: &NegativeArgs) -> Result<()> {
         Some(wb) => parse_wb(wb)?,
         None => develop.wb,
     };
+    params.film = match (&a.film, develop.film) {
+        (Some(kind), recipe) => {
+            Some(Film { kind: parse_film_kind(kind)?, base: recipe.map(|f| f.base).unwrap_or_default() })
+        }
+        (None, recipe) => recipe,
+    };
+    match (&a.film_base, &mut params.film) {
+        (Some(base), Some(film)) => film.base = parse_film_base(base)?,
+        (Some(_), None) => bail!("--film-base is the clear film of a film negative: say --film bw or colour"),
+        (None, _) => {}
+    }
+    if let Some(film) = &params.film {
+        film.validate()?;
+        if a.dng {
+            bail!("--dng writes the scene's channels; a film negative has none to write");
+        }
+        if a.wb.is_some() {
+            warn!("--wb does nothing on a film negative: its clear film is the balance");
+        }
+    }
     params.separate.mask = match &a.mask {
         Some(mask) => parse_mask(mask)?,
         None => develop.separate_params().mask,
@@ -484,6 +528,14 @@ fn usm_default_from_negative(negative: &Path, cameras: &Path) -> Result<Option<f
     Ok(Some(c.usm_amount))
 }
 
+/// The film part of a negative's description, when the file is a
+/// photographed film negative.
+fn film_of(negative: &Path) -> Option<mimizan_core::film::FilmInfo> {
+    let text = mimizan_core::tiffin::read_gray_header(negative).ok()??;
+    let v = serde_json::from_str::<serde_json::Value>(&text).ok()?;
+    mimizan_core::film::FilmInfo::from_description(Some(&v))
+}
+
 /// The recipe of a `print` run: the file, then every explicit flag on top.
 /// A sheet past one whole plane fails here. [`print`] asks again, for a
 /// strip TIFF, before it refuses that sheet.
@@ -511,9 +563,29 @@ fn assemble_print_recipe(a: &PrintArgs) -> Result<mimizan_core::recipe::Recipe> 
     if let Some(p) = &a.look {
         r.curve = Tone::Look(LookFile::load(p).with_context(|| format!("look file {}", p.display()))?);
     }
-    if let Some(p) = &a.paper {
+    // A film negative was measured when it was developed. Without a word
+    // about the tone it prints on paper at the pair it measured for.
+    let film = film_of(&a.negative);
+    let bare = a.recipe.is_none() && a.look.is_none() && a.paper.is_none();
+    if a.paper.as_deref().is_some_and(|p| p.eq_ignore_ascii_case("auto")) || (bare && film.is_some()) {
+        let film = film.as_ref().ok_or_else(|| {
+            anyhow::anyhow!(
+                "--paper auto is for a film negative (negative --film): the scene has no analyser"
+            )
+        })?;
+        let split = film
+            .metered()
+            .ok_or_else(|| anyhow::anyhow!("the film negative carries no reading; give --paper SOFT,HARD"))?;
+        info!(
+            "metered: grade {}, soft {:+.2} hard {:+.2}",
+            mimizan_core::paper::grade_label(split.curve().grade()),
+            split.soft,
+            split.hard
+        );
+        r.curve = Tone::Paper(split);
+    } else if let Some(p) = &a.paper {
         let (soft, hard) =
-            p.split_once(',').ok_or_else(|| anyhow::anyhow!("--paper wants SOFT,HARD stops"))?;
+            p.split_once(',').ok_or_else(|| anyhow::anyhow!("--paper wants SOFT,HARD stops, or auto"))?;
         let split = SplitGrade::new(
             soft.trim().parse().with_context(|| format!("soft exposure '{soft}'"))?,
             hard.trim().parse().with_context(|| format!("hard exposure '{hard}'"))?,
@@ -606,9 +678,14 @@ pub fn print(a: &PrintArgs) -> Result<()> {
         info!("recipe {}", p.display());
     }
     // The lamps: the flag, else the recipe's plate, else off.
+    // Of a film negative's plate without either, the lamps it measured for.
     let lamps = match &a.lamp {
         Some(l) => parse_lamps(l)?,
-        None => recipe.plate.map(|p| p.lamps_rgb()).unwrap_or([0.0; 3]),
+        None => recipe
+            .plate
+            .map(|p| p.lamps_rgb())
+            .or_else(|| film_of(&a.negative).and_then(|f| f.metered_lamps()))
+            .unwrap_or([0.0; 3]),
     };
     let p = PrintParams {
         recipe,
@@ -843,6 +920,25 @@ mod tests {
         // The RAW stands as it was.
         assert_eq!(std::fs::read(&raw).unwrap(), b"the photograph");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The film and its clear film, in the command's words.
+    #[test]
+    fn the_film_flags_are_read() {
+        assert_eq!(parse_film_kind("bw").unwrap(), FilmKind::BlackAndWhite);
+        assert_eq!(parse_film_kind("black-and-white").unwrap(), FilmKind::BlackAndWhite);
+        assert_eq!(parse_film_kind("colour").unwrap(), FilmKind::Colour);
+        assert_eq!(parse_film_kind("color").unwrap(), FilmKind::Colour);
+        assert_eq!(parse_film_kind("C-41").unwrap(), FilmKind::Colour);
+        assert!(parse_film_kind("slide").unwrap_err().to_string().contains("bw|colour"));
+        assert_eq!(parse_film_base("auto").unwrap(), FilmBase::Auto);
+        assert_eq!(parse_film_base("Auto").unwrap(), FilmBase::Auto);
+        assert_eq!(parse_film_base("0.147,0.272,0.231").unwrap(), FilmBase::Measured([0.147, 0.272, 0.231]));
+        assert!(parse_film_base("0.147,0.272").is_err());
+        assert!(parse_film_base("rebate").is_err());
+        // A level that lets no light through is read, and refused as a film.
+        let dark = Film { kind: FilmKind::Colour, base: parse_film_base("0.1,0,0.1").unwrap() };
+        assert!(dark.validate().is_err());
     }
 
     #[test]

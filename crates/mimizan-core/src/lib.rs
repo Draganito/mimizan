@@ -14,6 +14,7 @@ pub mod decode;
 pub mod deconv;
 pub mod dubois;
 pub mod error;
+pub mod film;
 pub mod filter;
 pub mod home;
 pub mod icc;

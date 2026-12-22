@@ -27,6 +27,7 @@ use egui::{
 use egui_file_dialog::{DialogState, FileDialog, OpeningMode};
 use mimizan_core::burn::{self, Light, Stroke};
 use mimizan_core::dubois::Bands;
+use mimizan_core::film::{self, FilmBase, FilmKind};
 use mimizan_core::ingest::WhiteBalance;
 use mimizan_core::mix::{ColorFilter, Weights};
 use mimizan_core::paper::{self, SplitGrade};
@@ -463,8 +464,11 @@ struct Released {
     path: PathBuf,
     /// What the session was developed with, as the recipe file carries
     /// it. `None` for a monochrome sensor: its file carries no
-    /// development, no mix and no plate.
+    /// development, no mix and no plate. A film negative photographed
+    /// with one carries the film, and still no mix and no plate.
     develop: Option<Develop>,
+    /// The sensor records luminance only.
+    mono: bool,
 }
 
 /// The taking filters resolved for one session, one plate choice and one
@@ -739,9 +743,10 @@ fn shown_recipe(shown: &Path, _on_the_way: &Path) -> Option<PathBuf> {
 
 /// What a session was developed with, as its recipe file carries it.
 /// `None` for a monochrome sensor: the file is the measurement, there is
-/// no balance and no mask to choose.
+/// no balance and no mask to choose. A film negative photographed with
+/// one is still a film negative, and its file says so.
 fn file_development(s: &Session) -> Option<Develop> {
-    (!s.is_mono()).then_some(s.develop)
+    (!s.is_mono() || s.develop.film.is_some()).then_some(s.develop)
 }
 
 /// A file's name without its folder, for a message.
@@ -1232,6 +1237,20 @@ pub struct App {
     /// The bands last chosen there. A file that names no development
     /// opens with them, and the settings carry them over a restart.
     bands_kept: Bands,
+    /// The panel's film: the file is a photographed negative of this
+    /// kind, or a picture of the scene.
+    film_choice: Option<FilmKind>,
+    /// Its clear film: read from the frame, or measured where the
+    /// pipette was put down.
+    film_base: FilmBase,
+    /// The film last developed here. A file that names no development
+    /// opens as the next negative of it, until the program closes.
+    film_kept: Option<FilmKind>,
+    /// The film the edit's two exposures were last set for: a
+    /// development that changes it measures the negative again.
+    film_shown: Option<FilmKind>,
+    /// The pipette is armed for the clear film.
+    pick_base: bool,
     /// The plate's taking filters for the current edit, or why there are none.
     plate_resolved: Option<PlateResolved>,
 
@@ -1553,6 +1572,15 @@ impl App {
             mask_mode: Develop::default().mask,
             bands: persisted.bands.unwrap_or_default(),
             bands_kept: persisted.bands.unwrap_or_default(),
+            film_choice: None,
+            film_base: FilmBase::Auto,
+            // `MIMIZAN_SCREENSHOT_FILM=bw|colour`: the unattended capture
+            // opens its file as a negative of that film.
+            film_kept: std::env::var_os("MIMIZAN_SCREENSHOT")
+                .and(std::env::var("MIMIZAN_SCREENSHOT_FILM").ok())
+                .and_then(|v| FilmKind::parse(&v)),
+            film_shown: None,
+            pick_base: false,
             plate_resolved: None,
             texture: None,
             tex_size: [0, 0],
@@ -2215,6 +2243,7 @@ impl App {
     fn undo(&mut self) {
         if let Some(e) = self.history.undo().cloned() {
             self.set_edit(e);
+            self.refresh_film();
             self.close_crop();
         }
     }
@@ -2222,6 +2251,7 @@ impl App {
     fn redo(&mut self) {
         if let Some(e) = self.history.redo().cloned() {
             self.set_edit(e);
+            self.refresh_film();
             self.close_crop();
         }
     }
@@ -2241,6 +2271,8 @@ impl App {
     fn show_development(&mut self, d: Develop) {
         self.mask_mode = if self.pixel_sharp { MaskMode::Dubois } else { d.mask };
         self.bands = d.bands;
+        self.film_choice = d.film.map(|f| f.kind);
+        self.film_base = d.film.map(|f| f.base).unwrap_or_default();
         self.wb_choice = match d.wb {
             WhiteBalance::AsShot => WbChoice::AsShot,
             WhiteBalance::GrayWorld => WbChoice::GrayWorld,
@@ -2260,7 +2292,8 @@ impl App {
             WbChoice::None => WhiteBalance::None,
             WbChoice::Manual => WhiteBalance::Manual(self.wb_manual),
         };
-        Develop { wb, mask: self.mask_mode, pixel_sharp: false, bands: self.bands }
+        let film = self.film_choice.map(|kind| film::Film { kind, base: self.film_base });
+        Develop { wb, mask: self.mask_mode, pixel_sharp: false, bands: self.bands, film }
             .with_pixel_sharp(self.pixel_sharp)
     }
 
@@ -2274,6 +2307,59 @@ impl App {
             self.card_status = Some("a grey card needs a colour sensor".into());
             return;
         }
+        let Some(centre) = self.frame_point(&s, nx, ny) else { return };
+        let params = mimizan_core::ingest::IngestParams::default();
+        match mimizan_core::ingest::card_balance(&s.frame, &params, centre, 16) {
+            Ok(r) => {
+                self.wb_manual = r.wb;
+                self.wb_choice = WbChoice::Manual;
+                let [mr, mg, mb] = r.mean;
+                let mut status = format!(
+                    "card at {}, {} · R {:.3} G {:.3} B {:.3} · {} of {} clipped",
+                    centre.0, centre.1, mr, mg, mb, r.clipped, r.total
+                );
+                if r.clipped > 0 {
+                    status.push_str(" · clipped sites left out: a dimmer spot reads truer");
+                } else if mg < 0.02 {
+                    status.push_str(" · dark: the reading is noisy");
+                }
+                self.log(format!("grey card: R {:.3} G 1 B {:.3} ({})", r.wb[0], r.wb[2], status));
+                self.card_status = Some(status);
+            }
+            Err(e) => {
+                let msg = format!("grey card: {e}");
+                self.log(msg.clone());
+                self.card_status = Some(msg);
+            }
+        }
+    }
+
+    /// Read the clear film at `(nx, ny)`, a fraction of the picture on
+    /// the stage: the rebate, or the gap between two frames. A 32×32
+    /// photosite window is averaged per colour, and the panel's film
+    /// takes it as its base. Apply develops with it.
+    fn read_base(&mut self, nx: f64, ny: f64) {
+        let Some(s) = self.session.clone() else { return };
+        let Some(centre) = self.frame_point(&s, nx, ny) else { return };
+        let params = mimizan_core::ingest::IngestParams::default();
+        let status = match film::base_at(&s.frame, &params, centre, 16) {
+            Ok(base) => {
+                self.film_base = FilmBase::Measured(base);
+                format!(
+                    "clear film at {}, {} · R {:.3} G {:.3} B {:.3}",
+                    centre.0, centre.1, base[0], base[1], base[2]
+                )
+            }
+            Err(e) => format!("clear film: {e}"),
+        };
+        self.log(status.clone());
+        self.card_status = Some(status);
+    }
+
+    /// The photosite of the frame under `(nx, ny)`, a fraction of the
+    /// picture on the stage. The point goes back through the crop, the
+    /// straighten and the turns to the sensor.
+    fn frame_point(&self, s: &Session, nx: f64, ny: f64) -> Option<(usize, usize)> {
         // Picture on the stage: the crop window unless the easel is up.
         let (pw, ph) = if self.crop_open { self.export_size() } else { self.picture_size() };
         let (ox, oy) = match (self.crop_open, self.print_recipe().crop) {
@@ -2281,7 +2367,7 @@ impl App {
             _ => (0, 0),
         };
         if pw == 0 || ph == 0 {
-            return;
+            return None;
         }
         let ux = ox + ((nx * pw as f64) as usize).min(pw - 1);
         let uy = oy + ((ny * ph as f64) as usize).min(ph - 1);
@@ -2307,31 +2393,70 @@ impl App {
             crate::session::DetailRect { x: ux, y: uy, w: 1, h: 1 },
         );
         let crop = s.negative.info.report.crop;
-        let centre = (crop.x + spot.x, crop.y + spot.y);
-        let params = mimizan_core::ingest::IngestParams::default();
-        match mimizan_core::ingest::card_balance(&s.frame, &params, centre, 16) {
-            Ok(r) => {
-                self.wb_manual = r.wb;
-                self.wb_choice = WbChoice::Manual;
-                let [mr, mg, mb] = r.mean;
-                let mut status = format!(
-                    "card at {}, {} · R {:.3} G {:.3} B {:.3} · {} of {} clipped",
-                    centre.0, centre.1, mr, mg, mb, r.clipped, r.total
-                );
-                if r.clipped > 0 {
-                    status.push_str(" · clipped sites left out: a dimmer spot reads truer");
-                } else if mg < 0.02 {
-                    status.push_str(" · dark: the reading is noisy");
-                }
-                self.log(format!("grey card: R {:.3} G 1 B {:.3} ({})", r.wb[0], r.wb[2], status));
-                self.card_status = Some(status);
-            }
-            Err(e) => {
-                let msg = format!("grey card: {e}");
-                self.log(msg.clone());
-                self.card_status = Some(msg);
+        Some((crop.x + spot.x, crop.y + spot.y))
+    }
+
+    /// The paper of the edit lies under the film while the picture on
+    /// the stage is a film negative, and under the model's negative
+    /// while it is not. The recipe's file does not carry that; the
+    /// development does. Runs at the top of every frame.
+    fn refresh_film(&mut self) {
+        let Some(s) = &self.session else { return };
+        let is_film = s.negative.info.film.is_some();
+        if let Some(split) = self.edit.recipe.curve.as_paper_mut() {
+            if split.film != is_film {
+                split.film = is_film;
             }
         }
+    }
+
+    /// Set the two exposures the film negative on the stage measures
+    /// for (`film::meter`): its densest place at the paper's first tone,
+    /// its thinnest at the near-black. The reading is taken in the crop
+    /// when there is one, as an analyser's probe is laid in the picture,
+    /// and in the middle of the frame when there is none. A colour
+    /// negative's plate is read frame by frame: the pair is green's, and
+    /// the lamps lay red and blue on it. A place to start from, as any
+    /// pair is.
+    fn meter_film(&mut self) {
+        let Some(s) = self.session.clone() else { return };
+        let Some(info) = s.negative.info.film.clone() else { return };
+        // The crop of the recipe, also while the easel shows the whole
+        // negative.
+        let window = crate::session::crop_window(
+            &s,
+            &ViewParams { crop: self.edit.recipe.crop, ..self.view_params() },
+        );
+        let channels = (self.edit.plate.is_some() && info.kind == FilmKind::Colour)
+            .then(|| s.separation().and_then(|sep| film::meter_channels(sep, window)))
+            .flatten();
+        let split = match &channels {
+            Some(rgb) => Some(SplitGrade::metered(rgb[1].thin, rgb[1].dense)),
+            None => match s.separation() {
+                Some(sep) => film::meter_mix(sep, &self.weights(), window),
+                None => film::meter(&s.negative.plane, window),
+            }
+            .map(|m| SplitGrade::metered(m.thin, m.dense)),
+        };
+        let place = if window.is_some() { "the crop" } else { "the middle of the frame" };
+        let Some(split) = split else {
+            self.log(format!("film: no light came through {place}, nothing to measure"));
+            return;
+        };
+        let mut line = format!(
+            "film measured in {place}: grade {}, soft {:+.2} hard {:+.2}",
+            paper::grade_label(split.curve().grade()),
+            split.soft,
+            split.hard
+        );
+        if let Some(rgb) = &channels {
+            let lamps = film::lamps(rgb);
+            self.edit.lamps = [lamps[0], lamps[2]];
+            line.push_str(&format!(", lamps R {:+.2} B {:+.2}", lamps[0], lamps[2]));
+        }
+        self.log(line);
+        self.edit.recipe.curve = Tone::Paper(split);
+        self.edit.recipe.place = 0.0;
     }
 
     fn view_params(&self) -> ViewParams {
@@ -2375,6 +2500,10 @@ impl App {
         // channels are taken.
         let mut asked = params;
         if asked.filters.needs_matrix() && !s.has_colour_matrix() {
+            asked.filters = PlateFilters::Channels;
+        }
+        // A film negative's plate is its three layers (`film.rs`).
+        if s.negative.info.film.is_some() {
             asked.filters = PlateFilters::Channels;
         }
         let weights = s.plate_weights(&asked, base).map_err(|e| e.to_string());
@@ -2530,7 +2659,7 @@ impl App {
             frame_x_tex: l.picture_x as f32 * scale,
             frame_y_tex: l.picture_y as f32 * scale,
             white: screen.byte(tone.white()),
-            black: screen.byte(tone.eval(0.0)),
+            black: screen.byte(tone.clear_film()),
         }
     }
 
@@ -3591,7 +3720,7 @@ impl App {
         let own = self.developed_path().map(|p| (p.to_path_buf(), self.develop_params()));
         self.heavy.send(Job::Open {
             path,
-            panel: Panel { own, bands: self.bands_kept },
+            panel: Panel { own, bands: self.bands_kept, film: self.film_kept },
             cameras_dir: self.cameras_dir.clone(),
             bayer_amaze: self.bayer_amaze,
             bayer_rcd: self.bayer_rcd,
@@ -3635,13 +3764,13 @@ impl App {
     /// is not started, so those planes are free for the development.
     fn release_session(&mut self, why: String) {
         let Some(s) = self.session.as_ref() else { return };
-        let (path, develop) = (s.path.clone(), file_development(s));
+        let (path, develop, mono) = (s.path.clone(), file_development(s), s.is_mono());
         let name = path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
         self.peak_measure = None;
         self.log(format!("{name} let go {why}"));
         // The dress first, while the session can still measure the rings.
         self.hold_dress();
-        self.released = Some(Released { path, develop });
+        self.released = Some(Released { path, develop, mono });
         self.session = None;
         self.preview.forget();
     }
@@ -3665,6 +3794,11 @@ impl App {
             (None, Some(r)) => r.develop,
             (None, None) => None,
         }
+    }
+
+    /// The film the picture on the stage was developed as, if it was.
+    fn shown_film(&self) -> Option<FilmKind> {
+        self.session.as_ref().and_then(|s| s.negative.info.film.as_ref().map(|f| f.kind))
     }
 
     /// Another file is on its way: an open was started, and its file is
@@ -3742,6 +3876,7 @@ impl App {
             self.history = History::new(self.edit.clone());
             // A pipette armed on the previous file is not meant for this one.
             self.pick_card = false;
+            self.pick_base = false;
             self.card_status = None;
         }
         // The baseline stays the recipe the file was opened with. Reset is a
@@ -3835,7 +3970,19 @@ impl App {
     /// what the negative under it was made with, the development, the
     /// mix and the plate.
     fn recipe_for_file(&self) -> Recipe {
-        self.edit.recipe_for_file(self.developed_with())
+        let mut r = self.edit.recipe_for_file(self.developed_with());
+        // A monochrome sensor's file that is a film negative names its
+        // development, and has no mix and no plate for all that.
+        let mono = match (&self.session, &self.released) {
+            (Some(s), _) => s.is_mono(),
+            (None, Some(released)) => released.mono,
+            (None, None) => false,
+        };
+        if mono {
+            r.mix = None;
+            r.plate = None;
+        }
+        r
     }
 
     fn save_recipe(&mut self, path: &Path) {
@@ -4256,7 +4403,28 @@ impl App {
                             self.arm_burn();
                             self.burn_locked = false;
                         }
+                        // A film negative that brings no recipe starts at
+                        // the pair it measures for, and that is the state
+                        // the file opened in: leaving it asks nothing.
+                        self.refresh_film();
+                        self.film_shown = self.shown_film();
+                        if read.is_none() && self.film_shown.is_some() {
+                            self.meter_film();
+                            self.history = History::new(self.edit.clone());
+                        }
                         self.recipe_baseline = baseline_after_open(self.recipe_for_file(), read.as_ref());
+                    } else if self.shown_film() != self.film_shown {
+                        // Developed again as a film, as another film, or as
+                        // the scene: the exposures of the one do not print
+                        // the other. Measure, or go back to the base print.
+                        self.refresh_film();
+                        self.film_shown = self.shown_film();
+                        if self.film_shown.is_some() {
+                            self.meter_film();
+                        } else if let Some(split) = self.edit.recipe.curve.as_paper_mut() {
+                            *split = SplitGrade::default();
+                            self.edit.lamps = [0.0; 2];
+                        }
                     }
                     // A re-development has new pixels: the measured radius
                     // belongs to the old ones.
@@ -5338,6 +5506,8 @@ impl App {
                         )
                         .weak(),
                     );
+                    self.film_box(ui, &s);
+                    self.apply_development(ui, &s);
                     return;
                 }
                 if self.xtrans_ours || self.xtrans_mosaic {
@@ -5362,56 +5532,15 @@ impl App {
                 }
                 ui.label(RichText::new("Changes here recompute the picture.").weak());
                 ui.label(RichText::new(self.reading_line(&s)).weak());
-                ui.horizontal(|ui| {
-                    egui::ComboBox::from_id_salt("white balance")
-                        .selected_text(match self.wb_choice {
-                            WbChoice::AsShot => "as shot",
-                            WbChoice::GrayWorld => "gray world",
-                            WbChoice::None => "none",
-                            WbChoice::Manual => "manual",
-                        })
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.wb_choice, WbChoice::AsShot, "as shot");
-                            ui.selectable_value(&mut self.wb_choice, WbChoice::GrayWorld, "gray world");
-                            ui.selectable_value(&mut self.wb_choice, WbChoice::None, "none");
-                            ui.selectable_value(&mut self.wb_choice, WbChoice::Manual, "manual");
-                        });
-                    ui.label("white balance");
-                    let card = ui
-                        .add_enabled(self.busy.is_none(), egui::Button::selectable(self.pick_card, "card"))
-                        .on_hover_text(
-                            "Read a grey card: click the card in the picture. The next click averages a \
-                             32×32 photosite window, leaving out clipped sites, and puts the balance \
-                             into manual. Esc cancels. Apply recomputes.",
-                        );
-                    if card.clicked() {
-                        self.pick_card = !self.pick_card;
-                    }
+                self.film_box(ui, &s);
+                // A film negative is balanced on its clear film.
+                ui.add_enabled_ui(self.film_choice.is_none(), |ui| {
+                    self.white_balance_box(ui);
                 });
-                if self.pick_card {
-                    ui.label(RichText::new("click the grey card in the picture (Esc cancels)").strong());
-                } else if let Some(status) = &self.card_status {
-                    ui.label(RichText::new(status).small().weak());
-                }
-                if self.wb_choice == WbChoice::Manual {
-                    ui.horizontal(|ui| {
-                        ui.label("R");
-                        ui.add(egui::DragValue::new(&mut self.wb_manual[0]).range(0.1..=8.0).speed(0.01));
-                        ui.label("B");
-                        ui.add(egui::DragValue::new(&mut self.wb_manual[2]).range(0.1..=8.0).speed(0.01));
-                    });
-                    self.wb_manual[1] = 1.0;
-                }
                 if !s.is_channels() {
                     self.bands_box(ui);
                 }
-                let differs = self.develop_params() != s.develop;
-                if ui.add_enabled(differs && self.busy.is_none(), egui::Button::new("Apply")).clicked() {
-                    // Sent at the start of the next frame, when this panel's
-                    // clone of the session is gone and `make_room` can free it.
-                    self.busy = Some("re-developing".into());
-                    self.redevelop = Some(self.develop_params());
-                }
+                self.apply_development(ui, &s);
             });
         });
 
@@ -5423,6 +5552,151 @@ impl App {
             });
         });
         ui.collapsing("CPU", |ui| self.cpu_section(ui));
+    }
+
+    /// The film row of the Development panel: is the file a photographed
+    /// film negative, of which kind, and where is its clear film.
+    fn film_box(&mut self, ui: &mut egui::Ui, s: &Session) {
+        let label = |film: Option<FilmKind>| match film {
+            None => "no",
+            Some(FilmKind::BlackAndWhite) => "black-and-white",
+            Some(FilmKind::Colour) => "colour",
+        };
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt("film").selected_text(label(self.film_choice)).show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.film_choice, None, label(None))
+                    .on_hover_text("The file is a picture of the scene.");
+                let bw = Some(FilmKind::BlackAndWhite);
+                ui.selectable_value(&mut self.film_choice, bw, label(bw)).on_hover_text(
+                    "A black-and-white negative. The paper is exposed through it, as under an enlarger. \
+                     The colour the camera saw in it is its lamp and its noise, and is dropped: the \
+                     negative is the luminance at the sensor's full resolution.",
+                );
+                let colour = Some(FilmKind::Colour);
+                ui.selectable_value(&mut self.film_choice, colour, label(colour)).on_hover_text(
+                    "A colour negative (C-41). Its orange mask leaves with the balance on the clear \
+                     film, and its three layers are brought to one contrast. Process Plate prints it \
+                     in colour, Negative in black and white.",
+                );
+            });
+            ui.label("film negative").on_hover_text(
+                "The file is a film negative photographed on a light table. Nothing is inverted: the \
+                 picture stays the light the film lets through, and the paper darkens where more of it \
+                 arrives. Apply recomputes, and sets the grade and the time the negative measures for. \
+                 What is chosen here stays for the files opened after it, until the program closes: \
+                 the next frame of the roll.",
+            );
+            if self.film_choice.is_some() {
+                let base = ui
+                    .add_enabled(self.busy.is_none(), egui::Button::selectable(self.pick_base, "base"))
+                    .on_hover_text(
+                        "Measure the clear film: click the rebate in the picture, or the gap between \
+                         two frames (the easel shows the whole negative). The next click averages a \
+                         32×32 photosite window. Esc cancels. Apply recomputes. Without it the clear \
+                         film is the thinnest place in the middle of the frame.",
+                    );
+                if base.clicked() {
+                    self.pick_base = !self.pick_base;
+                    self.pick_card = false;
+                }
+                if matches!(self.film_base, FilmBase::Measured(_))
+                    && ui
+                        .small_button("auto")
+                        .on_hover_text("Read the clear film from the frame again. Apply recomputes.")
+                        .clicked()
+                {
+                    self.film_base = FilmBase::Auto;
+                }
+                if s.negative.info.film.is_some()
+                    && ui
+                        .add_enabled(self.busy.is_none(), egui::Button::new("measure").small())
+                        .on_hover_text(
+                            "Set the grade and the time this negative measures for: its densest place \
+                             at the paper's first tone, its thinnest at the near-black. Read in the \
+                             crop when there is one, so a holder or a second frame in the file is \
+                             left out; in the middle of the frame when there is none. A colour plate \
+                             gets its two lamps as well. One step back undoes it.",
+                        )
+                        .clicked()
+                {
+                    self.meter_film();
+                }
+            }
+        });
+        if self.pick_base {
+            ui.label(RichText::new("click the clear film in the picture (Esc cancels)").strong());
+        } else if let (Some(info), true) = (&s.negative.info.film, self.film_choice.is_some()) {
+            let [r, g, b] = info.base;
+            ui.label(
+                RichText::new(format!("clear film R {r:.3} G {g:.3} B {b:.3} ({})", info.source))
+                    .small()
+                    .weak(),
+            )
+            .on_hover_text(
+                "The level of the clear film on the raw channels, each a part of its full scale: what \
+                 this development was balanced on. A low figure is an exposure on the light table that \
+                 left the sensor's range unused.",
+            );
+        }
+    }
+
+    /// The Apply button of the Development panel.
+    fn apply_development(&mut self, ui: &mut egui::Ui, s: &Session) {
+        let differs = self.develop_params() != s.develop;
+        if ui.add_enabled(differs && self.busy.is_none(), egui::Button::new("Apply")).clicked() {
+            // Sent at the start of the next frame, when this panel's
+            // clone of the session is gone and `make_room` can free it.
+            self.busy = Some("re-developing".into());
+            self.redevelop = Some(self.develop_params());
+            // The roll goes on as this film, or stops being one.
+            self.film_kept = self.film_choice;
+        }
+    }
+
+    /// The white balance row of the Development panel, the grey card's
+    /// pipette and the manual multipliers.
+    fn white_balance_box(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt("white balance")
+                .selected_text(match self.wb_choice {
+                    WbChoice::AsShot => "as shot",
+                    WbChoice::GrayWorld => "gray world",
+                    WbChoice::None => "none",
+                    WbChoice::Manual => "manual",
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.wb_choice, WbChoice::AsShot, "as shot");
+                    ui.selectable_value(&mut self.wb_choice, WbChoice::GrayWorld, "gray world");
+                    ui.selectable_value(&mut self.wb_choice, WbChoice::None, "none");
+                    ui.selectable_value(&mut self.wb_choice, WbChoice::Manual, "manual");
+                });
+            ui.label("white balance");
+            let card = ui
+                .add_enabled(self.busy.is_none(), egui::Button::selectable(self.pick_card, "card"))
+                .on_hover_text(
+                    "Read a grey card: click the card in the picture. The next click averages a \
+                     32×32 photosite window, leaving out clipped sites, and puts the balance \
+                     into manual. Esc cancels. Apply recomputes.",
+                );
+            if card.clicked() {
+                self.pick_card = !self.pick_card;
+                self.pick_base = false;
+            }
+        });
+        if self.pick_card {
+            ui.label(RichText::new("click the grey card in the picture (Esc cancels)").strong());
+        } else if let Some(status) = &self.card_status {
+            ui.label(RichText::new(status).small().weak());
+        }
+        if self.wb_choice == WbChoice::Manual {
+            ui.horizontal(|ui| {
+                ui.label("R");
+                ui.add(egui::DragValue::new(&mut self.wb_manual[0]).range(0.1..=8.0).speed(0.01));
+                ui.label("B");
+                ui.add(egui::DragValue::new(&mut self.wb_manual[2]).range(0.1..=8.0).speed(0.01));
+            });
+            self.wb_manual[1] = 1.0;
+        }
     }
 
     /// The bands the separation of this Bayer file is made with: the
@@ -5832,6 +6106,23 @@ impl App {
     /// channels would be taken.
     fn plate_filter_strip(&mut self, ui: &mut egui::Ui, s: &Session, width: f32) {
         let Some(mut params) = self.edit.plate else { return };
+        if let Some(film) = &s.negative.info.film {
+            let (note, more) = match film.kind {
+                FilmKind::Colour => (
+                    "A colour negative: the plate is its three layers, as the camera's channels saw them.",
+                    "A camera's matrix and the Wratten glasses are made for the light of a scene. Behind a \
+                     colour negative there is none: there are three layers of dye, and each channel reads \
+                     one. The two lamps lay the layers on one another.",
+                ),
+                FilmKind::BlackAndWhite => (
+                    "A black-and-white film: the three frames of the plate are one picture.",
+                    "The film has no colour, so the plate prints it three times alike. The two lamps then \
+                     tone the print, warm or cold. Monochrome is the same picture in one frame.",
+                ),
+            };
+            ui.label(RichText::new(note).weak()).on_hover_text(more);
+            return;
+        }
         let has_matrix = s.has_colour_matrix();
         let fields: Vec<Field> = PlateFilters::ALL
             .into_iter()
@@ -6080,6 +6371,10 @@ impl App {
             if let Some(s) = &session {
                 self.plate_filter_strip(ui, s, width);
             }
+        } else if self.shown_film() == Some(FilmKind::BlackAndWhite) {
+            ui.label(
+                RichText::new("A black-and-white film: there is no colour for a filter to take.").weak(),
+            );
         } else {
             self.mix_strip(ui, width);
         }
@@ -7385,7 +7680,7 @@ impl App {
             // The armed pipette has the next click on the picture. The
             // brush under it would take the same press for a stroke, and
             // the card would be read with a burn left in the recipe.
-            let brush_on = editing && self.burn_on && !self.pick_card;
+            let brush_on = editing && self.burn_on && !self.pick_card && !self.pick_base;
             if brush_on {
                 self.burn_interact(ui, &response, rect);
             }
@@ -7413,18 +7708,26 @@ impl App {
         // and its first preview the stage still shows the previous one,
         // and the spot clicked there is not a spot of the new negative.
         // Nor while another file is on its way: the picture is still the previous one.
-        if !self.another_file_on_the_way() && self.pick_card {
+        if !self.another_file_on_the_way() && (self.pick_card || self.pick_base) {
             // The key is used up here: it puts the pipette down and is not
             // the brush's Escape as well.
             if !self.typing && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
                 self.pick_card = false;
+                self.pick_base = false;
             } else if clicked_on_picture && self.stage_shows_session() {
                 if let Some(ptr) = response.interact_pointer_pos() {
                     let nx = ((ptr.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
                     let ny = ((ptr.y - rect.top()) / rect.height()).clamp(0.0, 1.0) as f64;
-                    self.read_card(nx, ny);
+                    // The pipette reads what it was armed for: the clear
+                    // film, or the grey card.
+                    if self.pick_base {
+                        self.read_base(nx, ny);
+                    } else {
+                        self.read_card(nx, ny);
+                    }
                 }
                 self.pick_card = false;
+                self.pick_base = false;
             } else if over_picture && response.hover_pos().is_some_and(|p| rect.contains(p)) {
                 ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
             }
@@ -8831,6 +9134,7 @@ impl eframe::App for App {
         self.loupe_open = false;
         self.ensure_loupe_point();
         self.follow_process();
+        self.refresh_film();
         self.refresh_plate();
         self.handle_dialog(&ctx);
 
@@ -8882,6 +9186,7 @@ impl eframe::App for App {
         self.clear_desktop_sharpen();
         self.commit_history(&ctx);
         // The panels may have changed the plate this frame; resolve before asking.
+        self.refresh_film();
         self.refresh_plate();
         self.request_preview_if_needed();
         // After every slider. The print window is drawn before the enlarger,
@@ -10589,7 +10894,8 @@ mod crop_drag_tests {
     fn a_failed_development_leaves_the_edit_its_file() {
         let a = Path::new("a.nef");
         let b = Path::new("b.nef");
-        let let_go = || Some(Released { path: a.to_path_buf(), develop: Some(Develop::default()) });
+        let let_go =
+            || Some(Released { path: a.to_path_buf(), develop: Some(Develop::default()), mono: false });
         // Its own job failed: a re-development, or its open sent again.
         assert_eq!(released_after_failure(let_go(), Some(a)), let_go());
         // Another file's open failed: the question was answered before.

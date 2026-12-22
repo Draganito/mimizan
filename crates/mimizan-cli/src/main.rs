@@ -96,6 +96,23 @@ enum Cmd {
         /// Without the flag: the recipe's (--recipe), else as-shot
         #[arg(long)]
         wb: Option<String>,
+        /// The file is a film negative photographed on a light table:
+        /// bw (black-and-white) | colour (C-41). The channels are balanced
+        /// on its clear film (in place of --wb), the negative holds the
+        /// film's transmission above it, and `print` exposes its paper
+        /// through it, at the grade and the time the negative measures
+        /// for unless told otherwise. bw drops the colour the camera saw;
+        /// colour matches the three layers' contrast, and with --plate
+        /// the plate is those layers: a colour print.
+        /// Without the flag: the recipe's (--recipe), else a picture of the scene
+        #[arg(long, value_name = "KIND")]
+        film: Option<String>,
+        /// The clear film of --film: auto (read from the frame, the
+        /// thinnest place in its middle) or its level "r,g,b" on the raw
+        /// channels, each a part of full scale, as the log of a run gives it.
+        /// Without the flag: the recipe's, else auto
+        #[arg(long, value_name = "BASE")]
+        film_base: Option<String>,
         /// Chrominance cut-off, c/px (adaptive and off only; dubois has its own bands)
         #[arg(long, default_value_t = 0.15)]
         cutoff: f64,
@@ -172,7 +189,11 @@ enum Cmd {
         look: Option<PathBuf>,
         /// Print on paper: split-grade exposures "SOFT,HARD" in stops of time
         /// from the base exposure (e.g. "0,0" for the base print, "0,-0.5"
-        /// for half a stop less hard light). Replaces --look.
+        /// for half a stop less hard light). Replaces --look. Of a film
+        /// negative (negative --film) also "auto": the grade and the time
+        /// the negative measured for, its densest place at the paper's
+        /// first tone and its thinnest at the near-black. A film negative
+        /// prints so without --paper, --look or --recipe.
         #[arg(long, value_name = "SOFT,HARD", allow_hyphen_values = true)]
         paper: Option<String>,
         /// Placing in stops before the curve: L * 2^place (0 = untouched)
@@ -293,6 +314,8 @@ fn main() -> Result<()> {
             weights_space,
             filter,
             wb,
+            film,
+            film_base,
             cutoff,
             rounds,
             repair_defects,
@@ -314,6 +337,8 @@ fn main() -> Result<()> {
             weights_space,
             filter,
             wb,
+            film,
+            film_base,
             cutoff,
             rounds,
             repair_defects,

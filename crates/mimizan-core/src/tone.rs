@@ -8,6 +8,11 @@
 //! `L ← L · 2^place`, then the tone. With a dodge or a burn in the recipe
 //! ([`render_with`]) the time of each pass is local (`burn.rs`): the tone
 //! is evaluated with that pixel's times, [`ToneMap::eval_timed`].
+//!
+//! The paper may lie under a photographed film negative
+//! ([`SplitGrade::film`]). The picture's values are then the light the
+//! film lets through, and a stop of placing is still a stop of the scene:
+//! the factor it is on those values is [`ToneMap::gain`].
 
 use crate::burn::{Field, Times};
 use crate::calib::{LookEncoding, LookFile};
@@ -66,7 +71,13 @@ impl Tone {
     /// Name for logs and the print's description.
     pub fn name(&self) -> String {
         match self {
-            Self::Paper(s) => format!("paper {} soft {:+.2} hard {:+.2}", s.paper, s.soft, s.hard),
+            Self::Paper(s) => format!(
+                "paper {} soft {:+.2} hard {:+.2}{}",
+                s.paper,
+                s.soft,
+                s.hard,
+                if s.film { " under film" } else { "" }
+            ),
             Self::Look(l) => l.name.clone(),
         }
     }
@@ -93,9 +104,23 @@ impl Tone {
         }
     }
 
+    /// Is the paper exposed through a photographed film negative?
+    pub fn is_film(&self) -> bool {
+        self.as_paper().is_some_and(|s| s.film)
+    }
+
+    /// This tone for a file that is a photographed film negative, or is
+    /// not. A look has no negative and stays as it is.
+    pub fn on_film(self, film: bool) -> Self {
+        match self {
+            Self::Paper(s) => Self::Paper(s.on_film(film)),
+            look => look,
+        }
+    }
+
     pub fn compile(&self) -> ToneMap {
         match self {
-            Self::Paper(s) => ToneMap::Paper(s.curve()),
+            Self::Paper(s) => ToneMap::Paper(s.print_curve()),
             Self::Look(l) => ToneMap::Curve(Curve::from_look(l)),
         }
     }
@@ -152,10 +177,13 @@ impl ToneMap {
     /// The scene factor a time factor `t` equals for this tone, when one
     /// exists: `eval_timed(l, t) == eval(l · k)` for every `l`, above 1
     /// as below it. Both passes must see the same time. A
-    /// stop of time is `1/γ_n` scene stops on paper and one on a look. The
+    /// stop of time is `1/γ_n` scene stops on paper and one on a look.
+    /// Under a film negative the values are the light itself, and the
+    /// factor is the time. The
     /// GUI uses it to keep its table; the print evaluates the time.
     pub fn scene_factor(&self, times: Times) -> Option<f64> {
         match self {
+            Self::Paper(p) if p.is_film() && times.is_even() && times.soft > 0.0 => Some(times.soft),
             Self::Paper(_) if times.is_even() && times.soft > 0.0 => {
                 Some(times.soft.powf(-1.0 / crate::paper::NEGATIVE_GAMMA))
             }
@@ -170,6 +198,37 @@ impl ToneMap {
         match self {
             Self::Paper(p) => p.white(),
             Self::Curve(c) => c.white(),
+        }
+    }
+
+    /// The print under clear film: what the black edge is filled with.
+    /// The paper's black, the look's value for 0, and under a
+    /// photographed negative what its own clear film prints as
+    /// ([`PaperCurve::clear_film`]).
+    pub fn clear_film(&self) -> f64 {
+        match self {
+            Self::Paper(p) => p.clear_film(),
+            Self::Curve(c) => c.eval(0.0),
+        }
+    }
+
+    /// Is the picture a photographed film negative, its values the light
+    /// the film lets through?
+    pub fn is_film(&self) -> bool {
+        match self {
+            Self::Paper(p) => p.is_film(),
+            Self::Curve(_) => false,
+        }
+    }
+
+    /// The factor on the picture's values that placing by `stops` is:
+    /// `2^stops`, and under a film negative `2^(−γₙ·stops)`
+    /// ([`PaperCurve::gain`]).
+    #[inline]
+    pub fn gain(&self, stops: f64) -> f64 {
+        match self {
+            Self::Paper(p) => p.gain(stops),
+            Self::Curve(_) => 2f64.powf(stops),
         }
     }
 
@@ -204,12 +263,13 @@ pub fn place(plane: &mut Plane, place: f64) {
 /// Placing and tone in one pass, in place: `plane` holds linear values on
 /// entry and print values on return. Zero placing evaluates the tone on
 /// the untouched value, so the result is bit-identical to [`place`]
-/// followed by the tone.
+/// followed by the tone. The placing is in stops of the scene
+/// ([`ToneMap::gain`]).
 pub fn render(plane: &mut Plane, place_stops: f64, tone: &ToneMap) {
     if place_stops == 0.0 {
         plane.data.par_iter_mut().for_each(|v| *v = tone.eval(*v));
     } else {
-        let global = 2f64.powf(place_stops);
+        let global = tone.gain(place_stops);
         plane.data.par_iter_mut().for_each(|v| *v = tone.eval(*v * global));
     }
 }
@@ -229,7 +289,7 @@ pub fn render_with(
     let Some(field) = field else {
         return render(plane, place_stops, tone);
     };
-    let global = if place_stops == 0.0 { 1.0 } else { 2f64.powf(place_stops) };
+    let global = if place_stops == 0.0 { 1.0 } else { tone.gain(place_stops) };
     let width = plane.width.max(1);
     let place = |v: f64| if place_stops == 0.0 { v } else { v * global };
     plane.data.par_chunks_mut(width).enumerate().for_each(|(y, row)| {
@@ -259,6 +319,57 @@ mod tests {
 
     fn ramp(w: usize, h: usize) -> Plane {
         Plane::from_vec(w, h, (0..w * h).map(|i| 0.01 + 0.95 * (i % w) as f64 / w as f64).collect())
+    }
+
+    /// Under a photographed film negative the picture's values are the
+    /// light the film lets through. A stop of placing is still a stop of
+    /// the scene, an even time is a factor on the light, and the black
+    /// edge is what the clear film prints. A look has no paper to expose
+    /// and stays what it is.
+    #[test]
+    fn under_a_film_a_stop_is_a_stop_of_the_scene() {
+        let pair = SplitGrade::new(-0.5, 0.25);
+        let (scene, film) = (Tone::Paper(pair.clone()), Tone::Paper(pair).on_film(true));
+        assert!(film.is_film() && !scene.is_film());
+        assert_eq!(film.name(), format!("{} under film", scene.name()));
+        assert_eq!(serde_json::to_string(&film).unwrap(), serde_json::to_string(&scene).unwrap());
+        assert_eq!(film.clone().on_film(false), scene);
+        let look = Tone::Look(LookFile::neutral());
+        assert_eq!(look.clone().on_film(true), look);
+        assert!(!look.is_film() && !look.compile().is_film());
+        assert_eq!(look.compile().clear_film(), look.compile().eval(0.0));
+        assert_eq!(look.compile().gain(1.5), 2f64.powf(1.5));
+
+        let (on_scene, on_film) = (scene.compile(), film.compile());
+        assert!(on_film.is_film() && !on_scene.is_film());
+        assert_eq!(on_film.white(), on_scene.white());
+        assert_eq!(on_scene.clear_film(), on_scene.eval(0.0));
+        assert_eq!(on_film.clear_film(), on_film.eval(1.0));
+        assert!(on_film.clear_film() > on_scene.clear_film(), "a clear film is not the paper's black");
+        // The film that is the model's negative of a scene prints as the
+        // scene does, placed by the same stops.
+        let light = ramp(64, 4);
+        let as_scene =
+            Plane::from_vec(64, 4, light.data.iter().map(|&n| crate::paper::film_scene(n)).collect());
+        for stops in [0.0, 0.7, -1.25] {
+            let (mut a, mut b) = (light.clone(), as_scene.clone());
+            render(&mut a, stops, &on_film);
+            render(&mut b, stops, &on_scene);
+            for (a, b) in a.data.iter().zip(&b.data) {
+                assert!((a - b).abs() < 1e-12, "{stops} stops: {a} vs {b}");
+            }
+        }
+        // An even time is that much more light, a burn or a dodge.
+        for time in [2.0, 0.5] {
+            let t = Times { soft: time, hard: time, all: time };
+            assert_eq!(on_film.scene_factor(t), Some(time));
+            for &n in &[0.01, 0.18, 0.4, 1.0, 2.6] {
+                assert!((on_film.eval_timed(n, t) - on_film.eval(n * time)).abs() < 1e-9, "{n} at {time}");
+            }
+        }
+        assert!(on_film.scene_factor(Times { soft: 2.0, hard: 1.0, all: 2.0 }).is_none());
+        assert_eq!(on_film.eval_timed(0.18, Times::UNIT).to_bits(), on_film.eval(0.18).to_bits());
+        assert_eq!(on_film.eval_timed(0.18, Times { soft: 0.0, hard: 0.0, all: 0.0 }), on_film.white());
     }
 
     #[test]

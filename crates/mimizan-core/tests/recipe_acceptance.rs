@@ -321,3 +321,71 @@ fn a_negative_above_one_prints_its_highlights() {
     }
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// A negative file that says it is a photographed film negative is
+/// printed through the film: its samples are the light the film lets
+/// through, and the paper darkens where more of it arrives. The recipe
+/// does not have to say so, the file does. At the pair the file's own
+/// reading measures for, the densest step of a wedge is the paper's first
+/// tone and the clear film its near-black. The same samples in a file
+/// that says nothing are a scene, and print the other way round.
+#[test]
+fn a_film_negative_file_prints_through_its_film() {
+    use mimizan_core::film::FilmInfo;
+    let dir = std::env::temp_dir().join(format!("mimizan-acceptance-{}-film", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // A step wedge: 22 steps of 0.05 in density above the clear film.
+    let (steps, side) = (22usize, 6usize);
+    let light = |step: usize| 10f64.powf(-0.05 * step as f64);
+    let (w, h) = (steps * side, 8usize);
+    let mut wedge = Plane::zeros(w, h);
+    for y in 0..h {
+        for x in 0..w {
+            wedge.set(x, y, light(x / side));
+        }
+    }
+    let film = serde_json::json!({
+        "kind": "black-and-white",
+        "base": [0.21, 0.27, 0.23],
+        "source": "auto",
+        "meter": [{"thin": light(0), "dense": light(steps - 1)}],
+    });
+    let said = serde_json::json!({"stage": "negative", "film": film}).to_string();
+    let meta = |description: &str| TiffMeta {
+        description: Box::leak(description.to_string().into_boxed_str()),
+        trc: GrayTrc::Linear,
+        orientation: 1,
+        dpi: None,
+    };
+    let (on_film, as_scene) = (dir.join("film.tif"), dir.join("scene.tif"));
+    write_gray16(&on_film, &wedge, &meta(&said)).unwrap();
+    write_gray16(&as_scene, &wedge, &meta(r#"{"stage":"negative"}"#)).unwrap();
+
+    let read = FilmInfo::from_description(serde_json::from_str(&said).ok().as_ref()).unwrap();
+    let pair = read.metered().unwrap();
+    assert!(pair.film);
+    // The recipe as a file holds it says nothing of the film.
+    let recipe = Recipe { curve: Tone::Paper(pair.clone().on_film(false)), ..Recipe::default() };
+    let print = run(&on_film, recipe.clone());
+    assert_eq!(print, run(&on_film, Recipe { curve: Tone::Paper(pair.clone()), ..Recipe::default() }));
+    // Every step is the paper under that much light, to the file's step.
+    let curve = pair.print_curve();
+    let at = |v: &[u16], step: usize| i32::from(v[step * side + side / 2]);
+    for step in 0..steps {
+        let exact = (curve.eval(light(step)) * 65535.0).round() as i32;
+        assert!((at(&print, step) - exact).abs() <= 8, "step {step}: {} for {exact}", at(&print, step));
+        if step > 0 {
+            assert!(at(&print, step) > at(&print, step - 1), "a denser step prints lighter: step {step}");
+        }
+    }
+    let (first_tone, near_black) = (curve.density(light(steps - 1)), curve.density(light(0)));
+    assert!((first_tone - 0.04).abs() < 0.02, "{first_tone}");
+    assert!((near_black / paper::DMAX - 0.9).abs() < 0.03, "{near_black}");
+    // The file that says nothing is a scene: more light is a lighter print.
+    let scene = run(&as_scene, recipe);
+    for step in 1..steps {
+        assert!(at(&scene, step) <= at(&scene, step - 1), "step {step}");
+    }
+    assert_ne!(scene, print);
+    std::fs::remove_dir_all(&dir).ok();
+}

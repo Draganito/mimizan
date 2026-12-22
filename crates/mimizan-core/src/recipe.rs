@@ -310,6 +310,12 @@ pub struct Develop {
     /// not say has the pixel-sharp ones.
     #[serde(default = "bands_when_unnamed")]
     pub bands: Bands,
+    /// The file is a film negative photographed on a light table
+    /// (`film.rs`): the channels are balanced on its clear film in place
+    /// of `wb`, and the paper is exposed through it. A file that does not
+    /// say is a picture of the scene.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub film: Option<crate::film::Film>,
 }
 
 fn is_false(v: &bool) -> bool {
@@ -331,6 +337,7 @@ impl Default for Develop {
             mask: Self::default_mask(),
             pixel_sharp: false,
             bands: Bands::default(),
+            film: None,
         }
     }
 }
@@ -351,6 +358,9 @@ impl Develop {
                     "white balance {m:?} must be three positive multipliers"
                 )));
             }
+        }
+        if let Some(film) = &self.film {
+            film.validate()?;
         }
         Ok(())
     }
@@ -906,7 +916,8 @@ mod tests {
                 wb: WhiteBalance::AsShot,
                 mask: MaskMode::Dubois,
                 pixel_sharp: false,
-                bands: Bands::Default
+                bands: Bands::Default,
+                film: None,
             }
         );
         // Every balance and every mode, in the command's words.
@@ -994,6 +1005,67 @@ mod tests {
             };
             assert!(r.validate().is_err(), "{bad:?}");
         }
+    }
+
+    /// A film negative is part of the development: its kind and where
+    /// its clear film comes from. A file that does not say is a picture
+    /// of the scene and is written as it always was. The paper of the
+    /// recipe does not carry the film; whoever prints sets it from the
+    /// negative.
+    #[test]
+    fn the_film_round_trips_and_is_absent_by_default() {
+        use crate::film::{Film, FilmBase, FilmKind};
+        assert!(!serde_json::to_string(&Develop::default()).unwrap().contains("film"));
+        let cases = [
+            (Film::default(), r#""film":{"kind":"black-and-white","base":"auto"}"#),
+            (
+                Film { kind: FilmKind::Colour, base: FilmBase::Auto },
+                r#""film":{"kind":"colour","base":"auto"}"#,
+            ),
+            (
+                Film { kind: FilmKind::Colour, base: FilmBase::Measured([0.125, 0.25, 0.0625]) },
+                r#""film":{"kind":"colour","base":[0.125,0.25,0.0625]}"#,
+            ),
+        ];
+        for (film, text) in cases {
+            let develop = Develop { film: Some(film), ..Develop::default() };
+            let r = Recipe { develop: Some(develop), curve: Tone::paper(), ..Recipe::default() };
+            r.validate().unwrap();
+            let json = serde_json::to_string(&r).unwrap();
+            assert!(json.contains(text), "{json}");
+            assert_eq!(serde_json::from_str::<Recipe>(&json).unwrap(), r);
+        }
+        let read = |film: &str| serde_json::from_str::<Develop>(&format!(r#"{{"film":{film}}}"#));
+        // A part left out is black-and-white, read from the frame.
+        assert_eq!(read("{}").unwrap().film, Some(Film::default()));
+        assert_eq!(
+            read(r#"{"kind":"colour"}"#).unwrap().film,
+            Some(Film { kind: FilmKind::Colour, base: FilmBase::Auto })
+        );
+        // A word that is none of them is refused.
+        assert!(read(r#"{"kind":"slide"}"#).is_err());
+        assert!(read(r#"{"base":"rebate"}"#).is_err());
+        assert!(read(r#"{"base":[0.1,0.2]}"#).is_err());
+        assert!(read(r#"{"colour":true}"#).is_err());
+        // The clear film lets some light through on every channel.
+        for bad in [[0.0, 0.2, 0.2], [0.2, -0.1, 0.2], [0.2, 0.2, f64::INFINITY]] {
+            let film = Film { kind: FilmKind::Colour, base: FilmBase::Measured(bad) };
+            let develop = Develop { film: Some(film), ..Develop::default() };
+            let r = Recipe { develop: Some(develop), ..Recipe::default() };
+            assert!(r.validate().is_err(), "{bad:?}");
+        }
+        // The paper says nothing of the film in the file, and reads none.
+        let under_film = Tone::Paper(crate::paper::SplitGrade::new(0.5, -0.25).on_film(true));
+        let json = serde_json::to_string(&under_film).unwrap();
+        assert_eq!(json, r#"{"paper":"multigrade","soft":0.5,"hard":-0.25}"#);
+        assert!(!serde_json::from_str::<Tone>(&json).unwrap().is_film());
+        assert!(serde_json::from_str::<Tone>(r#"{"paper":"multigrade","film":true}"#).is_err());
+        for kind in FilmKind::ALL {
+            assert_eq!(FilmKind::parse(kind.name()), Some(kind));
+        }
+        assert_eq!(FilmKind::parse("BW"), Some(FilmKind::BlackAndWhite));
+        assert_eq!(FilmKind::parse("color"), Some(FilmKind::Colour));
+        assert_eq!(FilmKind::parse("slide"), None);
     }
 
     #[test]

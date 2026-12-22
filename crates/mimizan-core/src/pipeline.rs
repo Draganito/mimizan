@@ -36,6 +36,10 @@ pub struct NegativeParams {
     /// three taking filters replace the mix, and `Negative::plane` holds
     /// the three frames stacked. `None` is the monochrome negative.
     pub plate: Option<crate::plate::PlateParams>,
+    /// The frame is a photographed film negative (`film.rs`): its clear
+    /// film is the balance in place of `ingest.wb`, and every plane is
+    /// the film's transmission above it.
+    pub film: Option<crate::film::Film>,
 }
 
 impl NegativeParams {
@@ -108,6 +112,12 @@ pub struct NegativeInfo {
     /// order, frame height, the filter set and its weights.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plate: Option<crate::plate::PlateInfo>,
+    /// Present when the file is a photographed film negative
+    /// (`film.rs`): its clear film. The samples are then the film's
+    /// transmission above it, 1 being the clear film, and not the scene;
+    /// the print exposes its paper through them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub film: Option<crate::film::FilmInfo>,
 }
 
 fn is_one(v: &f64) -> bool {
@@ -168,11 +178,30 @@ pub fn negative_from_frame(frame: &RawFrame, p: &NegativeParams, decode_ms: u128
     p.weights.validate()?;
 
     let t = Instant::now();
+    // A film negative is balanced on its clear film.
+    let film = p.film.map(|f| f.resolve(frame, &p.ingest)).transpose()?;
+    let balanced;
+    let ingest_params = match &film {
+        Some(f) => {
+            info!(
+                "{} film, base R {:.4} G {:.4} B {:.4} ({}), {:.2} stops under full scale",
+                f.kind.name(),
+                f.base[0],
+                f.base[1],
+                f.base[2],
+                f.source,
+                f.headroom_stops()
+            );
+            balanced = IngestParams { wb: crate::ingest::WhiteBalance::Manual(f.balance()), ..p.ingest };
+            &balanced
+        }
+        None => &p.ingest,
+    };
     if frame.kind == crate::decode::SensorKind::Rgb {
-        let channels = ingest_rgb(frame, &p.ingest)?;
-        return negative_from_channels(channels, p, decode_ms, t.elapsed().as_millis());
+        let channels = ingest_rgb(frame, ingest_params)?;
+        return negative_from_channels(channels, p, film, decode_ms, t.elapsed().as_millis());
     }
-    let mosaic = ingest(frame, &p.ingest)?;
+    let mosaic = ingest(frame, ingest_params)?;
     let ingest_ms = t.elapsed().as_millis();
     info!("ingest {} ms: {}", ingest_ms, serde_json::to_string(&mosaic.report)?);
 
@@ -215,6 +244,7 @@ pub fn negative_from_frame(frame: &RawFrame, p: &NegativeParams, decode_ms: u128
         timing: Timing { decode_ms, ingest_ms, separate_ms: 0, mix_ms: 0 },
         range: 1.0,
         plate: None,
+        film: None,
     };
     let orientation = mosaic.orientation;
 
@@ -222,7 +252,8 @@ pub fn negative_from_frame(frame: &RawFrame, p: &NegativeParams, decode_ms: u128
     // matrix fails early. The emulsion behind the Wratten glass is the
     // camera file's panchromatic response, or the native one: not the
     // mix, which is one negative's filter choice (`plate_base`).
-    let plate_weights = match (&p.plate, mosaic.phase) {
+    let plate = film_plate(p.plate, film.as_ref());
+    let plate_weights = match (&plate, mosaic.phase) {
         (Some(pp), Some(_)) => {
             let base = plate_base(p.camera_file.as_ref(), mosaic.wb);
             let w = crate::plate::PlateWeights::resolve(pp, base, mosaic.xyz_to_cam.as_ref())?;
@@ -258,6 +289,9 @@ pub fn negative_from_frame(frame: &RawFrame, p: &NegativeParams, decode_ms: u128
             // needed by anyone who keeps the separation.
             let mut sep = sep;
             sep.mask_max = Plane::zeros(1, 1);
+            if let Some(f) = &film {
+                f.lay_separation(&mut sep);
+            }
             let t = Instant::now();
             let (plane, separation) = if let Some((w, space)) = plate_weights {
                 info.plate = Some(crate::plate::PlateInfo::new(&w, space, sep.lum.height));
@@ -277,9 +311,14 @@ pub fn negative_from_frame(frame: &RawFrame, p: &NegativeParams, decode_ms: u128
             // No carriers on a mono sensor: sharpening allowed except at saturation.
             let allowed = (crate::separate::FIXED_MASK_VALUE * 255.0).round() as u8;
             let mask8 = saturated.iter().map(|&s| if s != 0 { 255 } else { allowed }).collect();
+            let mut plane = plane;
+            if let Some(f) = &film {
+                f.lay(&mut plane);
+            }
             (plane, mask8, None)
         }
     };
+    metered(film, &mut info, &plane);
     info.range = scene_range(&plane);
     if info.range > 1.0 {
         info!("range {:.4}: the negative holds {:.2} stops above 1", info.range, info.range.log2());
@@ -292,6 +331,7 @@ pub fn negative_from_frame(frame: &RawFrame, p: &NegativeParams, decode_ms: u128
 fn negative_from_channels(
     channels: Channels,
     p: &NegativeParams,
+    film: Option<crate::film::FilmInfo>,
     decode_ms: u128,
     ingest_ms: u128,
 ) -> Result<Negative> {
@@ -325,8 +365,9 @@ fn negative_from_channels(
         timing: Timing { decode_ms, ingest_ms, separate_ms: 0, mix_ms: 0 },
         range: 1.0,
         plate: None,
+        film: None,
     };
-    let plate_weights = match &p.plate {
+    let plate_weights = match &film_plate(p.plate, film.as_ref()) {
         Some(pp) => {
             let base = plate_base(p.camera_file.as_ref(), channels.wb);
             Some((crate::plate::PlateWeights::resolve(pp, base, channels.xyz_to_cam.as_ref())?, pp.space))
@@ -340,7 +381,10 @@ fn negative_from_channels(
     let mask8 = saturated.iter().map(|&s| if s != 0 { 255 } else { allowed }).collect();
     drop(saturated);
     let t = Instant::now();
-    let sep = crate::separate::from_channels(rgb, colour_ceiling);
+    let mut sep = crate::separate::from_channels(rgb, colour_ceiling);
+    if let Some(f) = &film {
+        f.lay_separation(&mut sep);
+    }
     let (plane, separation) = if let Some((w, space)) = plate_weights {
         info.plate = Some(crate::plate::PlateInfo::new(&w, space, sep.lum.height));
         (crate::plate::mix_plate_stacked(&sep, &w)?, p.keep_separation.then_some(sep))
@@ -350,11 +394,48 @@ fn negative_from_channels(
         (mix_into(sep, &weights), None)
     };
     info.timing.mix_ms = t.elapsed().as_millis();
+    metered(film, &mut info, &plane);
     info.range = scene_range(&plane);
     if info.range > 1.0 {
         info!("range {:.4}: the negative holds {:.2} stops above 1", info.range, info.range.log2());
     }
     Ok(Negative { plane, mask8, orientation, info, separation })
+}
+
+/// The plate a frame is developed as. A colour negative's plate is its
+/// three layers, the channels (`film.rs`), whatever filters were asked
+/// for: a matrix or a Wratten set is made for the light of a scene.
+pub fn film_plate(
+    plate: Option<crate::plate::PlateParams>,
+    film: Option<&crate::film::FilmInfo>,
+) -> Option<crate::plate::PlateParams> {
+    let mut plate = plate?;
+    if film.is_some() && plate.filters != crate::plate::PlateFilters::Channels {
+        info!("a film negative's plate is its three layers: filters channels, not {}", plate.filters.name());
+        plate.filters = crate::plate::PlateFilters::Channels;
+    }
+    Some(plate)
+}
+
+/// A film negative measured for its print (`film::meter`): the negative,
+/// or each of a plate's three frames. The description takes the film.
+fn metered(film: Option<crate::film::FilmInfo>, info: &mut NegativeInfo, plane: &Plane) {
+    if let Some(mut f) = film {
+        f.meter = match &info.plate {
+            Some(plate) => crate::film::meter_plate(plane, plate.frame_height),
+            None => crate::film::meter(plane, None).into_iter().collect(),
+        };
+        let names = if f.meter.len() == 3 { ["red", "green", "blue"] } else { ["negative"; 3] };
+        for (m, name) in f.meter.iter().zip(names) {
+            info!(
+                "film {name}: thin {:.3}, dense {:.4}, density range {:.2}",
+                m.thin,
+                m.dense,
+                m.density_range()
+            );
+        }
+        info.film = Some(f);
+    }
 }
 
 /// The panchromatic emulsion behind the plate's Wratten glass, on the

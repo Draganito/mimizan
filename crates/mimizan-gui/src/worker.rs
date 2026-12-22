@@ -54,6 +54,11 @@ pub struct Panel {
     /// The bands last chosen in the panel: what a Bayer file is
     /// separated with when no recipe beside it names a development.
     pub bands: mimizan_core::dubois::Bands,
+    /// The film last developed in the panel, while the program runs: a
+    /// roll is photographed frame after frame, and a file that names no
+    /// development opens as the next negative of it, its clear film
+    /// read from its own frame.
+    pub film: Option<mimizan_core::film::FilmKind>,
 }
 
 /// Work for the `Heavy` thread.
@@ -506,7 +511,8 @@ pub fn sidecar_of(raw: &Path) -> Option<PathBuf> {
 }
 
 /// The development the file at `opened` is given: what the recipe beside
-/// it names, else the default with the bands last chosen in the panel.
+/// it names, else the default with the bands last chosen in the panel,
+/// and as a negative of the film last developed there.
 /// The panel still shows what the file before was developed with, and
 /// of that the bands alone go on to this file. Only the file the edit
 /// already belongs to (`own`: opened again after its picture was lost)
@@ -519,7 +525,11 @@ pub fn sidecar_of(raw: &Path) -> Option<PathBuf> {
 pub fn develop_for_open(panel: &Panel, opened: &Path, beside: impl FnOnce() -> Option<Recipe>) -> Develop {
     match &panel.own {
         Some((path, develop)) if path == opened => *develop,
-        _ => beside().and_then(|r| r.develop).unwrap_or(Develop { bands: panel.bands, ..Develop::default() }),
+        _ => beside().and_then(|r| r.develop).unwrap_or(Develop {
+            bands: panel.bands,
+            film: panel.film.map(|kind| mimizan_core::film::Film { kind, ..Default::default() }),
+            ..Develop::default()
+        }),
     }
 }
 
@@ -730,6 +740,20 @@ fn open(
         develop.with_pixel_sharp(true)
     } else {
         mimizan_core::recipe::Develop { pixel_sharp: false, bands: Default::default(), ..develop }
+    };
+    // A frame with no film to read still opens: a roll holds a blank
+    // frame, or a picture of the scene among the negatives.
+    let develop = match develop.film.map(|f| f.resolve(&frame, &negative_params(&develop, None).ingest)) {
+        Some(Err(e)) => {
+            let line = format!("Not developed as a film negative ({e}). Opened as a picture of the scene.");
+            tracing::warn!("{line}");
+            open_note = Some(match open_note {
+                Some(note) => format!("{note} {line}"),
+                None => line,
+            });
+            Develop { film: None, ..develop }
+        }
+        _ => develop,
     };
     let mut session =
         develop_frame(path.to_path_buf(), frame, decode_ms, camera_file, camera_file_path, develop, status)?;
@@ -2234,6 +2258,27 @@ mod tests {
         assert_eq!(develop_for_open(&kept_choice, dng, || Some(Recipe::on_paper())), kept);
         assert_eq!(develop_for_open(&kept_choice, dng, beside), gray);
         assert_eq!(sidecar_of(dng), Some(PathBuf::from("/f/a.mimizan.recipe.json")));
+        // The roll goes on: a file that names no development is the next
+        // frame of the film last developed, its clear film read from its
+        // own frame. A recipe's development is the file's own, film or
+        // none, and the edit's own file comes back as the panel has it.
+        use mimizan_core::film::{Film, FilmBase, FilmKind};
+        let roll = Panel { film: Some(FilmKind::Colour), ..own.clone() };
+        let next = Develop {
+            film: Some(Film { kind: FilmKind::Colour, base: FilmBase::Auto }),
+            ..Develop::default()
+        };
+        assert_eq!(develop_for_open(&roll, Path::new("/f/b.nef"), || None), next);
+        assert_eq!(develop_for_open(&roll, Path::new("/f/b.nef"), || Some(Recipe::on_paper())), next);
+        assert_eq!(develop_for_open(&roll, Path::new("/f/b.nef"), beside), gray);
+        assert_eq!(develop_for_open(&roll, raw, || panic!("not read")), card);
+        let measured = Develop {
+            film: Some(Film { kind: FilmKind::BlackAndWhite, base: FilmBase::Measured([0.3, 0.25, 0.2]) }),
+            ..Develop::default()
+        };
+        let saved = || Some(Recipe { develop: Some(measured), ..Recipe::on_paper() });
+        assert_eq!(develop_for_open(&roll, Path::new("/f/b.nef"), saved), measured);
+        assert_eq!(develop_for_open(&none, Path::new("/f/b.nef"), saved), measured);
     }
 
     /// The window waits for an export that is counted. It is counted from
