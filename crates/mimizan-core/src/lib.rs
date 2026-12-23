@@ -35,6 +35,7 @@ pub mod print;
 pub mod recipe;
 pub mod resize;
 pub mod separate;
+pub mod spot;
 pub mod straighten;
 pub mod synth;
 pub mod thumb;
