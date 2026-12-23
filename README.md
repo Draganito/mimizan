@@ -100,6 +100,10 @@ With a stable Rust toolchain:
 cargo run --release -p mimizan-gui
 ```
 
+## Ideas
+
+Mimizan Lab is one person’s vision, and I build it alone. So I don’t take pull requests, patches or code from issues. Please don’t take that personally. Ideas are welcome, and I read every one of them. If one fits the darkroom, I build it myself, in my own way. If it doesn’t, I leave it out, and that says nothing against the idea. The code is GPL, so you are free to change your own copy as you like.
+
 ## License
 
 Free software, GPL-3.0-or-later. The Bayer separation rests on published theory, and the steps I added beyond it are named above. On X-Trans that theory is the reason the tile can be split. The solve, and most of the method, is my own work. For a product that cannot follow the GPL, write to me for a separate license for that work: bojovicd at proton dot me.
