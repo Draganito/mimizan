@@ -2880,12 +2880,13 @@ impl App {
     }
 
     /// The line drawn in straighten mode is let go: the turn that puts it
-    /// level or upright is added to the draft.
-    fn finish_line(&mut self, [a, b]: [Pos2; 2]) {
-        if let Some(delta) = straighten::angle_of_line(a.x as f64, a.y as f64, b.x as f64, b.y as f64) {
-            if a.distance(b) >= 8.0 {
-                self.set_draft_angle(self.angle_draft + delta);
-            }
+    /// level or upright is added to the draft, and the mode is over, so
+    /// the next drag moves the window. A line too short to be one turns
+    /// nothing and leaves the mode on.
+    fn finish_line(&mut self, line: [Pos2; 2]) {
+        if let Some(delta) = line_turn(line) {
+            self.set_draft_angle(self.angle_draft + delta);
+            self.straighten_on = false;
         }
     }
 
@@ -2993,18 +2994,16 @@ impl App {
         for p in [a, b] {
             painter.circle_filled(p, 3.5, ink);
         }
-        if let Some(d) = straighten::angle_of_line(a.x as f64, a.y as f64, b.x as f64, b.y as f64) {
-            if a.distance(b) >= 8.0 {
-                let txt = format!("{:+.1}°", self.angle_draft + d);
-                let galley = painter.layout_no_wrap(txt, egui::FontId::proportional(13.0), ink);
-                let pos = b + Vec2::new(10.0, -galley.size().y / 2.0);
-                painter.rect_filled(
-                    Rect::from_min_size(pos, galley.size()).expand(3.0),
-                    3.0,
-                    Color32::from_black_alpha(150),
-                );
-                painter.galley(pos, galley, ink);
-            }
+        if let Some(d) = line_turn([a, b]) {
+            let txt = format!("{:+.1}°", self.angle_draft + d);
+            let galley = painter.layout_no_wrap(txt, egui::FontId::proportional(13.0), ink);
+            let pos = b + Vec2::new(10.0, -galley.size().y / 2.0);
+            painter.rect_filled(
+                Rect::from_min_size(pos, galley.size()).expand(3.0),
+                3.0,
+                Color32::from_black_alpha(150),
+            );
+            painter.galley(pos, galley, ink);
         }
     }
 
@@ -5503,7 +5502,8 @@ impl App {
             .on_hover_text(
                 "Draw a line along something that should be level or upright; the picture turns to \
                  make it so, and the frame is the largest rectangle that fits inside the turned \
-                 negative. Drags move the window again once this is off.",
+                 negative. It goes off when the line is drawn, and drags move the window again; \
+                 press it once more for another line.",
             )
             .clicked()
         {
@@ -8473,6 +8473,19 @@ fn corner_xy(r: CropRect, corner: CropCorner) -> (i32, i32) {
         CropCorner::Se => (x + w, y + h),
         CropCorner::Sw => (x, y + h),
     }
+}
+
+/// The shortest line, in points, that is a line and not a slip of the hand.
+const LINE_MIN_PT: f32 = 8.0;
+
+/// The turn, in degrees clockwise, that puts a line drawn on the stage
+/// level or upright, whichever is nearer. `None` for a line too short to
+/// have been meant.
+fn line_turn([a, b]: [Pos2; 2]) -> Option<f64> {
+    if a.distance(b) < LINE_MIN_PT {
+        return None;
+    }
+    straighten::angle_of_line(a.x as f64, a.y as f64, b.x as f64, b.y as f64)
 }
 
 /// The draft window carried from the frame `old` to the frame `new`: the
@@ -11948,7 +11961,8 @@ mod crumb_tests {
 
 #[cfg(test)]
 mod straighten_tests {
-    use super::scaled_draft;
+    use super::{line_turn, scaled_draft};
+    use egui::pos2;
     use mimizan_core::recipe::CropRect;
     use mimizan_core::straighten::frame_size;
 
@@ -11979,6 +11993,22 @@ mod straighten_tests {
         // And back to zero the whole frame is the whole negative again.
         let back = scaled_draft(scaled_draft(whole, old, new, new), new, old, old);
         assert_eq!(back, whole);
+    }
+
+    /// A line drawn turns the picture, and with that the mode is over. A
+    /// press that hardly moved is no line: it turns nothing, and the mode
+    /// stays for the line that was meant.
+    #[test]
+    fn a_line_turns_the_picture_and_a_slip_of_the_hand_does_not() {
+        // A horizon that falls to the right by one in ten.
+        let turn = line_turn([pos2(100.0, 200.0), pos2(400.0, 230.0)]).expect("a line");
+        assert!((turn + 30.0f64.atan2(300.0).to_degrees()).abs() < 1e-4, "{turn}");
+        // A wall that leans.
+        let turn = line_turn([pos2(300.0, 100.0), pos2(310.0, 400.0)]).expect("a line");
+        assert!(turn > 1.0 && turn < 3.0, "{turn}");
+        assert_eq!(line_turn([pos2(100.0, 200.0), pos2(105.0, 203.0)]), None);
+        assert_eq!(line_turn([pos2(100.0, 200.0), pos2(100.0, 200.0)]), None);
+        assert!(line_turn([pos2(100.0, 200.0), pos2(108.0, 200.0)]).is_some());
     }
 }
 
