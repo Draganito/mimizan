@@ -16,6 +16,8 @@ You can crop, straighten, and dodge and burn. I do all of that in the darkroom t
 
 I included three taking filters with the enlarger. *Camera* is the manufacturer’s matrix. *Channels* is neutral. *Wratten* stands in for the old filters. On top of *Camera* there are five looks: *Standard*, *Vivid*, *Documentary*, *Album*, and *Bleach*.
 
+If you still shoot film, you can develop your negatives here too. Photograph the negative on a light table and open that file. In the Negative panel, under Development, set *film negative* to *black-and-white* or *colour* and press Apply. I don’t invert it. The paper is exposed through your negative, as under the enlarger, and I measure it and give you a grade and a time to start from. A color negative loses its orange mask with the balance on the clear film, and Plate prints it in color. There is no mirror yet, so photograph the negative the right way round.
+
 With Mimizan Bayer, I start by separating the sensor image into sharp luminance and soft color components. It is the first app that does this, instead of guessing missing colors at every pixel like conventional software does.
 
 At first, only monochrome came out of this: you simply toss out the separated color components and keep the pure, sharp luminance.
