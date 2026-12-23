@@ -1904,7 +1904,7 @@ dependencies = [
 
 [[package]]
 name = "mimizan-cli"
-version = "0.99.34"
+version = "0.99.35"
 dependencies = [
  "anyhow",
  "clap",
@@ -1923,7 +1923,7 @@ dependencies = [
 
 [[package]]
 name = "mimizan-compare"
-version = "0.99.34"
+version = "0.99.35"
 dependencies = [
  "anyhow",
  "eframe",
@@ -1940,7 +1940,7 @@ dependencies = [
 
 [[package]]
 name = "mimizan-core"
-version = "0.99.34"
+version = "0.99.35"
 dependencies = [
  "criterion",
  "image",
@@ -1957,7 +1957,7 @@ dependencies = [
 
 [[package]]
 name = "mimizan-gui"
-version = "0.99.34"
+version = "0.99.35"
 dependencies = [
  "anyhow",
  "eframe",
@@ -1982,7 +1982,7 @@ dependencies = [
 
 [[package]]
 name = "mimizan-lab-xtrans"
-version = "0.99.34"
+version = "0.99.35"
 dependencies = [
  "bytemuck",
  "image",
@@ -1996,7 +1996,7 @@ dependencies = [
 
 [[package]]
 name = "mimizan-mac"
-version = "0.99.34"
+version = "0.99.35"
 dependencies = [
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
