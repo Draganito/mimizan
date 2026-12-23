@@ -92,8 +92,7 @@ jobs:
       # an access violation, once in two runs, while these tests ran side
       # by side; a crash ends the whole program, and the run of all tests
       # below does not say which test it was in. A crash in this step
-      # names its test. One only in the step below is one of several
-      # cards at work at once.
+      # names its test.
       - name: The graphics card's tests, one at a time
         env:
           MIMIZAN_TEST_CARD: "1"
@@ -102,10 +101,19 @@ jobs:
       # (WARP) compiles and runs the shaders the X-Trans demosaic gives
       # a card, and MIMIZAN_TEST_CARD makes a test fail where nothing
       # answers.
+      # The X-Trans crate's tests run one after another here as well.
+      # Each of the card's tests opens a card of its own, and with
+      # several of them at work at once the test program ended with an
+      # access violation: on 0.99.35 in two runs of four, each time in
+      # this step and never in the one above.
       - name: Tests
         env:
           MIMIZAN_TEST_CARD: "1"
-        run: cargo test --release --workspace
+        shell: pwsh
+        run: |
+          cargo test --release --workspace --exclude mimizan-lab-xtrans
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --release -p mimizan-lab-xtrans --features gpu -- --test-threads=1
       - name: Synthetic bench (smoke)
         run: cargo run --release -p mimizan-cli -- measure synth --size 512
       - name: No redistributable, and no console on the window
