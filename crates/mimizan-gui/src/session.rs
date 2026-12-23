@@ -25,6 +25,7 @@ use mimizan_core::resize::{
     fit_dims, resize, resize_rect, source_coverage, PixelRect, PlaneWindow, ResampleKernel,
 };
 use mimizan_core::separate::Separation;
+use mimizan_core::spot::{self, Film, FilmMut, Spot};
 use mimizan_core::straighten::{self, Affine, PhasedKernel, STRAIGHTEN_KERNEL};
 use mimizan_core::tone::{Tone, ToneMap};
 use rayon::prelude::*;
@@ -112,6 +113,26 @@ pub struct Session {
     /// The three channels were made by DHT as this file opened. The
     /// path is still the RAW.
     pub from_dht: bool,
+    /// The spots taken off the negative. The planes and the preview are
+    /// the film as spotted.
+    pub spots: Spots,
+}
+
+/// The spots a session's negative has had taken off: the recipe's list
+/// as the planes have it, and what each group of them did to the film
+/// (`spot::Patch`), so that one spot more or less is done without the
+/// others and the negative is the one spotted so from the start.
+#[derive(Default)]
+pub struct Spots {
+    list: Vec<Spot>,
+    patches: Vec<spot::Patch>,
+}
+
+impl Spots {
+    /// The spots the planes have had taken off, in the recipe's order.
+    pub fn list(&self) -> &[Spot] {
+        &self.list
+    }
 }
 
 /// The next session id. Starts at 1 so 0 can mean "none" in a cache.
@@ -296,6 +317,98 @@ impl Session {
     pub fn has_colour_matrix(&self) -> bool {
         self.frame.xyz_to_cam.is_some()
     }
+
+    /// What takes the negative from the spots it has to `spots`: the
+    /// groups to take off again and the groups to do. Nothing is changed
+    /// here, so a thread works this out beside the view.
+    pub fn spot_change(&self, spots: &[Spot]) -> mimizan_core::Result<spot::Change> {
+        spot::validate(spots)?;
+        let film = match self.negative.separation.as_ref() {
+            Some(sep) => Film::of_separation(sep),
+            None => Film::of_plane(&self.negative.plane),
+        };
+        Ok(spot::change(&film, &self.spots.patches, spots, self.negative.orientation))
+    }
+
+    /// Carry out a change worked out on this session as it stands
+    /// ([`Session::spot_change`] of `spots`): the planes, and the preview
+    /// where they changed. The negative is then the one developed with
+    /// `spots`, and every view of it another picture: the session has a
+    /// new id, and what was kept for the old one is not shown for it.
+    pub fn lay_spots(&mut self, spots: Vec<Spot>, change: spot::Change) -> mimizan_core::Result<()> {
+        let touched = match self.negative.separation.as_mut() {
+            Some(sep) => spot::lay(&mut FilmMut::of_separation(sep), &mut self.spots.patches, change),
+            None => {
+                spot::lay(&mut FilmMut::of_plane(&mut self.negative.plane), &mut self.spots.patches, change)
+            }
+        };
+        self.negative.info.spots = spots.len();
+        self.spots.list = spots;
+        self.id = next_session_id();
+        let orientation = self.negative.orientation;
+        let small = &mut self.preview.sep;
+        for rect in touched {
+            match self.negative.separation.as_ref() {
+                Some(sep) => {
+                    preview_again(&mut small.lum, &sep.lum, orientation, rect)?;
+                    // Chrominance of another size than the luminance is not spotted.
+                    for (small, full) in [(&mut small.c1, &sep.c1), (&mut small.c2, &sep.c2)] {
+                        if (full.width, full.height) == (sep.lum.width, sep.lum.height) {
+                            preview_again(small, full, orientation, rect)?;
+                        }
+                    }
+                }
+                None => preview_again(&mut small.lum, &self.negative.plane, orientation, rect)?,
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Preview pixels beyond a changed rectangle that are made again with
+/// it: the kernel of the small preview reaches three of them, and the
+/// rounding of the rectangle's edge one more.
+const PREVIEW_REACH: usize = 4;
+
+/// The preview `small` of `full` (`PreviewShrink::small`) made again
+/// where `rect` of `full` changed: the same samples a new preview of the
+/// whole plane has there, and no other sample touched.
+fn preview_again(
+    small: &mut Plane,
+    full: &Plane,
+    orientation: u16,
+    rect: PixelRect,
+) -> mimizan_core::Result<()> {
+    let swap = matches!(orientation, 5..=8);
+    let (tw, th) = if swap { (small.height, small.width) } else { (small.width, small.height) };
+    if tw == 0 || th == 0 || rect.w == 0 || rect.h == 0 {
+        return Ok(());
+    }
+    // The preview pixels that read `at..at + len` of an axis. An axis
+    // that is not resampled reads the pixel itself.
+    let span = |at: usize, len: usize, full: usize, small: usize| -> (usize, usize) {
+        if full == small {
+            return (at.min(small), (at + len).min(small));
+        }
+        let scale = small as f64 / full as f64;
+        let first = ((at as f64 * scale).floor() as usize).saturating_sub(PREVIEW_REACH);
+        let last = ((at + len) as f64 * scale).ceil() as usize + PREVIEW_REACH;
+        (first.min(small), last.min(small))
+    };
+    let (x0, x1) = span(rect.x, rect.w, full.width, tw);
+    let (y0, y1) = span(rect.y, rect.h, full.height, th);
+    if x1 <= x0 || y1 <= y0 {
+        return Ok(());
+    }
+    let window = PixelRect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    let part = resize_rect(PlaneWindow::full(full), tw, th, ResampleKernel::Lanczos3, window)?;
+    for y in 0..part.height {
+        for x in 0..part.width {
+            let (ux, uy) = upright_xy(orientation, tw, th, x0 + x, y0 + y);
+            small.set(ux, uy, part.at(x, y));
+        }
+    }
+    Ok(())
 }
 
 /// The three-colour plate as the view, the print box and the export render
@@ -2147,6 +2260,21 @@ fn sensor_xy(orientation: u16, w: usize, h: usize, ox: usize, oy: usize) -> (usi
     }
 }
 
+/// Upright pixel over sensor `(sx, sy)` of a `w` x `h` plane: `sensor_xy`
+/// the other way round.
+fn upright_xy(orientation: u16, w: usize, h: usize, sx: usize, sy: usize) -> (usize, usize) {
+    match orientation {
+        2 => (w - 1 - sx, sy),
+        3 => (w - 1 - sx, h - 1 - sy),
+        4 => (sx, h - 1 - sy),
+        5 => (sy, sx),
+        6 => (h - 1 - sy, sx),
+        7 => (h - 1 - sy, w - 1 - sx),
+        8 => (sy, w - 1 - sx),
+        _ => (sx, sy),
+    }
+}
+
 /// Partial histogram counts of one row (or their sum).
 struct Counts {
     neg: [u32; 256],
@@ -3609,6 +3737,7 @@ mod histogram_tests {
             from_lmmse: false,
             from_dcb: false,
             from_dht: false,
+            spots: Spots::default(),
         };
         assert!(session.is_mono());
         assert!(session.raw_hist.mono);
@@ -3737,6 +3866,7 @@ mod histogram_tests {
             from_lmmse: false,
             from_dcb: false,
             from_dht: false,
+            spots: Spots::default(),
         };
         assert!(session.is_channels() && !session.is_mono());
         let hist = &session.raw_hist;
@@ -3826,6 +3956,7 @@ mod histogram_tests {
             from_lmmse: false,
             from_dcb: false,
             from_dht: false,
+            spots: Spots::default(),
         };
         let tone = Tone::paper().compile();
         let table = ToneTable::build(&tone);
@@ -4071,6 +4202,7 @@ mod histogram_tests {
             from_lmmse: false,
             from_dcb: false,
             from_dht: false,
+            spots: Spots::default(),
         };
         let base = ViewParams {
             weights: Weights::default(),
@@ -4219,6 +4351,7 @@ mod histogram_tests {
             from_lmmse: false,
             from_dcb: false,
             from_dht: false,
+            spots: Spots::default(),
         };
         assert!(!session.is_mono());
         let plate_params = PlateParams::default();
@@ -4373,6 +4506,7 @@ mod histogram_tests {
             from_lmmse: false,
             from_dcb: false,
             from_dht: false,
+            spots: Spots::default(),
         };
         let burns = vec![
             Stroke::Hand {
@@ -4554,6 +4688,7 @@ mod histogram_tests {
             from_lmmse: false,
             from_dcb: false,
             from_dht: false,
+            spots: Spots::default(),
         };
         let weights = Weights::default();
         let mixed = mix(session.separation().unwrap(), &weights);
@@ -4729,6 +4864,7 @@ mod histogram_tests {
             from_lmmse: false,
             from_dcb: false,
             from_dht: false,
+            spots: Spots::default(),
         }
     }
 
@@ -5166,6 +5302,7 @@ mod histogram_tests {
             from_lmmse: false,
             from_dcb: false,
             from_dht: false,
+            spots: Spots::default(),
         }
     }
 
@@ -5260,5 +5397,174 @@ mod histogram_tests {
         let mut patched = full_before.gray;
         tone_rect(&tile, &after, None, &table, &mut patched, None, rect);
         assert_eq!(patched, full_after.gray);
+    }
+}
+
+#[cfg(test)]
+mod spot_tests {
+    use super::*;
+    use mimizan_core::cfa::BayerPhase;
+    use mimizan_core::decode::{RawData, Rect};
+    use mimizan_core::pipeline;
+
+    /// A frame of grain over a slow ramp, with a few places the light
+    /// did not come through.
+    fn dusty_frame(w: usize, h: usize, kind: SensorKind, orientation: u16) -> RawFrame {
+        let dust = [(w / 3, h / 3), (w / 2 + 40, h / 2 + 10), (6, 5), (w - 5, h - 9), (w - 30, 40)];
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let raw: Vec<u16> = (0..w * h)
+            .map(|i| {
+                let (x, y) = (i % w, i / w);
+                state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                let grain = (state >> 40) as f64 / (1u64 << 24) as f64 - 0.5;
+                let film = 300.0 + 200.0 * x as f64 / w as f64 + 100.0 * y as f64 / h as f64 + 30.0 * grain;
+                let dusty = dust.iter().any(|&(dx, dy)| x.abs_diff(dx).pow(2) + y.abs_diff(dy).pow(2) <= 9);
+                (if dusty { film / 8.0 } else { film }) as u16
+            })
+            .collect();
+        RawFrame {
+            make: "Test".into(),
+            model: "Dust".into(),
+            clean_make: String::new(),
+            clean_model: String::new(),
+            width: w,
+            height: h,
+            bits: 10,
+            kind,
+            black_tile: [0.0; 4],
+            white_rgb: [1000.0; 3],
+            crop: Rect { x: 0, y: 0, w, h },
+            orientation,
+            xyz_to_cam: None,
+            illuminant: None,
+            wb_as_shot: Some([1.0, 1.0, 1.0]),
+            exposure: Default::default(),
+            data: RawData::Integer(raw),
+        }
+    }
+
+    fn developed(frame: &RawFrame, spots: &[Spot]) -> Negative {
+        let params =
+            NegativeParams { keep_separation: true, spots: spots.to_vec(), ..NegativeParams::default() };
+        pipeline::negative_from_frame(frame, &params, 0).unwrap()
+    }
+
+    fn session_of(frame: RawFrame) -> Session {
+        let neg = developed(&frame, &[]);
+        let preview = preview_planes(&neg).unwrap();
+        let raw_hist = RawHistogram::of_frame(&frame);
+        let (negative, width, height) = kept_negative(neg);
+        Session {
+            id: next_session_id(),
+            path: "dust.nef".into(),
+            frame: Arc::new(frame),
+            negative,
+            width,
+            height,
+            camera_file: None,
+            camera_file_path: None,
+            develop: Develop::default(),
+            preview,
+            raw_hist,
+            note: None,
+            from_amaze: false,
+            from_rcd: false,
+            from_lmmse: false,
+            from_dcb: false,
+            from_dht: false,
+            spots: Spots::default(),
+        }
+    }
+
+    /// The planes a view reads: the separation's three, or the one a
+    /// sensor without colour measured, and the preview's.
+    fn planes(negative: &Negative, preview: &PreviewPlanes) -> Vec<Vec<f64>> {
+        let full = match negative.separation.as_ref() {
+            Some(sep) => vec![sep.lum.data.clone(), sep.c1.data.clone(), sep.c2.data.clone()],
+            None => vec![negative.plane.data.clone()],
+        };
+        let small = [&preview.sep.lum, &preview.sep.c1, &preview.sep.c2].map(|p| p.data.clone());
+        full.into_iter().chain(small).collect()
+    }
+
+    /// A spot more and a spot less on the open picture leave the session
+    /// what a development with those spots makes: every sample of the
+    /// negative, and every sample of the preview, which is made again
+    /// only where the film changed. Whatever way the camera was held,
+    /// with colour and without, with a preview that is the negative
+    /// shrunk and with one that is the negative itself.
+    #[test]
+    fn spots_laid_on_a_session_are_the_negative_developed_with_them() {
+        let cases = [
+            (2200usize, 1500usize, SensorKind::Bayer(BayerPhase::RGGB), 1u16),
+            (2200, 1500, SensorKind::Bayer(BayerPhase::RGGB), 6),
+            (2100, 1400, SensorKind::Mono, 8),
+            (2100, 1400, SensorKind::Mono, 3),
+            (1900, 1300, SensorKind::Mono, 5),
+            (1900, 1300, SensorKind::Mono, 7),
+            (1900, 1300, SensorKind::Mono, 2),
+            (1900, 1300, SensorKind::Mono, 4),
+            (640, 480, SensorKind::Bayer(BayerPhase::RGGB), 6),
+        ];
+        for (w, h, kind, orientation) in cases {
+            let frame = dusty_frame(w, h, kind, orientation);
+            let mut session = session_of(frame.clone());
+            let (uw, uh) = session.upright_size();
+            let unit = uw.max(uh) as f64;
+            // Spots on the upright negative, in its pixels: in the middle,
+            // a path, and in the corners, where the preview's kernel ends.
+            let at = |d: f64, path: &[(f64, f64)]| Spot {
+                d: d.min(0.018 * unit) / unit,
+                points: path
+                    .iter()
+                    .map(|&(x, y)| [(x - uw as f64 / 2.0) / unit, (y - uh as f64 / 2.0) / unit])
+                    .collect(),
+            };
+            let (fw, fh) = (uw as f64, uh as f64);
+            let a = at(14.0, &[(fw / 3.0, fh / 3.0)]);
+            let b = at(
+                10.0,
+                &[(fw / 2.0, fh / 2.0), (fw / 2.0 + 30.0, fh / 2.0 + 12.0), (fw / 2.0 + 60.0, fh / 2.0)],
+            );
+            let c = at(12.0, &[(4.0, 5.0)]);
+            let d = at(12.0, &[(fw - 5.0, fh - 6.0)]);
+            let e = at(9.0, &[(fw / 3.0 + 9.0, fh / 3.0 + 4.0)]);
+            let lists: [Vec<Spot>; 6] = [
+                vec![a.clone()],
+                vec![a.clone(), b.clone(), c.clone()],
+                vec![a.clone(), b.clone(), c.clone(), d.clone(), e.clone()],
+                vec![b.clone(), c.clone(), d.clone(), e.clone()],
+                vec![c.clone(), e.clone()],
+                Vec::new(),
+            ];
+            let pristine = planes(&session.negative, &session.preview);
+            let mut last = pristine.clone();
+            for list in lists {
+                let id = session.id;
+                let change = session.spot_change(&list).unwrap();
+                assert!(!change.is_empty());
+                session.lay_spots(list.clone(), change).unwrap();
+                assert_ne!(session.id, id, "a negative with other spots is another picture");
+                assert_eq!(session.spots.list(), &list[..]);
+                assert_eq!(session.negative.info.spots, list.len());
+                let want = developed(&frame, &list);
+                let want_preview = preview_planes(&want).unwrap();
+                let got = planes(&session.negative, &session.preview);
+                let what = format!("{w}x{h} {kind:?} orientation {orientation}, {} spots", list.len());
+                assert!(got == planes(&want, &want_preview), "{what}");
+                assert!(got != last, "{what}: the spots change the film");
+                assert!(session.spot_change(&list).unwrap().is_empty(), "{what}");
+                last = got;
+            }
+            assert!(last == pristine, "with every spot taken away the film is as photographed");
+        }
+    }
+
+    /// A spot out of its limits is refused before a sample is touched.
+    #[test]
+    fn a_spot_out_of_its_limits_is_not_laid() {
+        let session = session_of(dusty_frame(320, 240, SensorKind::Mono, 1));
+        let wide = Spot { d: 2.0 * spot::DIAMETER_LIMIT, points: vec![[0.0, 0.0]] };
+        assert!(session.spot_change(&[wide]).is_err());
     }
 }

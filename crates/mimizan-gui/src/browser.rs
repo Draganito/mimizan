@@ -937,6 +937,10 @@ pub struct Persisted {
     /// be set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brush: Option<crate::brush::Brush>,
+    /// The spotting brush's diameter, in pixels of the negative. `None`
+    /// on a fresh install means the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spot_px: Option<f64>,
     /// Security-scoped bookmark for the folder opened on macOS. Absent on
     /// Linux and Windows, and on a Mac build that is not sandboxed.
     #[serde(default, skip_serializing_if = "Option::is_none")]

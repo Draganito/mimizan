@@ -3,7 +3,7 @@
 **The Mimizan Bayer algorithm — a complete description**
 
 Dragan Bojovic, December 2026. Version of record for the separation,
-as of Mimizan Lab 0.99.34 (`github.com/Draganito/mimizan`,
+as of Mimizan Lab 0.99.35 (`github.com/Draganito/mimizan`,
 GPL-3.0-or-later). A Bayer file opens on the default bands. The
 pixel-sharp bands remain the other set. The figures of §7 are the
 default set. Where this text and the code disagree, the code and its
@@ -1161,10 +1161,68 @@ into the negative's description, and `print` starts from it when nothing
 else is said (`--paper auto` says it). It is a place to start from, as
 any pair is: a print is judged by looking at it.
 
+### 6.8 Spotting
+
+A film on a light table carries what lay on it: dust, a hair, a scratch.
+In the darkroom such a place is spotted out on the print with a fine
+brush. Here it is taken off the negative, before the mix (§5), so it is
+gone under every filter, on every paper and in every crop (`spots` in
+the recipe; in the window, the *Spotting* brush). A spot is the brush set
+down once or drawn along a path: a diameter, at most 0.02 of the long
+side, and points on the upright negative in the coordinates of the
+strokes (§6.6). Nothing is detected: a place is spotted because it was
+painted.
+
+What was painted is replaced by film of the same frame, and the hand
+does not choose it. The ring of film around the painted place is
+compared, as densities (the logarithm of the luminance, in which the
+grain of a film is of one size in its thin and its dense parts), with
+the ring around every place within reach, six diameters and at least 24
+pixels, and the place whose surroundings agree best is taken. An edge
+that runs under the dust is continued, because only a place on that
+edge has a ring that agrees. The film moves with its grain; nothing is
+blurred into the hole. It is a little lighter or darker than where it
+goes: that ratio is read on the ring, smoothed until it holds no grain,
+carried across the hole as the harmonic surface, and the film is
+multiplied by it. This is the healing brush of Georgiev (2004), after
+Pérez et al. (2003), with the source found and not given. The join is
+not the painted outline but the closed line around the hole, within the
+ring, along which the two films differ least, so dust that was not quite
+covered lies inside it; everything inside the join is replaced.
+
+The ring is not always film alone. A brush set down a little beside the
+speck leaves dust on it, and something may end on the ring that the film
+moved in does not hold. A density on the ring that fewer than 0.2 % of
+the film within reach share, to within 0.15, is left out of the
+comparison. The ratio is read only where the two films are the same
+film: a plane is laid through the differences on the ring, and a place
+further from it than three times their spread is left out. What is moved
+in is held between the thinnest and the densest sample of the two films,
+so a spot does not widen the range of the negative (§6.1). Everything is
+decided on the luminance, and the
+same film is then moved in all three planes of the separation: a spot
+does not depend on the mix, the plate or the lamps.
+
+Spots whose windows touch (the hole with its ring) are done in their
+order, each on what the earlier ones left; spots that lie apart are each
+done on the film as photographed. What any spot painted is dust and is
+never a source, so the dust of one spot is not moved into another.
+There is no chance in it: the same spots on the same negative give the
+same samples, and a spot added or taken away in the window leaves the
+negative that a development with that list makes, sample for sample.
+The description counts them (`spots`).
+
+Where a spot lies, the negative is not the measurement any more: those
+samples are film from elsewhere in the frame, scaled. A place with no
+film within reach, a frame smaller than the reach or painted all over,
+is closed from its rim alone and has no grain. `print` from a developed
+negative does not spot: the spots are the development's.
+
 The claim about the negative rests on §§2–4 and does not depend on
-§§6.4–6.7. The paper, the strokes and the film are a second piece of work
-built here (§1.1): a model of the darkroom's sensitometry, fixed, with two
-exposures and the hand as its only controls.
+§§6.4–6.8; it is not made where a spot lies. The paper, the strokes, the
+film and the spots are a second piece of work built here (§1.1): a model
+of the darkroom's sensitometry, fixed, with two exposures and the hand
+as its only controls.
 
 ---
 
@@ -1443,6 +1501,11 @@ The means of the other eleven are not in this record.
 - Adobe DNG Converter 18.7 was measured on the pictures as they stand,
   through the same mosaic DNG as libraw and RawTherapee. Enhance in
   Lightroom and Camera Raw was not.
+- Spotting (§6.8) finds film whose surroundings agree with the ring
+  around the dust. On an irregular texture that has no like place within
+  reach, the film moved in is the nearest match and can be seen for what
+  it is; a thin line that bends under the dust is continued straight or
+  not at all; a fringe of colour wider than the brush stays.
 - A photographed film negative (§6.7) is printed with two constants for
   the contrast of a colour negative's layers, found on four films. A film
   that does not follow them, expired or cross-processed, keeps a cast that
@@ -1473,6 +1536,10 @@ The means of the other eleven are not in this record.
   function", ISCAS 1974 (the $\beta$ and $N$ formulas of §4.1).
 - W. H. Richardson, "Bayesian-based iterative method of image restoration",
   JOSA 62(1), 1972; L. B. Lucy, Astron. J. 79, 1974.
+- P. Pérez, M. Gangnet, A. Blake, "Poisson image editing", ACM Trans.
+  Graphics 22(3), 2003; T. Georgiev, "Photoshop healing brush: a tool for
+  seamless cloning", ECCV Workshop on Applications of Computer Vision,
+  2004 (the harmonic correction of §6.8).
 - ISO 6846:1992, "Photography — Black-and-white continuous-tone papers —
   Determination of ISO speed and ISO range for printing" (the speed point
   and the range of §6.5).

@@ -19,7 +19,7 @@ use crate::unlock::{self, Unlock};
 use crate::worker::{
     available_memory, develop_memory, develop_memory_of_size, memory_fits, sidecar_of, Event, Heavy, Job,
     Loupe, LoupeRequest, LoupeResult, Panel, PeakMeasure, PeakPoll, Preview, PreviewRequest, PreviewResult,
-    Redevelop,
+    Redevelop, SpotPlan, SpotPoll, SpotRequest, Spotter,
 };
 use egui::{
     Color32, ColorImage, CursorIcon, Pos2, Rect, RichText, Sense, TextureHandle, TextureOptions, Vec2,
@@ -38,6 +38,7 @@ use mimizan_core::print::{
 use mimizan_core::recipe::{CropCorner, CropRect, Develop, Recipe, Sharpen, STRIP_SHEET_MAX_PX};
 use mimizan_core::resize::ResampleKernel;
 use mimizan_core::separate::MaskMode;
+use mimizan_core::spot::{self, Spot};
 use mimizan_core::straighten;
 use mimizan_core::tone::Tone;
 use std::path::{Path, PathBuf};
@@ -1327,6 +1328,34 @@ pub struct App {
     /// first use opens it instead.
     brush_set: bool,
     burn_drag: Option<BrushDrag>,
+    /// The spotting brush is in the hand: a click takes a speck of dust
+    /// off the negative, a drag a hair or a scratch.
+    spot_on: bool,
+    /// Its diameter in pixels of the negative, kept with the settings.
+    spot_px: f64,
+    /// The wheel moved the diameter, and the settings have not got it yet.
+    spot_px_unsaved: bool,
+    /// The spots are shown on the picture, as they are while Alt is held:
+    /// a click on one takes it away.
+    spot_show: bool,
+    /// The path being drawn, in the shown picture's normalised
+    /// coordinates. It is a spot of the recipe when the button comes up.
+    spot_drag: Option<Vec<[f64; 2]>>,
+    spotter: Spotter,
+    /// The session (`Session::id`) a change of its spots is being worked
+    /// out on. One at a time: the next starts from what this one leaves.
+    spot_sent: Option<u64>,
+    /// A change worked out and not yet laid on the planes: a thread still
+    /// reads them.
+    spot_plan: Option<SpotPlan>,
+    /// Spots that could not be taken off. They are not asked for again.
+    spot_refused: Option<Vec<Spot>>,
+    /// An export that waits for the spots, the RAW it is of and the file
+    /// to write: the file is written from the negative as the recipe has it.
+    export_waiting: Option<(PathBuf, PathBuf)>,
+    /// The session's id before and after its spots last changed. A
+    /// picture of the old one still on its way is of this file.
+    renumbered: Option<(u64, u64)>,
     /// The Print window's content ran past its edge, and the log has it.
     print_overflow_logged: bool,
 
@@ -1622,6 +1651,20 @@ impl App {
             brush: persisted.brush.map(Brush::sanitized).unwrap_or_default(),
             brush_set: persisted.brush.is_some(),
             burn_drag: None,
+            spot_on: false,
+            spot_px: persisted
+                .spot_px
+                .filter(|px| px.is_finite())
+                .map_or(SPOT_PX_DEFAULT, |px| px.clamp(SPOT_PX_MIN, SPOT_PX_MAX)),
+            spot_px_unsaved: false,
+            spot_show: false,
+            spot_drag: None,
+            spotter: Spotter::spawn(cc.egui_ctx.clone()),
+            spot_sent: None,
+            spot_plan: None,
+            spot_refused: None,
+            export_waiting: None,
+            renumbered: None,
             print_overflow_logged: false,
             // A launch from the Store has its working directory in System32.
             // The save dialog always opens on the directory set for this export.
@@ -1712,6 +1755,7 @@ impl App {
             grey_as_rgb: Some(self.grey_as_rgb),
             sheet_free: Some(self.sheet_free),
             brush: self.brush_set.then_some(self.brush),
+            spot_px: Some(self.spot_px),
             folder_bookmark: self.saved_bookmark(),
         });
     }
@@ -2120,6 +2164,7 @@ impl App {
         }
         // The stroke under the pointer may be gone from this state.
         self.burn_drag = None;
+        self.spot_drag = None;
         // A recipe without a sheet (the defaults, or an older file) meant
         // the picture's pixels with the rings added outside. That file,
         // said as a sheet: the same pixels, the same TIFF.
@@ -2735,8 +2780,9 @@ impl App {
             return;
         }
         self.line_drag = None;
-        // The easel shows the whole frame; the brush works on the window.
+        // The easel shows the whole frame; the brushes work on the window.
         self.close_burn();
+        self.close_spot();
         if let Some(c) = self.edit.recipe.crop {
             let c = c.sanitized(fw, fh);
             let (format, turned) = PaperFormat::match_window(fw, fh, c.w, c.h, self.crop_format);
@@ -2834,12 +2880,13 @@ impl App {
     }
 
     /// The line drawn in straighten mode is let go: the turn that puts it
-    /// level or upright is added to the draft.
-    fn finish_line(&mut self, [a, b]: [Pos2; 2]) {
-        if let Some(delta) = straighten::angle_of_line(a.x as f64, a.y as f64, b.x as f64, b.y as f64) {
-            if a.distance(b) >= 8.0 {
-                self.set_draft_angle(self.angle_draft + delta);
-            }
+    /// level or upright is added to the draft, and the mode is over, so
+    /// the next drag moves the window. A line too short to be one turns
+    /// nothing and leaves the mode on.
+    fn finish_line(&mut self, line: [Pos2; 2]) {
+        if let Some(delta) = line_turn(line) {
+            self.set_draft_angle(self.angle_draft + delta);
+            self.straighten_on = false;
         }
     }
 
@@ -2947,18 +2994,16 @@ impl App {
         for p in [a, b] {
             painter.circle_filled(p, 3.5, ink);
         }
-        if let Some(d) = straighten::angle_of_line(a.x as f64, a.y as f64, b.x as f64, b.y as f64) {
-            if a.distance(b) >= 8.0 {
-                let txt = format!("{:+.1}°", self.angle_draft + d);
-                let galley = painter.layout_no_wrap(txt, egui::FontId::proportional(13.0), ink);
-                let pos = b + Vec2::new(10.0, -galley.size().y / 2.0);
-                painter.rect_filled(
-                    Rect::from_min_size(pos, galley.size()).expand(3.0),
-                    3.0,
-                    Color32::from_black_alpha(150),
-                );
-                painter.galley(pos, galley, ink);
-            }
+        if let Some(d) = line_turn([a, b]) {
+            let txt = format!("{:+.1}°", self.angle_draft + d);
+            let galley = painter.layout_no_wrap(txt, egui::FontId::proportional(13.0), ink);
+            let pos = b + Vec2::new(10.0, -galley.size().y / 2.0);
+            painter.rect_filled(
+                Rect::from_min_size(pos, galley.size()).expand(3.0),
+                3.0,
+                Color32::from_black_alpha(150),
+            );
+            painter.galley(pos, galley, ink);
         }
     }
 
@@ -2999,6 +3044,7 @@ impl App {
         if self.crop_open {
             self.close_crop();
         }
+        self.close_spot();
         self.burn_on = true;
         self.burn_drag = None;
         self.burn_locked = self.brush_set;
@@ -3404,6 +3450,338 @@ impl App {
         }
     }
 
+    // ---- Spotting: dust, hairs and scratches taken off the negative ------
+
+    /// The spotting brush into the hand. Like the burn brush it works on
+    /// the picture as it prints, so the easel goes down.
+    fn arm_spot(&mut self) {
+        if self.crop_open {
+            self.close_crop();
+        }
+        self.close_burn();
+        self.spot_on = true;
+        self.spot_drag = None;
+    }
+
+    fn close_spot(&mut self) {
+        self.spot_on = false;
+        self.spot_show = false;
+        self.spot_drag = None;
+    }
+
+    /// The long side of the upright negative in pixels: the unit the
+    /// spots are told in.
+    fn spot_unit(&self) -> Option<f64> {
+        let (w, h) = self.session.as_ref()?.upright_size();
+        (w > 0 && h > 0).then(|| burn::unit(w, h))
+    }
+
+    /// The widest brush the open negative takes, in its pixels.
+    fn spot_px_limit(&self) -> f64 {
+        self.spot_unit().map_or(SPOT_PX_MAX, |unit| (spot::DIAMETER_LIMIT * unit).floor().max(SPOT_PX_MIN))
+    }
+
+    /// The brush's diameter on the open negative, in its pixels.
+    fn spot_px_here(&self) -> f64 {
+        self.spot_px.clamp(SPOT_PX_MIN, self.spot_px_limit())
+    }
+
+    /// The spots the recipe has are not yet the spots the negative has.
+    fn spots_unsettled(&self) -> bool {
+        let want = &self.edit.recipe.spots;
+        self.session.as_ref().is_some_and(|s| s.spots.list() != &want[..])
+            && self.spot_refused.as_ref() != Some(want)
+    }
+
+    /// A change of the spots is worked out and waits for the planes.
+    /// Nothing new is asked of them then, so the threads that read them
+    /// let go. Not while a file is written or the peak is measured: those
+    /// hold the negative for seconds, and the view goes on meanwhile.
+    fn spots_wait_for_planes(&self) -> bool {
+        self.spot_plan.is_some() && !self.heavy.writing() && self.peak_measure.is_none()
+    }
+
+    /// Bring the open negative to the recipe's spots. The change is
+    /// worked out on a thread of its own and laid on the planes here,
+    /// once no thread reads them; one spot more or less leaves the others
+    /// as they are. An export that waited for this starts when it is done.
+    fn sync_spots(&mut self, ctx: &egui::Context) {
+        match self.spotter.poll() {
+            SpotPoll::Ready(plan) => {
+                self.spot_sent = None;
+                self.spot_plan = Some(plan);
+            }
+            SpotPoll::Lost => self.spot_sent = None,
+            SpotPoll::Waiting => {}
+        }
+        let Some(id) = self.session.as_ref().map(|s| s.id) else {
+            // The picture was let go: what was worked out on it fits
+            // nothing. An export that waited goes on when it is back, and
+            // is given up when it will not be.
+            self.spot_plan = None;
+            if self.released.is_none() && self.export_waiting.take().is_some() {
+                self.release_save();
+            }
+            return;
+        };
+        // Another file is on the stage: the export was of the one before.
+        let here = self.session.as_ref().map(|s| s.path.clone());
+        if let Some((source, path)) =
+            self.export_waiting.take_if(|(source, _)| Some(&*source) != here.as_ref())
+        {
+            let name = source.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+            self.log(format!(
+                "{} not written: {name} was put away before its spots were off",
+                path.display()
+            ));
+            self.release_save();
+        }
+        if let Some(plan) = self.spot_plan.take().filter(|plan| plan.session == id) {
+            let SpotPlan { session, spots, change, ms } = plan;
+            match change {
+                Err(e) => {
+                    self.log(format!("spots not taken off: {e}"));
+                    self.spot_refused = Some(spots);
+                }
+                Ok(change) => match self.session.as_mut().and_then(Arc::get_mut) {
+                    Some(s) => {
+                        let (before, after) = (s.spots.list().len(), spots.len());
+                        let laid = s.lay_spots(spots, change);
+                        let new = s.id;
+                        self.session_renumbered(id, new);
+                        if let Err(e) = laid {
+                            self.log(format!("spots: the small picture was not made again: {e}"));
+                        }
+                        // One spot is not news. A recipe's worth is.
+                        if after.abs_diff(before) > 1 {
+                            self.log(format!("{} in {ms} ms", spots_text(after)));
+                        }
+                    }
+                    None => {
+                        // A picture being painted, the print box, a
+                        // measurement or an export still reads the planes.
+                        self.spot_plan = Some(SpotPlan { session, spots, change: Ok(change), ms });
+                        // The threads asked for nothing new let go within
+                        // a frame or two. A file being written or a peak
+                        // being measured says when it is done.
+                        if self.spots_wait_for_planes() {
+                            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+                        }
+                        return;
+                    }
+                },
+            }
+        }
+        if !self.spots_unsettled() {
+            if let Some((_, path)) = self.export_waiting.take() {
+                self.export_now(path);
+            }
+            return;
+        }
+        // A file being written holds the negative until it is whole.
+        if self.spot_sent.is_none() && !self.heavy.writing() {
+            if let Some(s) = &self.session {
+                self.spot_sent = Some(s.id);
+                self.spotter
+                    .request(SpotRequest { session: Arc::clone(s), spots: self.edit.recipe.spots.clone() });
+            }
+        }
+    }
+
+    /// The session has another id: its negative has other spots. What
+    /// the window keeps by the id is of this same file, and follows it;
+    /// the pictures are asked for again.
+    fn session_renumbered(&mut self, old: u64, new: u64) {
+        for id in [&mut self.texture_of, &mut self.detail_of].into_iter().flatten() {
+            if *id == old {
+                *id = new;
+            }
+        }
+        for picture in [&mut self.preview_picture, &mut self.loupe_picture, &mut self.shown_picture]
+            .into_iter()
+            .flatten()
+        {
+            if picture.session == old {
+                picture.session = new;
+            }
+        }
+        if let Some(resolved) = self.plate_resolved.as_mut().filter(|r| r.session == old) {
+            resolved.session = new;
+        }
+        self.renumbered = Some((old, new));
+        self.last_view = None;
+        self.loupe_key = None;
+    }
+
+    /// The spot of the recipe under a point of the shown picture, the
+    /// last made first. `slop` widens every spot, in the same unit.
+    fn spot_under(&self, shown: [f64; 2], slop: f64) -> Option<usize> {
+        let p = turned_point(shown, (4 - self.rotation() % 4) % 4);
+        self.edit.recipe.spots.iter().rposition(|s| path_distance(&s.points, p) <= 0.5 * s.d + slop)
+    }
+
+    /// The spotting brush on the stage. A press sets it down, a drag
+    /// draws it along a hair or a scratch, and when the button comes up
+    /// the path is a spot of the recipe: one step of the history, taken
+    /// off the negative at once. While the spots are shown, with Alt held
+    /// or by the toolbar, a click on one takes it away; with Alt held a
+    /// click beside them does nothing, so looking never spots.
+    fn spot_interact(&mut self, ui: &egui::Ui, response: &egui::Response, rect: Rect) {
+        let map = if rect.width() > 1.0 && rect.height() > 1.0 { self.burn_map() } else { None };
+        let (Some((to_norm, back)), Some(unit)) = (map, self.spot_unit()) else {
+            self.spot_drag = None;
+            return;
+        };
+        let k = brush::points_per_unit(rect, &back);
+        if k <= 0.0 || k.is_nan() {
+            self.spot_drag = None;
+            return;
+        }
+        let d = self.spot_px_here() / unit;
+        // A path does not leave the film: half the negative as shown.
+        let (tw, th) = self.export_size_at(0.0);
+        let (hx, hy) = (0.5 * tw as f64 / unit, 0.5 * th as f64 / unit);
+        let at = |p: Pos2| {
+            let (x, y) = brush::stage_to_norm(p, rect, &to_norm);
+            [x.clamp(-hx, hx), y.clamp(-hy, hy)]
+        };
+        let ptr = ui.input(|i| i.pointer.latest_pos());
+        let alt = ui.input(|i| i.modifiers.alt);
+        let showing = alt || self.spot_show;
+        let slop = 3.0 / k;
+        let down_on = response.is_pointer_button_down_on();
+        if self.spot_drag.is_none() {
+            if let Some(p) = response.hover_pos().filter(|p| rect.contains(*p)) {
+                let icon = if showing && self.spot_under(at(p), slop).is_some() {
+                    CursorIcon::PointingHand
+                } else if alt {
+                    CursorIcon::Default
+                } else if 0.5 * d * k >= SPOT_RING_ALONE_PT {
+                    CursorIcon::None
+                } else {
+                    // A ring too small to aim with keeps a cross beside it.
+                    CursorIcon::Crosshair
+                };
+                ui.ctx().set_cursor_icon(icon);
+            }
+            let pressed = ui.input(|i| i.pointer.primary_pressed());
+            // A quick click on a slow frame goes down and comes up within it.
+            let whole = pressed && ui.input(|i| i.pointer.primary_released()) && response.contains_pointer();
+            if !(pressed && (down_on || whole)) {
+                return;
+            }
+            let origin = ui.input(|i| i.pointer.press_origin()).or(ptr);
+            let Some(origin) = origin.filter(|p| rect.contains(*p)) else { return };
+            let shown = if showing { self.spot_under(at(origin), slop) } else { None };
+            if let Some(i) = shown {
+                self.edit.recipe.spots.remove(i);
+            } else if alt {
+                // Looking at the spots is not spotting.
+            } else if self.edit.recipe.spots.len() < spot::MAX_SPOTS {
+                self.spot_drag = Some(vec![at(origin)]);
+            } else {
+                self.log(format!("no more than {} spots on one picture", spot::MAX_SPOTS));
+            }
+            if !whole {
+                return;
+            }
+        }
+        if down_on && ui.input(|i| i.pointer.primary_down()) {
+            ui.ctx().set_cursor_icon(CursorIcon::None);
+            if let (Some(path), Some(ptr)) = (self.spot_drag.as_mut(), ptr) {
+                let p = at(ptr);
+                let far = path.last().is_none_or(|l| (p[0] - l[0]).hypot(p[1] - l[1]) >= SPOT_SPACING * d);
+                if far && path.len() < spot::MAX_POINTS {
+                    path.push(p);
+                }
+            }
+            return;
+        }
+        // The button came up: the path, stored file-upright.
+        if let Some(path) = self.spot_drag.take() {
+            let back = (4 - self.rotation() % 4) % 4;
+            let points = path.into_iter().map(|p| turned_point(p, back)).collect();
+            self.edit.recipe.spots.push(Spot { d, points });
+        }
+    }
+
+    /// The spotting brush over the picture: its ring under the pointer,
+    /// exactly as wide as the film it takes off, the path being drawn,
+    /// the spots still being taken off, and, with Alt held or when the
+    /// toolbar shows them, every spot the picture has. `live` is the
+    /// brush able to work this frame.
+    fn paint_spots(
+        &self,
+        ui: &egui::Ui,
+        painter: &egui::Painter,
+        response: &egui::Response,
+        rect: Rect,
+        live: bool,
+    ) {
+        let (Some((to_norm, back)), Some(unit)) = (self.burn_map(), self.spot_unit()) else { return };
+        let k = brush::points_per_unit(rect, &back);
+        if k <= 0.0 || k.is_nan() {
+            return;
+        }
+        let painter = painter.with_clip_rect(painter.clip_rect().intersect(rect));
+        let at = |p: [f64; 2]| brush::norm_to_stage(p[0], p[1], rect, &back);
+        // A spot as the brush went: its ring where it was set down once,
+        // its band along a path.
+        let mark = |points: &[Pos2], d: f64, ink: Color32| {
+            let width = (d * k) as f32;
+            match points {
+                [] => {}
+                [p] => {
+                    painter.circle_stroke(*p, 0.5 * width, egui::Stroke::new(1.5, ink));
+                }
+                _ => {
+                    let band = egui::Stroke::new(width.max(1.5), ink.gamma_multiply(0.3));
+                    painter.add(egui::Shape::line(points.to_vec(), band));
+                    painter.add(egui::Shape::line(points.to_vec(), egui::Stroke::new(1.0, ink)));
+                }
+            }
+        };
+        let turns = self.rotation();
+        let shown =
+            |s: &Spot| -> Vec<Pos2> { s.points.iter().map(|&p| at(turned_point(p, turns))).collect() };
+        let spots = &self.edit.recipe.spots;
+        let hover = response.hover_pos().filter(|p| rect.contains(*p));
+        let d = self.spot_px_here() / unit;
+        let alt = live && ui.input(|i| i.modifiers.alt);
+        if alt || self.spot_show {
+            let under = hover.filter(|_| live).and_then(|p| {
+                let (x, y) = brush::stage_to_norm(p, rect, &to_norm);
+                self.spot_under([x, y], 3.0 / k)
+            });
+            for (i, s) in spots.iter().enumerate() {
+                let ink = if under == Some(i) { SPOT_AWAY } else { crate::paper_strip::AMBER };
+                mark(&shown(s), s.d, ink);
+            }
+        } else {
+            // The spots the negative has not had taken off yet.
+            let done = self.session.as_ref().map_or(&[][..], |s| s.spots.list());
+            if done != &spots[..] {
+                let same = done.iter().zip(spots).take_while(|(a, b)| a == b).count();
+                for s in spots[same..].iter().filter(|s| !done[same..].contains(s)) {
+                    mark(&shown(s), s.d, Color32::from_white_alpha(140));
+                }
+            }
+        }
+        if let Some(path) = &self.spot_drag {
+            let points: Vec<Pos2> = path.iter().map(|&p| at(p)).collect();
+            if points.len() > 1 {
+                mark(&points, d, Color32::from_white_alpha(200));
+            }
+        }
+        // While a path is drawn the pointer may be off the picture's widget.
+        let tip = if self.spot_drag.is_some() { ui.input(|i| i.pointer.latest_pos()) } else { hover };
+        if let Some(p) = tip.filter(|_| live && !alt) {
+            let r = (0.5 * d * k) as f32;
+            painter.circle_stroke(p, r + 1.0, egui::Stroke::new(1.0, Color32::from_black_alpha(170)));
+            painter.circle_stroke(p, r, egui::Stroke::new(1.0, Color32::from_white_alpha(235)));
+        }
+    }
+
     fn start_export(&mut self) {
         let stem = self
             .session
@@ -3587,6 +3965,15 @@ impl App {
                  only to the file named. Save inside the folder opened through Open for the mask",
                 path.display()
             ));
+        }
+        // The file is the negative as the recipe has it: spots still on
+        // their way are taken off first, and the export starts after.
+        if self.spots_unsettled() {
+            if let Some(s) = &self.session {
+                self.busy = Some("exporting".into());
+                self.export_waiting = Some((s.path.clone(), path));
+            }
+            return;
         }
         let Some(s) = &self.session else {
             self.release_save();
@@ -3908,6 +4295,7 @@ impl App {
         self.pan = Vec2::ZERO;
         self.close_crop();
         self.close_burn();
+        self.close_spot();
         // The easel's own state goes with the development: the draft
         // straighten and the chosen sheet, so the toolbar says what the
         // picture is.
@@ -4109,7 +4497,7 @@ impl App {
         if self.screenshot_to.is_some() {
             return;
         }
-        let writing = self.heavy.writing();
+        let writing = self.heavy.writing() || self.export_waiting.is_some();
         match close_step(requested, self.close_allowed, self.close_waits, writing, self.should_ask_to_save())
         {
             CloseStep::Stay => {}
@@ -4330,6 +4718,7 @@ impl App {
                         // The panel shows this file's development, not
                         // the one the file before was left with.
                         self.show_development(developed_with);
+                        self.spot_refused = None;
                         self.cross_drag = false;
                         self.sharpen_at = Some([0.5, 0.5]);
                         self.loupe_key = None;
@@ -4465,9 +4854,13 @@ impl App {
                 f.take_thumb(r);
             }
         }
-        for r in self.preview.poll() {
+        for mut r in self.preview.poll() {
             if r.generation < self.shown_generation {
                 continue;
+            }
+            // Painted before the last spot: this file still, by its id of then.
+            if let Some((_, new)) = self.renumbered.filter(|&(old, _)| old == r.session) {
+                r.session = new;
             }
             self.shown_generation = r.generation;
             if let Some(msg) = r.failed {
@@ -4757,6 +5150,9 @@ impl App {
     }
 
     fn request_preview_if_needed(&mut self) {
+        if self.spots_wait_for_planes() {
+            return;
+        }
         let Some(s) = &self.session else { return };
         let view = self.view_params();
         let view_changed = self.last_view.as_ref() != Some(&view);
@@ -4835,11 +5231,13 @@ impl App {
                     self.toolbar_crop(ui);
                 } else if self.burn_on {
                     self.toolbar_burn(ui);
+                } else if self.spot_on {
+                    self.toolbar_spot(ui);
                 } else {
                     let carries = self.picture_carries();
                     if !carries.is_empty() {
                         toolbar::note(ui, &carries).on_hover_text(
-                            "What this picture carries: its crop, its straighten, its strokes.",
+                            "What this picture carries: its crop, its straighten, its strokes, its spots.",
                         );
                     }
                 }
@@ -5002,6 +5400,86 @@ impl App {
                 self.arm_burn();
             }
         }
+        if ui
+            .add_enabled(has, Chip::tool("Spotting", Icon::Spot, self.spot_on))
+            .on_hover_text(
+                "Take dust, hairs and scratches off the negative. Set the ring on a speck and click, or \
+                 draw it along a hair: the film around it closes the place. Shift and the wheel size the \
+                 ring, Space moves the picture.",
+            )
+            .on_disabled_hover_text(NO_FILE)
+            .clicked()
+        {
+            if self.spot_on {
+                self.close_spot();
+            } else {
+                self.arm_spot();
+            }
+        }
+    }
+
+    /// The spotting brush is in the hand: its diameter, and at the right
+    /// the spots the picture has and the way to take them all away.
+    fn toolbar_spot(&mut self, ui: &mut egui::Ui) {
+        toolbar::caption(ui, "Brush");
+        let limit = self.spot_px_limit();
+        let mut px = self.spot_px_here();
+        if ui
+            .add(
+                egui::DragValue::new(&mut px)
+                    .range(SPOT_PX_MIN..=limit)
+                    .speed(0.25)
+                    .fixed_decimals(0)
+                    .suffix(" px"),
+            )
+            .on_hover_text(
+                "The brush's diameter in pixels of the negative: a little wider than the dust. Drag, or \
+                 type; over the picture, hold Shift and turn the wheel.",
+            )
+            .changed()
+        {
+            self.spot_px = px.clamp(SPOT_PX_MIN, limit);
+            self.persist();
+        }
+        toolbar::sep(ui);
+        if ui
+            .add(Chip::toggle("Show spots", self.spot_show))
+            .on_hover_text(
+                "Show where the brush went: a ring for a speck, a band for a path. A click on one takes \
+                 that spot away, and the film is as photographed there again. Holding Alt shows them \
+                 for as long as it is held.",
+            )
+            .clicked()
+        {
+            self.spot_show = !self.spot_show;
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let n = self.edit.recipe.spots.len();
+            if ui
+                .add_enabled(n > 0, Chip::action("Clear spots"))
+                .on_hover_text("Take every spot away: the negative as photographed. Undo brings them back.")
+                .on_disabled_hover_text("No spots on this picture.")
+                .clicked()
+            {
+                self.edit.recipe.spots.clear();
+                self.spot_drag = None;
+            }
+            if n > 0 {
+                toolbar::note(ui, &spots_text(n));
+            }
+            if self.spots_unsettled() {
+                toolbar::pending(ui, "taking off").on_hover_text(
+                    "The film around each spot is being read. The picture follows when it is done.",
+                );
+            }
+            // What is left of the row, and cut where the row ends.
+            toolbar::note(ui, "Click a speck · draw along a hair · Shift and the wheel size the ring")
+                .on_hover_text(
+                    "Each spot is one step: Undo takes the last one back. Hold Space and drag to move the \
+                     picture, Shift and the wheel to size the ring. Show spots, or Alt, shows where the \
+                     brush went; a click on a spot there takes that one away.",
+                );
+        });
     }
 
     /// The easel is up: the sheet, the straighten, and at the right the
@@ -5024,7 +5502,8 @@ impl App {
             .on_hover_text(
                 "Draw a line along something that should be level or upright; the picture turns to \
                  make it so, and the frame is the largest rectangle that fits inside the turned \
-                 negative. Drags move the window again once this is off.",
+                 negative. It goes off when the line is drawn, and drags move the window again; \
+                 press it once more for another line.",
             )
             .clicked()
         {
@@ -5165,7 +5644,7 @@ impl App {
     }
 
     /// What the picture carries, for the second row while no tool is in
-    /// the hand: the crop by its sheet, the straighten, the strokes.
+    /// the hand: the crop by its sheet, the straighten, the strokes, the spots.
     /// Empty for a picture that has none of them.
     fn picture_carries(&self) -> String {
         let recipe = &self.edit.recipe;
@@ -5183,6 +5662,9 @@ impl App {
         }
         if !recipe.burns.is_empty() {
             parts.push(strokes_text(recipe.burns.len()));
+        }
+        if !recipe.spots.is_empty() {
+            parts.push(spots_text(recipe.spots.len()));
         }
         parts.join(" · ")
     }
@@ -5279,9 +5761,9 @@ impl App {
         if ui
             .add(Chip::action("Reset all"))
             .on_hover_text(
-                "Every control back to its default, the crop and the strokes with them; the negative \
-                 stays. Undo brings them back. Closing, or opening another file, still asks whether to \
-                 keep this.",
+                "Every control back to its default, the crop, the strokes and the spots with them; the \
+                 negative stays. Undo brings them back. Closing, or opening another file, still asks \
+                 whether to keep this.",
             )
             .clicked()
         {
@@ -7156,6 +7638,9 @@ impl App {
     }
 
     fn request_loupe(&mut self) {
+        if self.spots_wait_for_planes() {
+            return;
+        }
         let Some([nx, ny]) = self.sharpen_at else { return };
         let Some(session) = self.session.clone() else { return };
         let key = (
@@ -7585,7 +8070,23 @@ impl App {
         self.last_fit = Some(fit);
         self.last_stage = Some(stage);
         let over_picture = response.hovered() && response.hover_pos().is_none_or(|p| !on_dock(p));
-        if over_picture {
+        // With the spotting brush in the hand, Shift and the wheel size
+        // its ring. The wheel alone still zooms.
+        let sizing = self.spot_on && ui.input(|i| i.modifiers.shift);
+        let turned = if over_picture && sizing {
+            // Shift turns the wheel sideways on some systems.
+            ui.input(|i| i.smooth_scroll_delta.x + i.smooth_scroll_delta.y)
+        } else {
+            0.0
+        };
+        if turned != 0.0 {
+            let px = self.spot_px_here() * f64::from((turned / SPOT_WHEEL).exp());
+            self.spot_px = px.clamp(SPOT_PX_MIN, self.spot_px_limit());
+            self.spot_px_unsaved = true;
+        } else if std::mem::take(&mut self.spot_px_unsaved) {
+            self.persist();
+        }
+        if over_picture && !sizing {
             let zoom_delta = ui.input(|i| i.zoom_delta());
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
             let factor = if zoom_delta != 1.0 { zoom_delta } else { (scroll / 300.0).exp() };
@@ -7638,7 +8139,8 @@ impl App {
         // input no longer has where it went down.
         let clicked_on_cross =
             response.interact_pointer_pos().is_some_and(|p| !on_dock(p) && on_cross(rect_now, p));
-        if response.double_clicked() && !clicked_on_cross {
+        // With the spotting brush two quick clicks are two specks.
+        if response.double_clicked() && !clicked_on_cross && !self.spot_on {
             let old = self.zoom;
             self.zoom = if picture_is_fitted(self.zoom) { zoom_1to1 } else { 1.0 };
             if let Some(ptr) = response.interact_pointer_pos() {
@@ -7660,7 +8162,23 @@ impl App {
             if self.cross_drag {
                 self.crop_drag = None;
                 self.burn_drag = None;
+                self.spot_drag = None;
             }
+        }
+        // The spotting brush works on the pixels of the open negative:
+        // not under the pipette, not while another file is on its way,
+        // and not on a stage that still shows the picture before. With
+        // Space held the hand moves the picture instead.
+        let spot_ready = self.spot_on
+            && !self.cross_drag
+            && !self.another_file_on_the_way()
+            && !self.pick_card
+            && !self.pick_base
+            && self.stage_shows_session();
+        let spot_hand = spot_ready && !self.typing && ui.input(|i| i.key_down(egui::Key::Space));
+        let spot_live = spot_ready && !spot_hand;
+        if !spot_live {
+            self.spot_drag = None;
         }
         if self.cross_drag {
             // The spot follows the pointer. The 1:1 box reads it.
@@ -7689,9 +8207,16 @@ impl App {
             }
             // With the brush locked the first button paints, open it may hold
             // a handle; the others still pan.
-            let drawing = brush_on
+            if spot_live {
+                self.spot_interact(ui, &response, rect);
+            } else if spot_hand && response.hover_pos().is_some_and(|p| rect.contains(p)) {
+                let held = response.is_pointer_button_down_on();
+                ui.ctx().set_cursor_icon(if held { CursorIcon::Grabbing } else { CursorIcon::Grab });
+            }
+            let drawing = (brush_on
                 && response.dragged_by(egui::PointerButton::Primary)
-                && (self.burn_locked || self.burn_drag.is_some());
+                && (self.burn_locked || self.burn_drag.is_some()))
+                || (spot_live && response.dragged_by(egui::PointerButton::Primary));
             if response.dragged() && self.crop_drag.is_none() && self.line_drag.is_none() && !drawing {
                 self.pan = (self.pan + response.drag_delta()).clamp(bounds.0, bounds.1);
                 (rect, _, _, _, _) = place(self.zoom, self.pan);
@@ -7821,6 +8346,9 @@ impl App {
         if self.burn_on {
             self.paint_burns(ui, &painter, &response, rect);
         }
+        if self.spot_on {
+            self.paint_spots(ui, &painter, &response, rect, spot_live);
+        }
         // After the sharp tile and the crop shade, or the cross disappears
         // under them once the preview would be upscaled.
         if let Some([nx, ny]) = cross {
@@ -7838,7 +8366,8 @@ impl App {
             let near = response.hover_pos().is_some_and(|h| h.distance(p) <= CROSS_GRAB);
             if self.cross_drag {
                 ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-            } else if near && self.crop_drag.is_none() && self.burn_drag.is_none() {
+            } else if near && self.crop_drag.is_none() && self.burn_drag.is_none() && self.spot_drag.is_none()
+            {
                 ui.ctx().set_cursor_icon(CursorIcon::Grab);
                 response.clone().on_hover_text("Drag moves the 1:1 box.");
             }
@@ -7944,6 +8473,19 @@ fn corner_xy(r: CropRect, corner: CropCorner) -> (i32, i32) {
         CropCorner::Se => (x + w, y + h),
         CropCorner::Sw => (x, y + h),
     }
+}
+
+/// The shortest line, in points, that is a line and not a slip of the hand.
+const LINE_MIN_PT: f32 = 8.0;
+
+/// The turn, in degrees clockwise, that puts a line drawn on the stage
+/// level or upright, whichever is nearer. `None` for a line too short to
+/// have been meant.
+fn line_turn([a, b]: [Pos2; 2]) -> Option<f64> {
+    if a.distance(b) < LINE_MIN_PT {
+        return None;
+    }
+    straighten::angle_of_line(a.x as f64, a.y as f64, b.x as f64, b.y as f64)
 }
 
 /// The draft window carried from the frame `old` to the frame `new`: the
@@ -8225,6 +8767,56 @@ fn frame_cell(ui: &mut egui::Ui, label: &str, active: bool, width: f32) -> egui:
 /// The strokes a picture has, counted.
 fn strokes_text(n: usize) -> String {
     format!("{n} stroke{}", if n == 1 { "" } else { "s" })
+}
+
+/// The spots a picture has, counted.
+fn spots_text(n: usize) -> String {
+    format!("{n} spot{}", if n == 1 { "" } else { "s" })
+}
+
+/// The spotting brush as it comes, in pixels of the negative: a speck
+/// of dust on a photographed negative is a few pixels to a few tens.
+const SPOT_PX_DEFAULT: f64 = 24.0;
+/// The narrowest brush the field offers.
+const SPOT_PX_MIN: f64 = 3.0;
+/// The widest brush a setting may name. A negative takes no more than
+/// `spot::DIAMETER_LIMIT` of its long side, which is less on most.
+const SPOT_PX_MAX: f64 = 400.0;
+/// Along a drag a point is kept every so many diameters.
+const SPOT_SPACING: f64 = 0.25;
+/// From this radius on, in screen points, the ring is the pointer.
+/// Below it the ring is too small to aim with, and a cross stays.
+const SPOT_RING_ALONE_PT: f64 = 6.0;
+/// One turn of the wheel's notch against the brush's diameter: 300
+/// points of scroll are a factor of e, as for the zoom.
+const SPOT_WHEEL: f32 = 300.0;
+/// The spot a click would take away, among the spots shown.
+const SPOT_AWAY: Color32 = Color32::from_rgb(255, 96, 72);
+
+/// A point of the picture after `quarters` clockwise quarter turns about
+/// its centre, as `Stroke::turned` turns a stroke's.
+fn turned_point([x, y]: [f64; 2], quarters: u8) -> [f64; 2] {
+    match quarters % 4 {
+        0 => [x, y],
+        1 => [-y, x],
+        2 => [-x, -y],
+        _ => [y, -x],
+    }
+}
+
+/// How far `p` is from a path: from its one point, or from the nearest
+/// of its segments.
+fn path_distance(points: &[[f64; 2]], p: [f64; 2]) -> f64 {
+    let to = |a: [f64; 2]| (p[0] - a[0]).hypot(p[1] - a[1]);
+    let Some(&first) = points.first() else { return f64::INFINITY };
+    points.windows(2).fold(to(first), |least, w| {
+        let (a, b) = (w[0], w[1]);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let len2 = dx * dx + dy * dy;
+        let t =
+            if len2 > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+        least.min(to([a[0] + t * dx, a[1] + t * dy]))
+    })
 }
 
 /// The key the undo and redo shortcuts are written with: they are read
@@ -9112,6 +9704,7 @@ impl eframe::App for App {
         self.poll_restore();
         self.start_redevelop();
         self.handle_events(ctx);
+        self.sync_spots(ctx);
         self.retire_session_grant();
         self.guard_close(ctx);
     }
@@ -9197,7 +9790,7 @@ impl eframe::App for App {
         if self.loupe_open {
             self.request_loupe();
         }
-        if self.peak_arm {
+        if self.peak_arm && self.spot_plan.is_none() {
             self.peak_arm = false;
             // Always measure. A saved peak stays in the fields (`peak_held`);
             // the result is kept beside them so reset can put it back.
@@ -9896,6 +10489,14 @@ impl App {
                     self.close_burn();
                 }
             }
+        }
+        // The spotting brush: Escape puts it down. Not while it draws.
+        if editing
+            && self.spot_on
+            && self.spot_drag.is_none()
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.close_spot();
         }
         if editing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::P)) {
             self.set_process(!self.plate_process());
@@ -11360,7 +11961,8 @@ mod crumb_tests {
 
 #[cfg(test)]
 mod straighten_tests {
-    use super::scaled_draft;
+    use super::{line_turn, scaled_draft};
+    use egui::pos2;
     use mimizan_core::recipe::CropRect;
     use mimizan_core::straighten::frame_size;
 
@@ -11391,6 +11993,22 @@ mod straighten_tests {
         // And back to zero the whole frame is the whole negative again.
         let back = scaled_draft(scaled_draft(whole, old, new, new), new, old, old);
         assert_eq!(back, whole);
+    }
+
+    /// A line drawn turns the picture, and with that the mode is over. A
+    /// press that hardly moved is no line: it turns nothing, and the mode
+    /// stays for the line that was meant.
+    #[test]
+    fn a_line_turns_the_picture_and_a_slip_of_the_hand_does_not() {
+        // A horizon that falls to the right by one in ten.
+        let turn = line_turn([pos2(100.0, 200.0), pos2(400.0, 230.0)]).expect("a line");
+        assert!((turn + 30.0f64.atan2(300.0).to_degrees()).abs() < 1e-4, "{turn}");
+        // A wall that leans.
+        let turn = line_turn([pos2(300.0, 100.0), pos2(310.0, 400.0)]).expect("a line");
+        assert!(turn > 1.0 && turn < 3.0, "{turn}");
+        assert_eq!(line_turn([pos2(100.0, 200.0), pos2(105.0, 203.0)]), None);
+        assert_eq!(line_turn([pos2(100.0, 200.0), pos2(100.0, 200.0)]), None);
+        assert!(line_turn([pos2(100.0, 200.0), pos2(108.0, 200.0)]).is_some());
     }
 }
 

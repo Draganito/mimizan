@@ -146,7 +146,8 @@ enum Cmd {
         plate_space: String,
         /// Recipe JSON as the desktop writes it next to the RAW: its
         /// development (white balance, mask, bands), its mix and its plate
-        /// (process, filters, primaries) develop this negative.
+        /// (process, filters, primaries) develop this negative, and its
+        /// spots are taken off it.
         /// --wb, --mask, --bands, --weights and --plate override them.
         #[arg(long)]
         recipe: Option<PathBuf>,
