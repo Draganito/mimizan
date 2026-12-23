@@ -44,7 +44,7 @@ pub const STEPS: [Step; 4] = [
 /// What is worth knowing beside the steps. `{cmd}` is the command key.
 pub const NOTES: [&str; 6] = [
     "Scroll over the picture to zoom. A double click shows it at full size.",
-    "{cmd}+Z takes one step back, *Reset all* every step.",
+    "{cmd}+Z takes one step back, *Reset all* every step. C copies the look, V pastes it.",
     "When you leave a picture, the program asks whether to keep its settings. They go into a small \
      file beside the RAW. The RAW itself is never changed.",
     "A Fuji RAF takes a while the first time: it is converted into a DNG beside it.",

@@ -22,7 +22,7 @@ If you still shoot film, you can develop your negatives here too. Photograph the
 
 In Print you set the size, the dpi, a white border and a black film edge around the picture, and whether the file is sharpened. What comes out is a TIFF with 16 or 8 bit, or a JPEG, with its ICC profile inside.
 
-Your RAW file is never changed. What you set goes into a small file beside it, `<name>.recipe.json`, and the picture opens again as you left it. Every step can be taken back. The film strip along the bottom shows the RAW files of a folder. *Help*, or F1, brings up a short guide, and the controls say what they do when the pointer rests on them.
+Your RAW file is never changed. What you set goes into a small file beside it, `<name>.recipe.json`, and the picture opens again as you left it. Every step can be taken back. C copies the enlarger’s look, the filter, the grade, the time and the two lamps, and V pastes it onto another picture. The film strip along the bottom shows the RAW files of a folder. *Help*, or F1, brings up a short guide, and the controls say what they do when the pointer rests on them.
 
 The common RAW formats open, among them NEF, CR2, CR3, ARW, RAF, RW2, ORF, PEF and DNG.
 
