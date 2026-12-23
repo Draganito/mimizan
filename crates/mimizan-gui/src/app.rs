@@ -6906,33 +6906,22 @@ impl App {
         }
         ui.add_space(4.0);
         let curve = split.curve();
-        // A plate's lamps stand under this line as two bars that say no
-        // number; the line says it.
-        let lamps = self.plate_view().is_some().then_some(self.edit.lamps);
-        let mut hover = String::from(
+        // A plate's lamps stand under this line as two bars. They are set
+        // by eye and say no number, and neither does the line. C and V
+        // carry them to another picture.
+        ui.add(
+            egui::Label::new(
+                RichText::new(grade_line(&paper::grade_label(curve.grade()), curve.scene_range_stops()))
+                    .weak(),
+            )
+            .wrap_mode(egui::TextWrapMode::Extend),
+        )
+        .on_hover_text(
             "The single filter grade this pair of exposures equals (by its ISO range), and the scene \
              stops between the paper's first tone and its near-black. The two exposures themselves \
              are in the recipe file.",
         );
-        if lamps.is_some() {
-            hover.push_str(
-                " R and B are the projector's lamps under this line: the stops added to the red and \
-                 to the blue positive.",
-            );
-        }
-        ui.add(
-            egui::Label::new(
-                RichText::new(grade_line(
-                    &paper::grade_label(curve.grade()),
-                    curve.scene_range_stops(),
-                    lamps,
-                ))
-                .weak(),
-            )
-            .wrap_mode(egui::TextWrapMode::Extend),
-        )
-        .on_hover_text(hover);
-        if lamps.is_some() {
+        if self.plate_view().is_some() {
             self.lamp_bars(ui, width);
         }
         if self.edit.recipe.place != 0.0 {
@@ -9833,24 +9822,9 @@ struct Docks {
 }
 
 /// The line under the paper strip: the grade the pair of exposures equals
-/// and the scene it holds. For a plate the two lamps follow, red and
-/// blue, in stops.
-fn grade_line(grade: &str, scene_stops: f64, lamps: Option<[f64; 2]>) -> String {
-    let mut line = format!("≈ grade {grade} · {scene_stops:.1} stops of scene");
-    if let Some([red, blue]) = lamps {
-        line.push_str(&format!(" · R {} · B {}", lamp_stops(red), lamp_stops(blue)));
-    }
-    line
-}
-
-/// A lamp's stops as the line writes them: with its sign off zero, bare
-/// at zero.
-fn lamp_stops(v: f64) -> String {
-    if v.abs() < 0.005 {
-        "0.00".to_owned()
-    } else {
-        format!("{v:+.2}")
-    }
+/// and the scene it holds. A plate's two lamps are not in it.
+fn grade_line(grade: &str, scene_stops: f64) -> String {
+    format!("≈ grade {grade} · {scene_stops:.1} stops of scene")
 }
 
 /// Width of the side panels, points.
@@ -9862,14 +9836,13 @@ fn enlarger_content_width(ui: &egui::Ui, plate: bool) -> f32 {
     let body = egui::TextStyle::Body.resolve(ui.style());
     let paint =
         |text: &str| ui.painter().layout_no_wrap(text.to_owned(), body.clone(), Color32::WHITE).size().x;
-    let grade = paint("≈ grade 00 · 00.0 stops of scene");
+    let grade = paint(&grade_line("00", 10.0));
     let labels: Vec<&str> =
         std::iter::once(MIX_NATIVE).chain(ColorFilter::ALL.into_iter().map(filter_short)).collect();
     let strip = filter_strip::min_width(ui, &labels);
     if !plate {
         return grade.max(strip);
     }
-    let grade = paint(&grade_line("00", 10.0, Some([-LAMP_LIMIT, -LAMP_LIMIT])));
     // The plate's strip stands where the mix stands and holds more words:
     // at least the room each of them needs.
     let sets: Vec<String> = PlateFilters::ALL.into_iter().map(|f| capitalise(f.name())).collect();
@@ -10568,27 +10541,12 @@ fn help_toggled(help: bool, picture: bool, window: bool) -> (bool, bool) {
 mod grade_line_tests {
     use super::grade_line;
 
+    /// The grade and the scene, for a monochrome print and for a plate
+    /// alike: the lamps are set by eye and the line says no number for them.
     #[test]
-    fn the_monochrome_line_is_the_grade_and_the_scene() {
-        assert_eq!(grade_line("2", 5.23, None), "≈ grade 2 · 5.2 stops of scene");
-    }
-
-    /// The lamps stand on twelfths of a stop: a sign off zero, none at it,
-    /// and no "-0.00" for a value that rounds there.
-    #[test]
-    fn a_plate_has_its_two_lamps_after_them() {
-        assert_eq!(
-            grade_line("2½", 5.2, Some([0.25, -1.0 / 12.0])),
-            "≈ grade 2½ · 5.2 stops of scene · R +0.25 · B -0.08"
-        );
-        assert_eq!(
-            grade_line("00", 9.0, Some([0.0, -0.001])),
-            "≈ grade 00 · 9.0 stops of scene · R 0.00 · B 0.00"
-        );
-        assert_eq!(
-            grade_line("5", 3.1, Some([-2.0, 2.0])),
-            "≈ grade 5 · 3.1 stops of scene · R -2.00 · B +2.00"
-        );
+    fn the_line_is_the_grade_and_the_scene() {
+        assert_eq!(grade_line("2", 5.23), "≈ grade 2 · 5.2 stops of scene");
+        assert_eq!(grade_line("2½", 5.2), "≈ grade 2½ · 5.2 stops of scene");
     }
 }
 

@@ -159,7 +159,7 @@ P. The choice is the darkroom's, not the file's: the strip shows the folder
 as slides, the Enlarger shows the taking filters and the primaries where
 the monochrome mix stands (the Wratten set keeps the mix beside it, since
 it follows it), the two lamps follow the paper's two exposures as sliders
-in stops, with their values in the line under the paper, the Print window names the RGB file and its profile, and the next
+in stops, the Print window names the RGB file and its profile, and the next
 file opens in the same process. It is a re-mix, not a re-development: the
 separation stays, the picture turns to colour at once, in the fitted view,
 at 100 % and in the print box, all through the same table as the grey. The
