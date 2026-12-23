@@ -22,10 +22,19 @@
 //!   (the harmonic one); the film is multiplied by it. This is the
 //!   principle of the healing brush (Georgiev 2004; Pérez et al. 2003),
 //!   with the source found by the ring and not given by the hand.
+//! * The ring is not always film alone. A brush set down carelessly
+//!   leaves part of the dust on it, and a leaf may end where the film
+//!   moved in has none. A density on the ring that the film within reach
+//!   does not hold is left out of the comparison, and the difference is
+//!   read only where the two films are the same film: where it lies
+//!   within three grains of the plane through the rest. What is moved in
+//!   is held between the thinnest and the densest of the two films, so
+//!   no spot makes the negative's range wider.
 //! * The join is not the painted outline. The moved film may replace a
 //!   little more than was painted, up to the width of the ring, and the
 //!   join is the closed line around the hole along which the two films
-//!   differ least. Dust that was not quite covered lies inside it.
+//!   differ least. Dust that was not quite covered lies inside it, and
+//!   no film is left standing inside the join.
 //! * Everything is decided on the luminance, on its logarithm: a density,
 //!   which is what the paper sees and in which the grain of a film is of
 //!   one size in the thin and the dense parts. The same film is then moved
@@ -103,6 +112,19 @@ const W_FAR: f64 = 0.25;
 /// Along a path the brush is set down every radius. A hole of one step
 /// then reaches this many radii, so the steps leave nothing between them.
 const STEP_REACH: f64 = 1.1181;
+/// A pixel of the ring tells the tone while the two films differ there
+/// by no more than this many times the spread of their grain.
+const TONE_GRAINS: f64 = 3.0;
+/// The least that spread is taken for, as a density.
+const TONE_FLOOR: f64 = 0.01;
+/// How often the pixels that tell the tone are chosen again.
+const TONE_ROUNDS: usize = 6;
+/// A pixel of the ring is film that can be found again while at least
+/// this part of the film within reach is as dense as it is, to within
+/// [`ALIKE`]. The rest of a speck the brush did not cover is not.
+const RARE: f64 = 0.002;
+/// How near two densities are to count as the same film.
+const ALIKE: f64 = 0.15;
 
 /// What a pixel of the window around a hole is.
 const OUT: u8 = 0;
@@ -1293,7 +1315,8 @@ fn heal_step(
     let n = match place {
         Some(offset) => {
             looked.push(Look { near, offset, slack: 0 });
-            let n = move_in(film, &near, &role, &ring, &hole, (cx, cy), rh, ring_w, offset);
+            let fresh = |i: usize| own.at(near.x0 + i % nw, near.y0 + i / nw) == CLEAR;
+            let n = move_in(film, &near, &role, &ring, &hole, (cx, cy), rh, ring_w, offset, &fresh);
             for &i in &hole {
                 own.set(near.x0 + i % nw, near.y0 + i / nw, HEALED);
             }
@@ -1342,13 +1365,31 @@ fn find<'a>(
     let guide: Vec<f32> = film.read(0, &search).par_iter().map(|&v| density(v)).collect();
     let mut blocked = vec![0u8; sw * sh];
     own.block(&search, &mut blocked);
-    for p in others {
-        p.block(&search, &mut blocked);
-    }
-
     // The window's pixel `i` in the search window.
     let (ox0, oy0) = (near.x0 - search.x0, near.y0 - search.y0);
     let at = |i: usize| ((oy0 + i / nw) * sw + ox0 + i % nw) as u32;
+
+    // The ring is compared on the film that can be found again. What
+    // other spots painted is counted as it lies there, so a spot beside
+    // this one does not change what this one does.
+    let outside = |x: usize, y: usize| x < ox0 || y < oy0 || x >= ox0 + nw || y >= oy0 + near.h();
+    let within = Within::of(&guide, &blocked, sw, &outside);
+    for p in others {
+        p.block(&search, &mut blocked);
+    }
+    let found_again: Vec<bool> = ring.iter().map(|&i| within.found_again(guide[at(i) as usize])).collect();
+    let kept: Vec<usize> = ring.iter().zip(&found_again).filter(|(_, f)| **f).map(|(&i, _)| i).collect();
+    let thinned_role: Vec<u8>;
+    let (ring, role) = if kept.len() >= 8 && kept.len() < ring.len() {
+        let mut r = role.to_vec();
+        for (&i, _) in ring.iter().zip(&found_again).filter(|(_, f)| !**f) {
+            r[i] = NEAR;
+        }
+        thinned_role = r;
+        (&kept[..], &thinned_role[..])
+    } else {
+        (ring, role)
+    };
     let k = ((2.0 * rh / COARSE_DIAMETER).floor() as usize).max(1);
 
     let mut fine = Level {
@@ -1469,6 +1510,44 @@ fn find<'a>(
     Found { place: best.map(|p| (p.ox, p.oy)), kept: again }
 }
 
+/// How much film within reach has each density: the film `guide`, `w`
+/// to a row, holds `outside` the window of the hole and not `blocked`.
+struct Within {
+    count: Vec<u32>,
+    all: u32,
+}
+
+impl Within {
+    // Densities run from the floor's, −6.9, to a film's clear base.
+    const LOW: f64 = -8.0;
+    const BINS: usize = 512;
+
+    fn bin(t: f32) -> usize {
+        (((f64::from(t) - Self::LOW) / (ALIKE / 2.0)).floor().max(0.0) as usize).min(Self::BINS - 1)
+    }
+
+    fn of(guide: &[f32], blocked: &[u8], w: usize, outside: &dyn Fn(usize, usize) -> bool) -> Within {
+        let mut count = vec![0u32; Self::BINS];
+        let mut all = 0u32;
+        for (i, &t) in guide.iter().enumerate() {
+            if blocked[i] == 0 && outside(i % w, i / w) {
+                count[Self::bin(t)] += 1;
+                all += 1;
+            }
+        }
+        Within { count, all }
+    }
+
+    /// Is a density film that can be found again? At least [`RARE`] of
+    /// the film within reach has it, to within [`ALIKE`]. With no film
+    /// within reach every density is.
+    fn found_again(&self, t: f32) -> bool {
+        let b = Self::bin(t);
+        let alike: u32 = self.count[b.saturating_sub(2)..=(b + 2).min(Self::BINS - 1)].iter().sum();
+        self.all == 0 || f64::from(alike) >= RARE * f64::from(self.all)
+    }
+}
+
 /// Gaussian blur of a `w×h` window, nothing beyond its edges.
 fn blur(v: &[f64], w: usize, h: usize, sigma: f64) -> Vec<f64> {
     let k = crate::filter::gaussian_kernel(sigma);
@@ -1507,6 +1586,78 @@ fn smoothed_ring(values: &[f64], ring: &[usize], w: usize, h: usize, sigma: f64)
     mean /= ring.len().max(1) as f64;
     let (num, den) = (blur(&num, w, h, sigma), blur(&den, w, h, sigma));
     num.iter().zip(&den).map(|(n, d)| if *d > 1e-9 { n / d } else { mean }).collect()
+}
+
+/// The middle one of `v`, the upper of two.
+fn median(mut v: Vec<f64>) -> f64 {
+    if v.is_empty() {
+        return 0.0;
+    }
+    let mid = v.len() / 2;
+    *v.select_nth_unstable_by(mid, f64::total_cmp).1
+}
+
+/// The pixels of the ring on which the two films are the same film:
+/// where `diff`, what the one is denser than the other, is a level and a
+/// slope across the window and grain. Where the ring holds something the
+/// moved film does not, the rest of a speck, the end of a hair, a twig,
+/// the difference is neither, and that pixel says nothing about the
+/// tone. The level and the slope are fitted to the pixels kept, and a
+/// pixel is kept while it lies within [`TONE_GRAINS`] of the spread the
+/// middle half of the ring has about them.
+fn same_film(diff: &[f64], ring: &[usize], w: usize) -> Vec<usize> {
+    let n = ring.len().max(1) as f64;
+    let (mx, my) =
+        ring.iter().fold((0.0, 0.0), |(x, y), &i| (x + (i % w) as f64 / n, y + (i / w) as f64 / n));
+    let at = |i: usize| ((i % w) as f64 - mx, (i / w) as f64 - my);
+    // Begin level: the middle of the ring's differences.
+    let mut plane = [median(ring.iter().map(|&i| diff[i]).collect()), 0.0, 0.0];
+    let mut kept: Vec<usize> = Vec::new();
+    for _ in 0..TONE_ROUNDS {
+        let off = |i: usize| {
+            let (x, y) = at(i);
+            (diff[i] - plane[0] - plane[1] * x - plane[2] * y).abs()
+        };
+        // The spread of a normal grain from its middle deviation.
+        let spread = 1.4826 * median(ring.iter().map(|&i| off(i)).collect());
+        let limit = TONE_GRAINS * spread.max(TONE_FLOOR);
+        let now: Vec<usize> = ring.iter().copied().filter(|&i| off(i) <= limit).collect();
+        if now == kept {
+            break;
+        }
+        kept = now;
+        if kept.len() < 8 {
+            break;
+        }
+        // Least squares of level and slope over what is kept.
+        let m = kept.len() as f64;
+        let (mut sx, mut sy, mut sd) = (0.0, 0.0, 0.0);
+        for &i in &kept {
+            let (x, y) = at(i);
+            (sx, sy, sd) = (sx + x, sy + y, sd + diff[i]);
+        }
+        let (cx, cy, cd) = (sx / m, sy / m, sd / m);
+        let (mut xx, mut xy, mut yy, mut xd, mut yd) = (0.0, 0.0, 0.0, 0.0, 0.0);
+        for &i in &kept {
+            let (x, y) = at(i);
+            let (x, y, d) = (x - cx, y - cy, diff[i] - cd);
+            (xx, xy, yy, xd, yd) = (xx + x * x, xy + x * y, yy + y * y, xd + x * d, yd + y * d);
+        }
+        let det = xx * yy - xy * xy;
+        let (a, b) = if det > 1e-9 * (xx * yy).max(1e-30) {
+            ((yy * xd - xy * yd) / det, (xx * yd - xy * xd) / det)
+        } else {
+            (0.0, 0.0)
+        };
+        plane = [cd - a * cx - b * cy, a, b];
+    }
+    // A ring with next to nothing in common with the moved film says
+    // what it can.
+    if kept.len() < 8 {
+        ring.to_vec()
+    } else {
+        kept
+    }
 }
 
 /// The surface that bends least across the hole: every pixel of `hole`
@@ -1646,6 +1797,7 @@ fn move_in(
     rh: f64,
     ring_w: usize,
     offset: (i32, i32),
+    fresh: &dyn Fn(usize) -> bool,
 ) -> usize {
     let (nw, nh) = (near.w(), near.h());
     // The window the film is taken from: the search found it in the frame.
@@ -1659,9 +1811,11 @@ fn move_in(
     let src_lum = film.read(0, &from);
     let src: Vec<f64> = src_lum.iter().map(|&v| f64::from(density(v))).collect();
 
-    // The tone: the ring's difference, smoothed, carried across the hole.
+    // The tone: the ring's difference where the two are the same film,
+    // smoothed, carried across the hole.
     let sigma = (2.0 * rh / 3.0).max(3.0);
     let diff: Vec<f64> = own.iter().zip(&src).map(|(a, b)| a - b).collect();
+    let ring = &same_film(&diff, ring, nw)[..];
     let mut tone = smoothed_ring(&diff, ring, nw, nh, sigma);
     relax(&mut tone, nw, nh, hole, &|_| false);
 
@@ -1681,16 +1835,31 @@ fn move_in(
                 let turn = dy.atan2(dx).rem_euclid(2.0 * std::f64::consts::PI);
                 let a = (turn / (2.0 * std::f64::consts::PI) * na as f64).round() as usize % na;
                 let d = (dx * dx + dy * dy).sqrt();
-                d > rh && d <= rh + line[a] as f64
+                // Within the join. Nearer than the hole's radius lies
+                // film the brush did not paint, and film closed before.
+                d <= rh + line[a] as f64 && (d > rh || fresh(i))
             }
             _ => false,
         })
         .collect();
 
+    // What is moved in is no lighter and no darker than the two films
+    // are: a tone read where they have nothing in common moves nothing
+    // out of the negative's range.
+    let film_at = |i: usize| role[i] == NEAR || role[i] == RING;
+    let range = |here: &[f64], there: &[f64]| {
+        let lo = |v: &[f64]| (0..v.len()).filter(|&i| film_at(i)).map(|i| v[i]).fold(f64::MAX, f64::min);
+        let hi = |v: &[f64]| (0..v.len()).filter(|&i| film_at(i)).map(|i| v[i]).fold(f64::MIN, f64::max);
+        let all = |v: &[f64]| v.iter().fold((f64::MAX, f64::MIN), |(l, h), &x| (l.min(x), h.max(x)));
+        let (l, h) = all(there);
+        (lo(here).min(l), hi(here).max(h))
+    };
+    let own_lum = film.read(0, near);
+    let (lo, hi) = range(&own_lum, &src_lum);
     let gain: Vec<f64> = tone.iter().map(|t| t.exp()).collect();
     for &i in &taken {
         let (x, y) = at(i);
-        film.set(0, x, y, (src_lum[i] + FLOOR) * gain[i] - FLOOR);
+        film.set(0, x, y, ((src_lum[i] + FLOOR) * gain[i] - FLOOR).clamp(lo, hi));
     }
     // The colour goes with the film: the same gain, and what then still
     // differs on the ring carried across as the luminance's tone was.
@@ -1700,9 +1869,10 @@ fn move_in(
         let rest: Vec<f64> = here.iter().zip(&moved).map(|(c, m)| c - m).collect();
         let mut rest = smoothed_ring(&rest, ring, nw, nh, sigma);
         relax(&mut rest, nw, nh, hole, &|_| false);
+        let (lo, hi) = range(&here, &there);
         for &i in &taken {
             let (x, y) = at(i);
-            film.set(plane, x, y, moved[i] + rest[i]);
+            film.set(plane, x, y, (moved[i] + rest[i]).clamp(lo, hi));
         }
     }
     taken.len()
@@ -1969,6 +2139,92 @@ mod tests {
         assert!((0.8..1.25).contains(&g), "grain {g}");
     }
 
+    /// What a stroke replaces is of one piece: the film between what was
+    /// painted and the join goes with it, and none is left standing as
+    /// a line inside.
+    #[test]
+    fn a_stroke_leaves_no_film_standing_inside_its_join() {
+        let (w, h) = (200, 160);
+        let edge = step(w, h, 1.0, 0.2, 110.0);
+        for (seed, d) in [(21, 9.0), (22, 18.0), (23, 31.0)] {
+            let clean =
+                film(w, h, seed, |x, y| -1.0 + 0.3 * y / 160.0 + 0.6 * edge[y as usize * w + x as usize]);
+            let path = [(70.0, 50.0), (84.0, 72.0), (108.0, 86.0), (126.0, 110.0)];
+            let mut healed = clean.clone();
+            heal_plane(&mut healed, &[brush(w, h, d, &path)], 1);
+            // The film that stayed, reached from the frame's border.
+            let stayed: Vec<bool> = healed.data.iter().zip(&clean.data).map(|(a, b)| a == b).collect();
+            let mut reached = vec![false; w * h];
+            let mut todo: Vec<usize> = (0..w * h)
+                .filter(|&i| i % w == 0 || i % w == w - 1 || i / w == 0 || i / w == h - 1)
+                .collect();
+            while let Some(i) = todo.pop() {
+                if reached[i] || !stayed[i] {
+                    continue;
+                }
+                reached[i] = true;
+                let (x, y) = (i % w, i / w);
+                let next = [
+                    (x > 0, i.wrapping_sub(1)),
+                    (x + 1 < w, i + 1),
+                    (y > 0, i.wrapping_sub(w)),
+                    (y + 1 < h, i + w),
+                ];
+                todo.extend(next.iter().filter(|n| n.0).map(|n| n.1));
+            }
+            let inside = (0..w * h).filter(|&i| stayed[i] && !reached[i]).count();
+            // A sample may come back as it was by chance: grain is coarse.
+            assert!(inside <= 2, "{inside} samples left standing inside a stroke of {d} pixels");
+        }
+    }
+
+    /// The ring around a hole may hold what the film nearby does not:
+    /// the rest of a speck the brush did not quite cover, the end of a
+    /// twig. That is not tone, and it is not film to look for. The hole
+    /// is closed with film of the tone around it, and nothing of the
+    /// speck is drawn out into it.
+    #[test]
+    fn what_the_film_nearby_does_not_hold_does_not_shade_the_hole() {
+        let (w, h) = (220, 160);
+        let clean = film(w, h, 31, |x, y| -1.0 + 0.3 * x / 220.0 + 0.2 * y / 160.0);
+        // A speck half under the brush, and one next to a stub no other
+        // place has.
+        let mut half = clean.clone();
+        dust(&mut half, 70.0, 80.0, 5.0);
+        let mut stub = clean.clone();
+        dust(&mut stub, 150.0, 80.0, 4.0);
+        for (i, v) in stub.data.iter_mut().enumerate() {
+            let (x, y) = ((i % w) as f64, (i / w) as f64);
+            if (x - 161.0).abs() <= 2.0 && (y - 82.0).abs() <= 6.0 {
+                *v *= 3.0;
+            }
+        }
+        for (dusty, spot, (bx, by), speck) in [
+            (&half, brush(w, h, 14.0, &[(75.0, 80.0)]), (75.0, 80.0), (70.0, 80.0, 6.5)),
+            (&stub, brush(w, h, 14.0, &[(150.0, 80.0)]), (150.0, 80.0), (161.0, 82.0, 8.0)),
+        ] {
+            let mut healed = dusty.clone();
+            let did = heal_plane(&mut healed, &[spot], 1);
+            assert_eq!((did.moved, did.closed), (1, 0));
+            // Under the brush, and around it where neither the speck nor
+            // the stub lay.
+            let beside = |i: usize| {
+                ((i % w) as f64 - speck.0).powi(2) + ((i / w) as f64 - speck.1).powi(2) <= speck.2 * speck.2
+            };
+            let under: Vec<usize> = within(w, h, bx, by, 7.0).into_iter().filter(|&i| !beside(i)).collect();
+            let around: Vec<usize> = within(w, h, bx, by, 15.0).into_iter().filter(|&i| !beside(i)).collect();
+            let (e, g) = (error(&healed, &clean, &under), graininess(&healed, &clean, &under));
+            assert!(e < 1.3, "error {e} under the brush at {bx},{by}");
+            assert!((0.8..1.25).contains(&g), "grain {g} at {bx},{by}");
+            let e = error(&healed, &clean, &around);
+            assert!(e < 1.0, "error {e} around the brush at {bx},{by}");
+            // The tone of the hole is the tone of the film around it.
+            let mean = |p: &Plane| under.iter().map(|&i| p.data[i].ln()).sum::<f64>() / under.len() as f64;
+            let off = (mean(&healed) - mean(&clean)).abs();
+            assert!(off < 0.5 * GRAIN, "the hole is {off} off the tone at {bx},{by}");
+        }
+    }
+
     /// A wide spot is looked for on a reduced negative first. Next to a
     /// wire it still takes film that has no wire in it.
     #[test]
@@ -2084,7 +2340,13 @@ mod tests {
         let mut rng = Rng::new(97);
         for trial in 0..24u16 {
             let (w, h) = (90 + 110 * usize::from(trial % 5), 60 + 70 * usize::from(trial % 7));
-            let lum = film(w, h, 200 + u64::from(trial), |x, y| -1.2 + 0.5 * (x / 17.0).sin() + 0.004 * y);
+            // Every third film has the edge of a holder in it: next to
+            // clear film, nearly none.
+            let holder =
+                |x: f64, y: f64| if trial % 3 == 0 && x + 0.5 * y > 0.6 * w as f64 { -5.0 } else { 0.0 };
+            let lum = film(w, h, 200 + u64::from(trial), |x, y| {
+                -1.2 + 0.5 * (x / 17.0).sin() + 0.004 * y + holder(x, y)
+            });
             let sep = Separation {
                 c1: film(w, h, 300 + u64::from(trial), |x, _| -2.0 + 0.01 * x),
                 c2: film(w, h, 400 + u64::from(trial), |_, y| -2.0 + 0.01 * y),
@@ -2116,10 +2378,7 @@ mod tests {
                     was.data.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)));
                 assert_eq!((got.width, got.height), (w, h));
                 for &v in &got.data {
-                    assert!(
-                        v.is_finite() && v > 0.5 * lo && v < 2.0 * hi,
-                        "trial {trial}: {v} of {lo}..{hi}"
-                    );
+                    assert!(v.is_finite() && v >= lo && v <= hi, "trial {trial}: {v} of {lo}..{hi}");
                 }
             }
             let changed = healed.lum.data.iter().zip(&sep.lum.data).filter(|(a, b)| a != b).count();
