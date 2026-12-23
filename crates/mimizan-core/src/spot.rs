@@ -31,20 +31,31 @@
 //!   one size in the thin and the dense parts. The same film is then moved
 //!   in all three planes of the separation, so the spot does not depend on
 //!   the mix, the plate or the lamps.
-//! * The spots are done in their order, each on the negative the earlier
-//!   ones left. What any spot painted is dust, also while it waits for
-//!   its turn: no film is taken from it, it is not of a ring, and so the
-//!   dust of one spot is not moved into another. There is no chance in
-//!   it: the same spots on the same negative give the same samples.
+//! * Spots whose windows touch (the hole with its ring) are one group,
+//!   done in their order, each on the negative the earlier ones left.
+//!   Spots that lie apart do not wait for each other: each group is done
+//!   on the film as it was photographed. What any spot painted is dust,
+//!   also while it waits for its turn: no film is taken from it, it is
+//!   not of a ring, and so the dust of one spot is not moved into
+//!   another. There is no chance in it: the same spots on the same
+//!   negative give the same samples.
+//! * So a spot can be added or taken away without doing the others
+//!   again ([`change`], [`lay`]): a group is kept as a [`Patch`], the
+//!   film as it was under it and as it left it, and only the groups the
+//!   new spot touches, or whose film it lies on, are done again. The
+//!   negative is then, sample for sample, the one spotted so from the
+//!   start.
 //! * A place with no film within reach to take (a frame smaller than the
 //!   brush's reach, or painted all over) is closed from its rim alone,
 //!   without grain.
 
 use crate::error::{Error, Result};
 use crate::plane::Plane;
+use crate::resize::PixelRect;
 use crate::separate::Separation;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
 
 /// Widest brush, in long sides of the negative: a fiftieth. A spot is
 /// dust, a hair or a scratch; what is larger is part of the picture.
@@ -159,17 +170,67 @@ pub struct Spotted {
 /// Spot the three planes of a separation, as stored (before the
 /// orientation). See the module doc.
 pub fn heal_separation(sep: &mut Separation, spots: &[Spot], orientation: u16) -> Spotted {
-    let same = |p: &Plane| (p.width, p.height) == (sep.lum.width, sep.lum.height);
-    if !same(&sep.c1) || !same(&sep.c2) {
-        return heal(&mut sep.lum, None, spots, orientation, |_, _, _| {});
-    }
-    heal(&mut sep.lum, Some([&mut sep.c1, &mut sep.c2]), spots, orientation, |_, _, _| {})
+    let change = change(&Film::of_separation(sep), &[], spots, orientation);
+    let mut on = Vec::new();
+    lay(&mut FilmMut::of_separation(sep), &mut on, change);
+    done(&on)
 }
 
 /// Spot one plane, as stored (before the orientation): the negative of a
 /// sensor without colour.
 pub fn heal_plane(plane: &mut Plane, spots: &[Spot], orientation: u16) -> Spotted {
-    heal(plane, None, spots, orientation, |_, _, _| {})
+    let change = change(&Film::of_plane(plane), &[], spots, orientation);
+    let mut on = Vec::new();
+    lay(&mut FilmMut::of_plane(plane), &mut on, change);
+    done(&on)
+}
+
+/// The planes a spotting reads, as stored: the luminance, and with it
+/// the two colour planes of a separation.
+pub struct Film<'a> {
+    planes: Vec<&'a Plane>,
+}
+
+impl<'a> Film<'a> {
+    /// The three planes of a separation. Colour planes of another size
+    /// than the luminance are none, and the luminance is spotted alone.
+    pub fn of_separation(sep: &'a Separation) -> Self {
+        let same = |p: &Plane| (p.width, p.height) == (sep.lum.width, sep.lum.height);
+        if same(&sep.c1) && same(&sep.c2) {
+            Self { planes: vec![&sep.lum, &sep.c1, &sep.c2] }
+        } else {
+            Self { planes: vec![&sep.lum] }
+        }
+    }
+
+    /// The one plane of a sensor without colour.
+    pub fn of_plane(plane: &'a Plane) -> Self {
+        Self { planes: vec![plane] }
+    }
+
+    fn size(&self) -> (usize, usize) {
+        (self.planes[0].width, self.planes[0].height)
+    }
+}
+
+/// The planes a spotting is laid on: those [`Film`] reads.
+pub struct FilmMut<'a> {
+    planes: Vec<&'a mut Plane>,
+}
+
+impl<'a> FilmMut<'a> {
+    pub fn of_separation(sep: &'a mut Separation) -> Self {
+        let same = |p: &Plane| (p.width, p.height) == (sep.lum.width, sep.lum.height);
+        if same(&sep.c1) && same(&sep.c2) {
+            Self { planes: vec![&mut sep.lum, &mut sep.c1, &mut sep.c2] }
+        } else {
+            Self { planes: vec![&mut sep.lum] }
+        }
+    }
+
+    pub fn of_plane(plane: &'a mut Plane) -> Self {
+        Self { planes: vec![plane] }
+    }
 }
 
 /// A window of the negative, whole pixels, `x1` and `y1` outside it.
@@ -217,9 +278,127 @@ impl Rect {
         };
         (r.x0 < r.x1 && r.y0 < r.y1).then_some(r)
     }
+
+    fn meets(&self, o: &Rect) -> bool {
+        self.x0 < o.x1 && o.x0 < self.x1 && self.y0 < o.y1 && o.y0 < self.y1
+    }
+
+    /// The smallest window that holds both.
+    fn with(&self, o: &Rect) -> Rect {
+        Rect { x0: self.x0.min(o.x0), y0: self.y0.min(o.y0), x1: self.x1.max(o.x1), y1: self.y1.max(o.y1) }
+    }
+
+    /// The window `(ox, oy)` pixels away and `slack` wider all round,
+    /// what of it lies in a `w×h` negative.
+    fn moved(&self, (ox, oy): (i32, i32), slack: usize, w: usize, h: usize) -> Option<Rect> {
+        let at =
+            |v: usize, o: i32, by: i64, n: usize| (v as i64 + i64::from(o) + by).clamp(0, n as i64) as usize;
+        let s = slack as i64;
+        let r = Rect {
+            x0: at(self.x0, ox, -s, w),
+            y0: at(self.y0, oy, -s, h),
+            x1: at(self.x1, ox, s, w),
+            y1: at(self.y1, oy, s, h),
+        };
+        (r.x0 < r.x1 && r.y0 < r.y1).then_some(r)
+    }
+
+    fn pixels(&self) -> PixelRect {
+        PixelRect { x: self.x0, y: self.y0, w: self.w(), h: self.h() }
+    }
+}
+
+/// Pixels of the negative that are no rectangle: the windows of a group
+/// of spots, row by row.
+#[derive(Clone, Debug)]
+struct Region {
+    bound: Rect,
+    /// The spans of row `bound.y0 + i` are `spans[rows[i]..rows[i + 1]]`.
+    rows: Vec<usize>,
+    spans: Vec<Span>,
+    /// How many pixels it holds.
+    len: usize,
+}
+
+/// Pixels `x0..x1` of one row; the first is sample `at` of the region.
+#[derive(Clone, Copy, Debug)]
+struct Span {
+    x0: usize,
+    x1: usize,
+    at: usize,
+}
+
+impl Region {
+    /// All the pixels of `boxes`, each once.
+    fn of(boxes: &[Rect]) -> Option<Region> {
+        let bound = boxes.iter().copied().reduce(|a, b| a.with(&b))?;
+        let mut order: Vec<usize> = (0..boxes.len()).collect();
+        order.sort_by_key(|&i| boxes[i].y0);
+        let (mut next, mut len) = (0, 0);
+        let mut active: Vec<Rect> = Vec::new();
+        let mut across: Vec<(usize, usize)> = Vec::new();
+        let mut rows = Vec::with_capacity(bound.h() + 1);
+        let mut spans = Vec::new();
+        for y in bound.y0..bound.y1 {
+            let before = active.len();
+            active.retain(|b| b.y1 > y);
+            let mut changed = active.len() != before;
+            while next < order.len() && boxes[order[next]].y0 <= y {
+                active.push(boxes[order[next]]);
+                next += 1;
+                changed = true;
+            }
+            if changed {
+                let mut parts: Vec<(usize, usize)> = active.iter().map(|b| (b.x0, b.x1)).collect();
+                parts.sort_unstable();
+                across.clear();
+                for (x0, x1) in parts {
+                    match across.last_mut() {
+                        Some(last) if x0 <= last.1 => last.1 = last.1.max(x1),
+                        _ => across.push((x0, x1)),
+                    }
+                }
+            }
+            rows.push(spans.len());
+            for &(x0, x1) in &across {
+                spans.push(Span { x0, x1, at: len });
+                len += x1 - x0;
+            }
+        }
+        rows.push(spans.len());
+        Some(Region { bound, rows, spans, len })
+    }
+
+    /// Every run of its pixels inside `r`: the row, the run's first and
+    /// last-but-one pixel, and the region's sample of the first.
+    fn each(&self, r: &Rect, mut run: impl FnMut(usize, usize, usize, usize)) {
+        let Some(m) = self.bound.meet(r) else { return };
+        for y in m.y0..m.y1 {
+            let i = y - self.bound.y0;
+            for s in &self.spans[self.rows[i]..self.rows[i + 1]] {
+                let (x0, x1) = (s.x0.max(m.x0), s.x1.min(m.x1));
+                if x0 < x1 {
+                    run(y, x0, x1, s.at + (x0 - s.x0));
+                }
+            }
+        }
+    }
+
+    /// The region's sample of pixel `(x, y)`.
+    fn index(&self, x: usize, y: usize) -> Option<usize> {
+        if y < self.bound.y0 || y >= self.bound.y1 {
+            return None;
+        }
+        let i = y - self.bound.y0;
+        self.spans[self.rows[i]..self.rows[i + 1]]
+            .iter()
+            .find(|s| x >= s.x0 && x < s.x1)
+            .map(|s| s.at + (x - s.x0))
+    }
 }
 
 /// What one spot painted, pixel by pixel, and how far it is closed.
+#[derive(Clone)]
 struct Painted {
     rect: Rect,
     state: Vec<u8>,
@@ -287,6 +466,15 @@ impl Painted {
             }
         }
     }
+
+    /// Was anything painted inside `window`?
+    fn meets(&self, window: &Rect) -> bool {
+        let Some(m) = self.rect.meet(window) else { return false };
+        (m.y0..m.y1).any(|y| {
+            let row = &self.state[(y - self.rect.y0) * self.rect.w()..];
+            row[m.x0 - self.rect.x0..m.x1 - self.rect.x0].iter().any(|&s| s != CLEAR)
+        })
+    }
 }
 
 /// Where the brush is set down along a path: at its start, then every
@@ -312,74 +500,478 @@ fn stops(path: &[(f64, f64)], step: f64) -> Vec<(f64, f64)> {
     out
 }
 
-/// The three planes a spot is closed in; the luminance leads.
-struct Film<'a> {
-    lum: &'a mut Plane,
-    chroma: Option<[&'a mut Plane; 2]>,
+/// The negative the spots are laid on: its size as stored, the way it
+/// is held, and the map from the normalised upright negative to its
+/// pixels.
+#[derive(Clone, Copy)]
+struct Frame {
+    w: usize,
+    h: usize,
+    orientation: u16,
+    to_px: crate::straighten::Affine,
+    unit: f64,
 }
 
-/// `taken` is told of every step closed with film from nearby: the spot,
-/// the window around the hole and how far away its film was.
-fn heal(
-    lum: &mut Plane,
-    chroma: Option<[&mut Plane; 2]>,
-    spots: &[Spot],
-    orientation: u16,
-    mut taken: impl FnMut(usize, Rect, (i32, i32)),
-) -> Spotted {
-    let (w, h) = (lum.width, lum.height);
-    let mut done = Spotted::default();
-    if w == 0 || h == 0 || spots.is_empty() {
-        return done;
+impl Frame {
+    fn of(w: usize, h: usize, orientation: u16) -> Option<Frame> {
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let (uw, uh) = if matches!(orientation, 5..=8) { (h, w) } else { (w, h) };
+        let upright = crate::straighten::orient_map(orientation, w, h);
+        let to_px = crate::burn::normalize(uw, uh).after(&upright).inverse()?;
+        Some(Frame { w, h, orientation, to_px, unit: crate::burn::unit(w, h) })
     }
-    // From the normalised upright negative to the pixels as stored.
-    let (uw, uh) = if matches!(orientation, 5..=8) { (h, w) } else { (w, h) };
-    let upright = crate::straighten::orient_map(orientation, w, h);
-    let Some(to_px) = crate::burn::normalize(uw, uh).after(&upright).inverse() else {
-        return done;
+
+    fn key(&self) -> (usize, usize, u16) {
+        (self.w, self.h, self.orientation)
+    }
+}
+
+/// The width of the ring around a hole of radius `rh`, and the window
+/// that holds the hole and the ring, what of it lies in the frame.
+fn window(cx: f64, cy: f64, rh: f64, w: usize, h: usize) -> (usize, Option<Rect>) {
+    let ring_w = (rh.round() as usize).max(RING_MIN);
+    let rn = rh + ring_w as f64;
+    (ring_w, Rect::of_box(cx - rn, cy - rn, cx + rn, cy + rn, w, h))
+}
+
+/// How far film is looked for around a hole of radius `rh`, in pixels.
+fn reach_of(rh: f64) -> usize {
+    ((REACH_DIAMETERS * 2.0 * rh).ceil() as usize).max(REACH_MIN)
+}
+
+/// One spot on the pixels of the negative as stored.
+struct Laid {
+    path: Vec<(f64, f64)>,
+    /// The brush's radius.
+    r: f64,
+    /// Where the brush is set down, and the radius of the hole there.
+    stops: Vec<(f64, f64)>,
+    rh: f64,
+    /// The windows of the steps that lie in the frame, and the window
+    /// around them all.
+    near: Vec<Rect>,
+    bound: Option<Rect>,
+    reach: usize,
+    /// The window around what was painted.
+    paint: Option<Rect>,
+}
+
+impl Laid {
+    fn of(spot: &Spot, f: &Frame) -> Laid {
+        let r = (0.5 * spot.d * f.unit).max(0.5 * NARROWEST);
+        let path: Vec<(f64, f64)> = spot.points.iter().map(|&[x, y]| f.to_px.apply(x, y)).collect();
+        let stops = if path.is_empty() { Vec::new() } else { stops(&path, r) };
+        let rh = if stops.len() == 1 { r } else { r * STEP_REACH };
+        let near: Vec<Rect> = stops.iter().filter_map(|&(x, y)| window(x, y, rh, f.w, f.h).1).collect();
+        let bound = near.iter().copied().reduce(|a, b| a.with(&b));
+        let (lo, hi) = path.iter().fold(((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)), |(lo, hi), p| {
+            ((lo.0.min(p.0), lo.1.min(p.1)), (hi.0.max(p.0), hi.1.max(p.1)))
+        });
+        let paint = Rect::of_box(lo.0 - r, lo.1 - r, hi.0 + r, hi.1 + r, f.w, f.h);
+        Laid { path, r, stops, rh, near, bound, reach: reach_of(rh), paint }
+    }
+
+    /// Do the windows of the two spots touch?
+    fn touches(&self, o: &Laid) -> bool {
+        match (&self.bound, &o.bound) {
+            (Some(a), Some(b)) if a.meets(b) => {
+                self.near.iter().any(|n| n.meets(b) && o.near.iter().any(|m| n.meets(m)))
+            }
+            _ => false,
+        }
+    }
+
+    /// Does this spot look for film where `paint` lies?
+    fn looks_at(&self, paint: &Rect, f: &Frame) -> bool {
+        self.bound.is_some_and(|b| b.grown(self.reach, f.w, f.h).meets(paint))
+            && self.near.iter().any(|n| n.grown(self.reach, f.w, f.h).meets(paint))
+    }
+}
+
+/// The spots in groups: two spots whose windows touch are of one group,
+/// and so are two that touch a third. Each group in the order of the
+/// spots, the groups in the order of their first. A spot off the frame
+/// is of none.
+fn groups(laid: &[Laid]) -> Vec<Vec<usize>> {
+    let mut parent: Vec<usize> = (0..laid.len()).collect();
+    fn root(parent: &mut [usize], mut i: usize) -> usize {
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+    for i in 0..laid.len() {
+        for j in i + 1..laid.len() {
+            if laid[i].touches(&laid[j]) {
+                let (a, b) = (root(&mut parent, i), root(&mut parent, j));
+                // The lower index is the root, so a group is found by its first spot.
+                parent[a.max(b)] = a.min(b);
+            }
+        }
+    }
+    let mut at = vec![usize::MAX; laid.len()];
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    for (i, spot) in laid.iter().enumerate() {
+        if spot.bound.is_none() {
+            continue;
+        }
+        let first = root(&mut parent, i);
+        if at[first] == usize::MAX {
+            at[first] = out.len();
+            out.push(Vec::new());
+        }
+        out[at[first]].push(i);
+    }
+    out
+}
+
+/// What a group of spots did: the film as it was where their windows
+/// lie, and as they left it. Laid on the planes with [`lay`], and taken
+/// off them again by it.
+#[derive(Clone, Debug)]
+pub struct Patch {
+    /// The negative it was made on: width, height, orientation.
+    frame: (usize, usize, u16),
+    /// The group, in its order.
+    spots: Vec<Spot>,
+    /// The spots that lay where the group looked for film, and were no
+    /// film to it.
+    beside: Vec<Spot>,
+    /// Where film was looked at closely, and where it was taken.
+    looked: Vec<Look>,
+    region: Region,
+    /// Plane by plane, the region's samples before and after.
+    under: Vec<Vec<f64>>,
+    over: Vec<Vec<f64>>,
+    did: Spotted,
+}
+
+/// A place a step looked at: its own window, how far away, and how much
+/// wider than the window. The place the film was moved in from is the
+/// window itself; a place of the reduced search is looked at again all
+/// round it, and is wider by a cell of that search.
+#[derive(Clone, Copy, Debug)]
+struct Look {
+    near: Rect,
+    offset: (i32, i32),
+    slack: usize,
+}
+
+impl Patch {
+    /// What the group did.
+    pub fn did(&self) -> Spotted {
+        self.did
+    }
+
+    /// The window around everything it changed.
+    pub fn bound(&self) -> PixelRect {
+        self.region.bound.pixels()
+    }
+
+    /// Samples it holds, for the memory it takes.
+    pub fn samples(&self) -> usize {
+        2 * self.region.len * self.under.len()
+    }
+
+    fn write(&self, film: &mut FilmMut, data: &[Vec<f64>]) {
+        let (w, h) = (self.frame.0, self.frame.1);
+        for (plane, samples) in film.planes.iter_mut().zip(data) {
+            if (plane.width, plane.height) != (w, h) {
+                continue;
+            }
+            self.region.each(&self.region.bound, |y, x0, x1, at| {
+                plane.data[y * w + x0..y * w + x1].copy_from_slice(&samples[at..at + (x1 - x0)]);
+            });
+        }
+    }
+
+    /// Is this still what the group `members` of `spots` does, with
+    /// `beside` the spots that lie where it looks? The group is the same
+    /// spots in the same order; every spot that lay beside it still
+    /// does; and one that has come to lie beside it lies on no place it
+    /// looked at, so it finds the film it found.
+    fn stays<'a>(
+        &self,
+        frame: &Frame,
+        planes: usize,
+        spots: &[Spot],
+        members: &[usize],
+        beside: &[usize],
+        painted: &dyn Fn(usize) -> Option<&'a Painted>,
+    ) -> bool {
+        if self.frame != frame.key()
+            || self.under.len() != planes
+            || self.spots.len() != members.len()
+            || !self.spots.iter().zip(members).all(|(a, &i)| *a == spots[i])
+        {
+            return false;
+        }
+        let mut still = vec![false; beside.len()];
+        for old in &self.beside {
+            match (0..beside.len()).find(|&k| !still[k] && spots[beside[k]] == *old) {
+                Some(k) => still[k] = true,
+                None => return false,
+            }
+        }
+        beside.iter().zip(&still).filter(|(_, s)| !**s).all(|(&j, _)| {
+            painted(j).is_none_or(|p| {
+                !self
+                    .looked
+                    .iter()
+                    .any(|l| l.near.moved(l.offset, l.slack, frame.w, frame.h).is_some_and(|r| p.meets(&r)))
+            })
+        })
+    }
+}
+
+/// What turns the spotting that is on the film into another: the patches
+/// to take off, by their place in the list, and the ones to lay on.
+#[derive(Clone, Debug, Default)]
+pub struct Change {
+    off: Vec<usize>,
+    on: Vec<Patch>,
+}
+
+impl Change {
+    /// Nothing to take off and nothing to lay on.
+    pub fn is_empty(&self) -> bool {
+        self.off.is_empty() && self.on.is_empty()
+    }
+}
+
+/// What the patches on a film did, together.
+pub fn done(on: &[Patch]) -> Spotted {
+    on.iter().fold(Spotted::default(), |a, p| Spotted {
+        moved: a.moved + p.did.moved,
+        closed: a.closed + p.did.closed,
+        pixels: a.pixels + p.did.pixels,
+    })
+}
+
+/// What has to change on `film`, which carries the patches `on`, so that
+/// it is spotted with `spots`. Nothing is written: [`lay`] does that.
+///
+/// A patch stays when its group is still there and would be done the
+/// same; the others come off, and the groups without one are done, on
+/// the film as it was before any spot. The film after [`lay`] is then,
+/// sample for sample, the film spotted with `spots` from the start.
+pub fn change(film: &Film, on: &[Patch], spots: &[Spot], orientation: u16) -> Change {
+    let all_off = || Change { off: (0..on.len()).collect(), on: Vec::new() };
+    let (w, h) = film.size();
+    let Some(frame) = Frame::of(w, h, orientation) else {
+        return all_off();
     };
-    let unit = crate::burn::unit(w, h);
-    let mut film = Film { lum, chroma };
-    // What every spot painted, before the first is closed.
-    let brushes: Vec<(Vec<(f64, f64)>, f64)> = spots
-        .iter()
-        .map(|spot| {
-            let r = (0.5 * spot.d * unit).max(0.5 * NARROWEST);
-            (spot.points.iter().map(|&[x, y]| to_px.apply(x, y)).collect(), r)
+    if spots.is_empty() {
+        return all_off();
+    }
+    let laid: Vec<Laid> = spots.iter().map(|s| Laid::of(s, &frame)).collect();
+    let groups = groups(&laid);
+    let mut group_of = vec![usize::MAX; spots.len()];
+    for (g, members) in groups.iter().enumerate() {
+        for &i in members {
+            group_of[i] = g;
+        }
+    }
+    let painted: Vec<OnceLock<Option<Painted>>> = (0..spots.len()).map(|_| OnceLock::new()).collect();
+    let paint = |i: usize| painted[i].get_or_init(|| Painted::of(&laid[i].path, laid[i].r, w, h)).as_ref();
+    // The spots of other groups that lie where a group looks for film.
+    let beside: Vec<Vec<usize>> = groups
+        .par_iter()
+        .enumerate()
+        .map(|(g, members)| {
+            (0..spots.len())
+                .filter(|&j| group_of[j] != g)
+                .filter(|&j| {
+                    laid[j].paint.is_some_and(|p| members.iter().any(|&m| laid[m].looks_at(&p, &frame)))
+                })
+                .collect()
         })
         .collect();
-    let mut painted: Vec<Option<Painted>> =
-        brushes.iter().map(|(path, r)| Painted::of(path, *r, w, h)).collect();
-    for (index, (path, r)) in brushes.iter().enumerate() {
-        let (earlier, rest) = painted.split_at_mut(index);
-        let Some((Some(own), later)) = rest.split_first_mut() else {
+
+    let mut kept = vec![false; on.len()];
+    let mut fresh: Vec<usize> = Vec::new();
+    for (g, members) in groups.iter().enumerate() {
+        let stays = (0..on.len()).find(|&p| {
+            !kept[p] && on[p].stays(&frame, film.planes.len(), spots, members, &beside[g], &paint)
+        });
+        match stays {
+            Some(p) => kept[p] = true,
+            None => fresh.push(g),
+        }
+    }
+    let new: Vec<Patch> = fresh
+        .par_iter()
+        .map(|&g| heal_group(film, on, &frame, spots, &laid, &groups[g], &beside[g], &paint))
+        .collect();
+    Change { off: (0..on.len()).filter(|&p| !kept[p]).collect(), on: new }
+}
+
+/// Carry out a [`change`] on the planes it was worked out for: the
+/// patches that go are taken off, and the film under them is as it was;
+/// the new ones are laid on. `on` is the list the change was worked out
+/// with, and is the film's list afterwards. Returns the windows whose
+/// samples may have changed.
+pub fn lay(film: &mut FilmMut, on: &mut Vec<Patch>, change: Change) -> Vec<PixelRect> {
+    let mut touched = Vec::new();
+    let mut off = change.off;
+    off.sort_unstable();
+    off.dedup();
+    // From the end, so the places before it stay what they were.
+    for &i in off.iter().rev() {
+        if i < on.len() {
+            let patch = on.swap_remove(i);
+            patch.write(film, &patch.under);
+            touched.push(patch.bound());
+        }
+    }
+    for patch in change.on {
+        patch.write(film, &patch.over);
+        touched.push(patch.bound());
+        on.push(patch);
+    }
+    touched
+}
+
+/// The film a group is done on: the planes as they lie, under the
+/// patches on them the film as it was, and in the group's own windows
+/// what the group has made of it so far.
+struct Work<'a> {
+    film: &'a Film<'a>,
+    /// The patches on the film within the group's reach.
+    under: Vec<&'a Patch>,
+    w: usize,
+    h: usize,
+    region: Region,
+    /// Plane by plane, the region's samples.
+    data: Vec<Vec<f64>>,
+}
+
+impl<'a> Work<'a> {
+    fn new(film: &'a Film<'a>, under: Vec<&'a Patch>, region: Region) -> Work<'a> {
+        let (w, h) = film.size();
+        let mut work = Work { film, under, w, h, region, data: Vec::new() };
+        let mut data = Vec::with_capacity(film.planes.len());
+        for plane in 0..film.planes.len() {
+            let mut samples = vec![0.0; work.region.len];
+            work.region.each(&work.region.bound, |y, x0, x1, at| {
+                let row = work.read(plane, &Rect { x0, y0: y, x1, y1: y + 1 });
+                samples[at..at + (x1 - x0)].copy_from_slice(&row);
+            });
+            data.push(samples);
+        }
+        work.data = data;
+        work
+    }
+
+    fn planes(&self) -> usize {
+        self.film.planes.len()
+    }
+
+    /// The samples of `plane` in the window `r`, row by row.
+    fn read(&self, plane: usize, r: &Rect) -> Vec<f64> {
+        let rw = r.w();
+        let mut out = Vec::with_capacity(rw * r.h());
+        for y in r.y0..r.y1 {
+            out.extend_from_slice(&self.film.planes[plane].row(y)[r.x0..r.x1]);
+        }
+        let mut over = |region: &Region, samples: &[f64]| {
+            region.each(r, |y, x0, x1, at| {
+                let to = (y - r.y0) * rw + (x0 - r.x0);
+                out[to..to + (x1 - x0)].copy_from_slice(&samples[at..at + (x1 - x0)]);
+            });
+        };
+        for patch in &self.under {
+            if let Some(samples) = patch.under.get(plane) {
+                over(&patch.region, samples);
+            }
+        }
+        if let Some(samples) = self.data.get(plane) {
+            over(&self.region, samples);
+        }
+        out
+    }
+
+    /// Write one sample. A pixel outside the group's windows is not the
+    /// group's to write, and stays.
+    fn set(&mut self, plane: usize, x: usize, y: usize, v: f64) {
+        if let Some(i) = self.region.index(x, y) {
+            self.data[plane][i] = v;
+        }
+    }
+}
+
+/// Do one group on the film as it was: the spots `members` in their
+/// order, each on what the ones before it left. What `beside` painted
+/// is no film.
+#[allow(clippy::too_many_arguments)]
+fn heal_group<'a>(
+    film: &Film,
+    on: &[Patch],
+    frame: &Frame,
+    spots: &[Spot],
+    laid: &[Laid],
+    members: &[usize],
+    beside: &[usize],
+    painted: &dyn Fn(usize) -> Option<&'a Painted>,
+) -> Patch {
+    let (w, h) = (frame.w, frame.h);
+    let windows: Vec<Rect> = members.iter().flat_map(|&i| laid[i].near.iter().copied()).collect();
+    let region = Region::of(&windows).expect("a group has a window");
+    let reach = members
+        .iter()
+        .filter_map(|&i| laid[i].bound.map(|b| b.grown(laid[i].reach, w, h)))
+        .reduce(|a, b| a.with(&b))
+        .unwrap_or(region.bound);
+    let under: Vec<&Patch> = on
+        .iter()
+        .filter(|p| p.frame == frame.key() && p.under.len() == film.planes.len())
+        .filter(|p| p.region.bound.meets(&reach))
+        .collect();
+    let mut work = Work::new(film, under, region);
+    let was = work.data.clone();
+    let mut own: Vec<Option<Painted>> = members.iter().map(|&i| painted(i).cloned()).collect();
+    let others: Vec<&Painted> = beside.iter().filter_map(|&j| painted(j)).collect();
+    let mut did = Spotted::default();
+    let mut looked = Vec::new();
+    for (k, &i) in members.iter().enumerate() {
+        let (earlier, rest) = own.split_at_mut(k);
+        let Some((Some(mine), later)) = rest.split_first_mut() else {
             continue;
         };
-        let set_down = stops(path, *r);
-        let reach = if set_down.len() == 1 { *r } else { r * STEP_REACH };
-        for (cx, cy) in set_down {
-            match heal_step(&mut film, cx, cy, reach, own, earlier, later) {
+        for &(cx, cy) in &laid[i].stops {
+            match heal_step(&mut work, cx, cy, laid[i].rh, mine, earlier, later, &others, &mut looked) {
                 Step::Nothing => {}
-                Step::Moved(n, near, offset) => {
-                    done.moved += 1;
-                    done.pixels += n;
-                    taken(index, near, offset);
+                Step::Moved(n) => {
+                    did.moved += 1;
+                    did.pixels += n;
                 }
                 Step::Closed(n) => {
-                    done.closed += 1;
-                    done.pixels += n;
+                    did.closed += 1;
+                    did.pixels += n;
                 }
             }
         }
     }
-    done
+    Patch {
+        frame: frame.key(),
+        spots: members.iter().map(|&i| spots[i].clone()).collect(),
+        beside: beside.iter().map(|&j| spots[j].clone()).collect(),
+        looked,
+        region: work.region,
+        under: was,
+        over: work.data,
+        did,
+    }
 }
 
 enum Step {
     Nothing,
-    /// The pixels replaced, the window around the hole, and how far away
-    /// the film was taken.
-    Moved(usize, Rect, (i32, i32)),
+    /// Closed with film from nearby: the pixels replaced.
+    Moved(usize),
+    /// Closed from the rim alone: the pixels replaced.
     Closed(usize),
 }
 
@@ -627,22 +1219,26 @@ fn thinned<T: Copy>(v: Vec<T>, most: usize) -> Vec<T> {
 }
 
 /// Close what is still open of `own` within `rh` of `(cx, cy)`. `earlier`
-/// are the spots before it, closed, and `later` those still to come.
+/// are the spots of its group before it, closed, `later` those still to
+/// come, and `beside` the spots of other groups that lie within reach.
+/// The places looked at closely are written to `looked`.
+#[allow(clippy::too_many_arguments)]
 fn heal_step(
-    film: &mut Film,
+    film: &mut Work,
     cx: f64,
     cy: f64,
     rh: f64,
     own: &mut Painted,
     earlier: &[Option<Painted>],
     later: &[Option<Painted>],
+    beside: &[&Painted],
+    looked: &mut Vec<Look>,
 ) -> Step {
-    let (w, h) = (film.lum.width, film.lum.height);
-    let ring_w = (rh.round() as usize).max(RING_MIN);
-    let rn = rh + ring_w as f64;
-    let Some(near) = Rect::of_box(cx - rn, cy - rn, cx + rn, cy + rn, w, h) else {
+    let (ring_w, near) = window(cx, cy, rh, film.w, film.h);
+    let Some(near) = near else {
         return Step::Nothing;
     };
+    let rn = rh + ring_w as f64;
     let (nw, nh) = (near.w(), near.h());
 
     // What each pixel around the hole is. The dust of a spot still to
@@ -686,16 +1282,22 @@ fn heal_step(
         role[i] = RING;
     }
 
-    let others = || earlier.iter().chain(later).flatten();
-    let place =
-        if ring.len() >= 8 { find(film, &near, &role, &ring, &hole, rh, own, others()) } else { None };
+    let others = || earlier.iter().chain(later).flatten().chain(beside.iter().copied());
+    let place = if ring.len() >= 8 {
+        let found = find(film, &near, &role, &ring, &hole, rh, own, others());
+        looked.extend(found.kept.iter().map(|&(offset, slack)| Look { near, offset, slack }));
+        found.place
+    } else {
+        None
+    };
     let n = match place {
-        Some((ox, oy)) => {
-            let n = move_in(film, &near, &role, &ring, &hole, (cx, cy), rh, ring_w, (ox, oy));
+        Some(offset) => {
+            looked.push(Look { near, offset, slack: 0 });
+            let n = move_in(film, &near, &role, &ring, &hole, (cx, cy), rh, ring_w, offset);
             for &i in &hole {
                 own.set(near.x0 + i % nw, near.y0 + i / nw, HEALED);
             }
-            return Step::Moved(n, near, (ox, oy));
+            return Step::Moved(n);
         }
         None => close(film, &near, &role, &hole),
     };
@@ -709,11 +1311,20 @@ fn heal_step(
     Step::Closed(n)
 }
 
-/// The place whose ring agrees best with the hole's, as an offset in
-/// pixels, or none when no film within reach may be taken.
+/// What a search found.
+struct Found {
+    /// The place whose ring agrees best with the hole's, as an offset in
+    /// pixels, or none when no film within reach may be taken.
+    place: Option<(i32, i32)>,
+    /// The places of a reduced search that were looked at again at full
+    /// size: each an offset in pixels, and how far around it.
+    kept: Vec<((i32, i32), usize)>,
+}
+
+/// Look for the film to move into a hole: see [`Found`].
 #[allow(clippy::too_many_arguments)]
 fn find<'a>(
-    film: &Film,
+    film: &Work,
     near: &Rect,
     role: &[u8],
     ring: &[usize],
@@ -721,20 +1332,14 @@ fn find<'a>(
     rh: f64,
     own: &Painted,
     others: impl Iterator<Item = &'a Painted>,
-) -> Option<(i32, i32)> {
-    let (w, h) = (film.lum.width, film.lum.height);
+) -> Found {
+    let (w, h) = (film.w, film.h);
     let nw = near.w();
-    let reach = ((REACH_DIAMETERS * 2.0 * rh).ceil() as usize).max(REACH_MIN);
+    let reach = reach_of(rh);
     let search = near.grown(reach, w, h);
     let (sw, sh) = (search.w(), search.h());
 
-    let mut guide = vec![0f32; sw * sh];
-    guide.par_chunks_mut(sw).enumerate().for_each(|(y, row)| {
-        let src = &film.lum.row(search.y0 + y)[search.x0..search.x1];
-        for (g, &v) in row.iter_mut().zip(src) {
-            *g = density(v);
-        }
-    });
+    let guide: Vec<f32> = film.read(0, &search).par_iter().map(|&v| density(v)).collect();
     let mut blocked = vec![0u8; sw * sh];
     own.block(&search, &mut blocked);
     for p in others {
@@ -769,7 +1374,8 @@ fn find<'a>(
         fine.ring = Level::ring_of(&ring_cells, &fine.guide, sw);
         fine.measure();
         let r = reach as i32;
-        return fine.best(-r..=r, -r..=r, reach as f64, 1, 1).first().map(|p| (p.ox, p.oy));
+        let place = fine.best(-r..=r, -r..=r, reach as f64, 1, 1).first().map(|p| (p.ox, p.oy));
+        return Found { place, kept: Vec::new() };
     }
 
     // The reduced negative: whole cells of `k×k` pixels.
@@ -842,22 +1448,25 @@ fn find<'a>(
     let r = reach as i32;
     if coarse.ring.len() < 8 {
         // Too little of the ring is whole cells: look at full size.
-        return fine.best(-r..=r, -r..=r, reach as f64, 1, 1).first().map(|p| (p.ox, p.oy));
+        let place = fine.best(-r..=r, -r..=r, reach as f64, 1, 1).first().map(|p| (p.ox, p.oy));
+        return Found { place, kept: Vec::new() };
     }
     coarse.measure();
     let rc = (reach / k) as i32;
     let kept = coarse.best(-rc..=rc, -rc..=rc, rc as f64, KEEP, APART);
     let ki = k as i32;
     let mut best: Option<Place> = None;
+    let mut again = Vec::with_capacity(kept.len());
     for c in kept {
         let (fx, fy) = (c.ox * coarse.k as i32, c.oy * coarse.k as i32);
+        again.push(((fx, fy), k));
         if let Some(p) = fine.best(fx - ki..=fx + ki, fy - ki..=fy + ki, reach as f64, 1, 1).first() {
             if best.is_none_or(|b| Place::order(p, &b).is_lt()) {
                 best = Some(*p);
             }
         }
     }
-    best.map(|p| (p.ox, p.oy))
+    Found { place: best.map(|p| (p.ox, p.oy)), kept: again }
 }
 
 /// Gaussian blur of a `w×h` window, nothing beyond its edges.
@@ -1028,7 +1637,7 @@ fn seam(
 /// joined where the two differ least. Returns the pixels replaced.
 #[allow(clippy::too_many_arguments)]
 fn move_in(
-    film: &mut Film,
+    film: &mut Work,
     near: &Rect,
     role: &[u8],
     ring: &[usize],
@@ -1038,14 +1647,16 @@ fn move_in(
     ring_w: usize,
     offset: (i32, i32),
 ) -> usize {
-    let (w, nw, nh) = (film.lum.width, near.w(), near.h());
-    let here = |i: usize| (near.y0 + i / nw) * w + near.x0 + i % nw;
-    let there = |i: usize| (here(i) as isize + offset.1 as isize * w as isize + offset.0 as isize) as usize;
+    let (nw, nh) = (near.w(), near.h());
+    // The window the film is taken from: the search found it in the frame.
+    let Some(from) = near.moved(offset, 0, film.w, film.h).filter(|f| (f.w(), f.h()) == (nw, nh)) else {
+        return 0;
+    };
+    let at = |i: usize| (near.x0 + i % nw, near.y0 + i / nw);
 
     // The two films around the hole, as densities, and the film to move.
-    let lum = &film.lum.data;
-    let own: Vec<f64> = (0..nw * nh).map(|i| f64::from(density(lum[here(i)]))).collect();
-    let src_lum: Vec<f64> = (0..nw * nh).map(|i| lum[there(i)]).collect();
+    let own: Vec<f64> = film.read(0, near).iter().map(|&v| f64::from(density(v))).collect();
+    let src_lum = film.read(0, &from);
     let src: Vec<f64> = src_lum.iter().map(|&v| f64::from(density(v))).collect();
 
     // The tone: the ring's difference, smoothed, carried across the hole.
@@ -1078,19 +1689,20 @@ fn move_in(
 
     let gain: Vec<f64> = tone.iter().map(|t| t.exp()).collect();
     for &i in &taken {
-        film.lum.data[here(i)] = (src_lum[i] + FLOOR) * gain[i] - FLOOR;
+        let (x, y) = at(i);
+        film.set(0, x, y, (src_lum[i] + FLOOR) * gain[i] - FLOOR);
     }
     // The colour goes with the film: the same gain, and what then still
     // differs on the ring carried across as the luminance's tone was.
-    if let Some(chroma) = &mut film.chroma {
-        for c in chroma.iter_mut() {
-            let moved: Vec<f64> = (0..nw * nh).map(|i| c.data[there(i)] * gain[i]).collect();
-            let rest: Vec<f64> = (0..nw * nh).map(|i| c.data[here(i)] - moved[i]).collect();
-            let mut rest = smoothed_ring(&rest, ring, nw, nh, sigma);
-            relax(&mut rest, nw, nh, hole, &|_| false);
-            for &i in &taken {
-                c.data[here(i)] = moved[i] + rest[i];
-            }
+    for plane in 1..film.planes() {
+        let (here, there) = (film.read(plane, near), film.read(plane, &from));
+        let moved: Vec<f64> = there.iter().zip(&gain).map(|(c, g)| c * g).collect();
+        let rest: Vec<f64> = here.iter().zip(&moved).map(|(c, m)| c - m).collect();
+        let mut rest = smoothed_ring(&rest, ring, nw, nh, sigma);
+        relax(&mut rest, nw, nh, hole, &|_| false);
+        for &i in &taken {
+            let (x, y) = at(i);
+            film.set(plane, x, y, moved[i] + rest[i]);
         }
     }
     taken.len()
@@ -1099,9 +1711,8 @@ fn move_in(
 /// Close the hole from its rim alone: in each plane the surface that
 /// bends least between the film around it. What is still open beside it
 /// is no rim. Returns the pixels replaced, none when there is no rim.
-fn close(film: &mut Film, near: &Rect, role: &[u8], hole: &[usize]) -> usize {
-    let (w, nw, nh) = (film.lum.width, near.w(), near.h());
-    let here = |i: usize| (near.y0 + i / nw) * w + near.x0 + i % nw;
+fn close(film: &mut Work, near: &Rect, role: &[u8], hole: &[usize]) -> usize {
+    let (nw, nh) = (near.w(), near.h());
     let rim: Vec<usize> = (0..nw * nh)
         .filter(|&i| {
             let (x, y) = (i % nw, i / nw);
@@ -1117,21 +1728,15 @@ fn close(film: &mut Film, near: &Rect, role: &[u8], hole: &[usize]) -> usize {
     if rim.is_empty() {
         return 0;
     }
-    let fill = |plane: &mut Plane| {
-        let mut v: Vec<f64> = (0..nw * nh).map(|i| plane.data[here(i)]).collect();
+    for plane in 0..film.planes() {
+        let mut v = film.read(plane, near);
         let mean = rim.iter().map(|&i| v[i]).sum::<f64>() / rim.len() as f64;
         for &i in hole {
             v[i] = mean;
         }
         relax(&mut v, nw, nh, hole, &|j| role[j] == WAIT);
         for &i in hole {
-            plane.data[here(i)] = v[i];
-        }
-    };
-    fill(film.lum);
-    if let Some(chroma) = &mut film.chroma {
-        for c in chroma.iter_mut() {
-            fill(c);
+            film.set(plane, near.x0 + i % nw, near.y0 + i / nw, v[i]);
         }
     }
     hole.len()
@@ -1192,6 +1797,19 @@ mod tests {
         let points =
             at.iter().map(|&(x, y)| [(x + 0.5 - w as f64 / 2.0) / unit, (y + 0.5 - h as f64 / 2.0) / unit]);
         Spot { d: d / unit, points: points.collect() }
+    }
+
+    /// The window around a hole, and how far away its film was taken from.
+    type Took = (Rect, (i32, i32));
+
+    /// Spot one plane, and tell where each step took its film from,
+    /// group by group.
+    fn spotted(plane: &mut Plane, spots: &[Spot], orientation: u16) -> (Spotted, Vec<Took>) {
+        let change = change(&Film::of_plane(plane), &[], spots, orientation);
+        let mut on = Vec::new();
+        lay(&mut FilmMut::of_plane(plane), &mut on, change);
+        let took = on.iter().flat_map(|p| &p.looked).filter(|l| l.slack == 0).map(|l| (l.near, l.offset));
+        (done(&on), took.collect())
     }
 
     fn within(w: usize, h: usize, x: f64, y: f64, r: f64) -> Vec<usize> {
@@ -1255,7 +1873,13 @@ mod tests {
             })
             .collect();
         let hole: Vec<usize> = (0..role.len()).filter(|&i| role[i] == HOLE).collect();
-        close(&mut Film { lum: &mut flat, chroma: None }, &near, &role, &hole);
+        let whole = Rect { x0: 0, y0: 0, x1: w, y1: h };
+        flat.data = {
+            let film = Film::of_plane(&flat);
+            let mut work = Work::new(&film, Vec::new(), Region::of(&[near]).unwrap());
+            close(&mut work, &near, &role, &hole);
+            work.read(0, &whole)
+        };
         assert!(error(&flat, &clean, &at) < 1.5);
         let g = graininess(&flat, &clean, &at);
         assert!(g < 0.4, "grain of a hole closed from its rim {g}");
@@ -1289,8 +1913,8 @@ mod tests {
         }
         let spots: Vec<Spot> = places.iter().map(|&p| brush(w, h, 20.0, &[p])).collect();
         let mut healed = dusty.clone();
-        let mut from = Vec::new();
-        heal(&mut healed, None, &spots, 1, |_, _, offset| from.push(offset));
+        let (_, took) = spotted(&mut healed, &spots, 1);
+        let from: Vec<(i32, i32)> = took.iter().map(|t| t.1).collect();
         for (x, y) in places {
             let at = within(w, h, x, y, 10.0);
             let (e, g) = (error(&healed, &clean, &at), graininess(&healed, &clean, &at));
@@ -1601,9 +2225,7 @@ mod tests {
         let drag = [(40.0, 100.0), (90.0, 120.0), (150.0, 95.0), (200.0, 110.0)];
         spots.push(brush(w, h, 9.0, &drag));
         spots.push(brush(w, h, 30.0, &[(120.0, 60.0)]));
-        let mut took = Vec::new();
-        let did =
-            heal(&mut dusty.clone(), None, &spots, 1, |spot, near, offset| took.push((spot, near, offset)));
+        let (did, took) = spotted(&mut dusty.clone(), &spots, 1);
         assert_eq!(did.closed, 0, "{did:?}");
         assert!(took.len() > spots.len(), "{}", took.len());
         // Which spots painted a pixel, by their own geometry.
@@ -1631,14 +2253,14 @@ mod tests {
             };
             d <= 0.5 * spot.d * unit
         };
-        for (spot, near, (ox, oy)) in took {
+        for (near, (ox, oy)) in took {
             let (x0, y0) = (near.x0 as i64 + i64::from(ox), near.y0 as i64 + i64::from(oy));
             let (x1, y1) = (near.x1 as i64 + i64::from(ox), near.y1 as i64 + i64::from(oy));
-            assert!(x0 >= 0 && y0 >= 0 && x1 <= w as i64 && y1 <= h as i64, "spot {spot} took from beyond");
+            assert!(x0 >= 0 && y0 >= 0 && x1 <= w as i64 && y1 <= h as i64, "{near:?} took from beyond");
             for y in y0..y1 {
                 for x in x0..x1 {
                     for s in &spots {
-                        assert!(!painted_by(x as usize, y as usize, s), "spot {spot} took painted film");
+                        assert!(!painted_by(x as usize, y as usize, s), "{near:?} took painted film");
                     }
                 }
             }
@@ -1705,6 +2327,166 @@ mod tests {
         for i in within(w, h, 80.0, 60.0, 7.0) {
             assert!(p.data[i].is_finite() && p.data[i] > 0.1, "{}", p.data[i]);
         }
+    }
+
+    /// A spot more, or one less, and only what it touches is done again.
+    /// What is on the planes afterwards is the negative spotted so from
+    /// the start, sample for sample; with every spot gone it is the film
+    /// that was photographed.
+    #[test]
+    fn a_spot_more_or_less_is_the_negative_spotted_so_from_the_start() {
+        let mut rng = Rng::new(5);
+        let mut stayed = 0;
+        for trial in 0..3u16 {
+            let (w, h) = (330 + 40 * usize::from(trial), 250 + 30 * usize::from(trial));
+            let lum = film(w, h, 500 + u64::from(trial), |x, y| -1.1 + 0.4 * (x / 23.0).sin() + 0.003 * y);
+            let pristine = Separation {
+                c1: film(w, h, 600 + u64::from(trial), |x, _| -2.0 + 0.004 * x),
+                c2: film(w, h, 700 + u64::from(trial), |_, y| -2.0 + 0.004 * y),
+                lum,
+                mask_max: Plane::zeros(1, 1),
+                rounds: 0,
+                phase: crate::cfa::BayerPhase::RGGB,
+            };
+            let orientation = 1 + (3 * trial) % 8;
+            let (uw, uh) = if orientation >= 5 { (h, w) } else { (w, h) };
+            let mut spotted = pristine.clone();
+            let mut on: Vec<Patch> = Vec::new();
+            let mut list: Vec<Spot> = Vec::new();
+            for step in 0..24 {
+                if list.is_empty() || !rng.next_u64().is_multiple_of(3) {
+                    // Specks and hairs, near enough to touch now and then,
+                    // and some wide enough for the reduced search.
+                    let mut at = (uw as f64 * rng.uniform(), uh as f64 * rng.uniform());
+                    let path: Vec<(f64, f64)> = (0..1 + rng.next_u64() % 4)
+                        .map(|_| {
+                            at = (at.0 + 14.0 * rng.gaussian(), at.1 + 14.0 * rng.gaussian());
+                            at
+                        })
+                        .collect();
+                    let d = if rng.next_u64().is_multiple_of(6) { 36.0 } else { 4.0 + 12.0 * rng.uniform() };
+                    list.push(brush(uw, uh, d, &path));
+                } else {
+                    list.remove((rng.next_u64() % list.len() as u64) as usize);
+                }
+                let before = on.len();
+                let change = change(&Film::of_separation(&spotted), &on, &list, orientation);
+                stayed += before - change.off.len();
+                lay(&mut FilmMut::of_separation(&mut spotted), &mut on, change);
+
+                let mut scratch = pristine.clone();
+                let did = heal_separation(&mut scratch, &list, orientation);
+                assert_eq!(done(&on), did, "trial {trial}, step {step}");
+                assert!(spotted.lum == scratch.lum, "trial {trial}, step {step}: luminance");
+                assert!(spotted.c1 == scratch.c1 && spotted.c2 == scratch.c2, "trial {trial}, step {step}");
+                // Asked again, there is nothing to do.
+                assert!(super::change(&Film::of_separation(&spotted), &on, &list, orientation).is_empty());
+            }
+            let change = change(&Film::of_separation(&spotted), &on, &[], orientation);
+            lay(&mut FilmMut::of_separation(&mut spotted), &mut on, change);
+            assert!(on.is_empty());
+            assert!(spotted.lum == pristine.lum && spotted.c1 == pristine.c1 && spotted.c2 == pristine.c2);
+        }
+        assert!(stayed > 30, "only {stayed} patches ever stayed");
+    }
+
+    /// What is done again and what stays. A spot far off leaves a patch
+    /// alone. One whose window touches it makes one group of the two.
+    /// One painted where the patch took its film makes it look again,
+    /// and one painted elsewhere within its reach does not.
+    #[test]
+    fn only_what_a_spot_touches_is_done_again() {
+        let (w, h) = (400, 300);
+        let mut plane = film(w, h, 77, |x, y| -1.0 + 0.3 * (x / 31.0).sin() + 0.2 * (y / 27.0).cos());
+        let pristine = plane.clone();
+        let first = brush(w, h, 12.0, &[(100.0, 100.0)]);
+        let mut on: Vec<Patch> = Vec::new();
+        let set = |plane: &mut Plane, on: &mut Vec<Patch>, spots: &[Spot]| {
+            let change = change(&Film::of_plane(plane), on, spots, 1);
+            let (off, new) = (change.off.len(), change.on.len());
+            lay(&mut FilmMut::of_plane(plane), on, change);
+            let mut scratch = pristine.clone();
+            heal_plane(&mut scratch, spots, 1);
+            assert!(*plane == scratch);
+            (off, new)
+        };
+        assert_eq!(set(&mut plane, &mut on, std::slice::from_ref(&first)), (0, 1));
+        let took = on[0].looked.iter().find(|l| l.slack == 0).expect("film was moved in").offset;
+        let from = (100.0 + f64::from(took.0), 100.0 + f64::from(took.1));
+
+        // Far off: one patch more.
+        let far = brush(w, h, 12.0, &[(320.0, 230.0)]);
+        assert_eq!(set(&mut plane, &mut on, &[first.clone(), far.clone()]), (0, 1));
+        // Taken away again: one patch less.
+        assert_eq!(set(&mut plane, &mut on, std::slice::from_ref(&first)), (1, 0));
+        // Within reach, but not where the film was taken.
+        let beside = brush(w, h, 6.0, &[(100.0 - f64::from(took.0), 100.0 - f64::from(took.1))]);
+        assert_eq!(set(&mut plane, &mut on, &[first.clone(), beside.clone()]), (0, 1));
+        // And gone again: the first never looked there.
+        assert_eq!(set(&mut plane, &mut on, std::slice::from_ref(&first)), (1, 0));
+        // Painted where the film was taken: the first looks again.
+        let on_it = brush(w, h, 6.0, &[from]);
+        assert_eq!(set(&mut plane, &mut on, &[first.clone(), on_it.clone()]), (1, 2));
+        let again = on.iter().find(|p| p.spots == [first.clone()]).unwrap();
+        assert_ne!(again.looked.iter().find(|l| l.slack == 0).unwrap().offset, took);
+        // That one gone, the first is done as it was at the start.
+        assert_eq!(set(&mut plane, &mut on, std::slice::from_ref(&first)), (2, 1));
+        assert_eq!(on[0].looked.iter().find(|l| l.slack == 0).unwrap().offset, took);
+        // A spot whose window touches: the two are one group.
+        let touching = brush(w, h, 12.0, &[(112.0, 104.0)]);
+        assert_eq!(set(&mut plane, &mut on, &[first.clone(), touching]), (1, 1));
+        assert_eq!(on[0].spots.len(), 2);
+        // Spots that lie apart do not wait for each other: in any order
+        // of the list the negative is the same.
+        let mut forward = pristine.clone();
+        let mut backward = pristine.clone();
+        heal_plane(&mut forward, &[first.clone(), far.clone(), beside.clone()], 1);
+        heal_plane(&mut backward, &[beside, far, first], 1);
+        assert!(forward == backward);
+    }
+
+    /// The windows of a group, each pixel once.
+    #[test]
+    fn a_region_holds_each_pixel_of_its_windows_once() {
+        let boxes = [
+            Rect { x0: 2, y0: 1, x1: 6, y1: 4 },
+            Rect { x0: 4, y0: 3, x1: 9, y1: 7 },
+            Rect { x0: 12, y0: 3, x1: 14, y1: 5 },
+            Rect { x0: 9, y0: 6, x1: 12, y1: 8 },
+        ];
+        let region = Region::of(&boxes).unwrap();
+        assert_eq!(region.bound, Rect { x0: 2, y0: 1, x1: 14, y1: 8 });
+        let inside =
+            |x: usize, y: usize| boxes.iter().any(|b| x >= b.x0 && x < b.x1 && y >= b.y0 && y < b.y1);
+        let mut seen = vec![false; region.len];
+        for y in 0..10 {
+            for x in 0..16 {
+                match region.index(x, y) {
+                    Some(i) => {
+                        assert!(inside(x, y), "{x},{y} is in no window");
+                        assert!(!std::mem::replace(&mut seen[i], true), "sample {i} twice");
+                    }
+                    None => assert!(!inside(x, y), "{x},{y} is missing"),
+                }
+            }
+        }
+        assert!(seen.iter().all(|&s| s));
+        // Read through a window, the runs are the same samples.
+        let window = Rect { x0: 5, y0: 2, x1: 13, y1: 7 };
+        let mut count = 0;
+        region.each(&window, |y, x0, x1, at| {
+            for x in x0..x1 {
+                assert_eq!(region.index(x, y), Some(at + x - x0));
+                assert!(x >= window.x0 && x < window.x1 && y >= window.y0 && y < window.y1);
+                count += 1;
+            }
+        });
+        let want = (window.y0..window.y1)
+            .flat_map(|y| (window.x0..window.x1).map(move |x| (x, y)))
+            .filter(|&(x, y)| inside(x, y))
+            .count();
+        assert_eq!(count, want);
+        assert!(Region::of(&[]).is_none());
     }
 
     #[test]
