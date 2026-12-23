@@ -55,6 +55,8 @@ pub enum Icon {
     Crop,
     /// Lighter and darker: a disc, half of it filled.
     Dodge,
+    /// The spotting brush over a speck: a ring, a dot in it.
+    Spot,
     Undo,
     Redo,
     Cross,
@@ -261,6 +263,10 @@ fn paint_icon(painter: &Painter, at: Pos2, icon: Icon, ink: Color32) {
             let half = arc((7.0, 7.0), 5.0, -90.0, 90.0).into_iter().map(p).collect();
             painter.add(Shape::convex_polygon(half, ink, Stroke::NONE));
         }
+        Icon::Spot => {
+            painter.circle_stroke(p((7.0, 7.0)), 5.0, stroke);
+            painter.circle_filled(p((7.0, 7.0)), 1.6, ink);
+        }
         Icon::Undo | Icon::Redo => {
             line(&[(4.5, 2.5), (2.0, 5.0), (4.5, 7.5)]);
             let mut back = vec![(2.0, 5.0)];
@@ -384,9 +390,16 @@ mod tests {
             let drawn = ui.add(narrow).rect;
             assert!(said > 4.0 && (drawn.width() - said).abs() < 1.0 && (drawn.height() - 18.0).abs() < 1.0);
             // Every icon, in every look that carries one.
-            for icon in
-                [Icon::FilmStrip, Icon::Turn, Icon::Crop, Icon::Dodge, Icon::Undo, Icon::Redo, Icon::Cross]
-            {
+            for icon in [
+                Icon::FilmStrip,
+                Icon::Turn,
+                Icon::Crop,
+                Icon::Dodge,
+                Icon::Spot,
+                Icon::Undo,
+                Icon::Redo,
+                Icon::Cross,
+            ] {
                 ui.add(Chip::icon_only(icon, "icon"));
                 ui.add(Chip::tool("tool", icon, true));
                 ui.add(Chip::toggle("toggle", true).icon(icon).step("1"));

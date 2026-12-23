@@ -13,6 +13,9 @@
 //! * `PeakMeasure`: one-shot thread per measurement of the high-pass
 //!   radius. Dropping it asks the thread to stop; a result sent after
 //!   that has nowhere to land.
+//! * `Spotter`: what takes the open negative from the spots it has to
+//!   the spots the recipe has. It changes nothing; the view lays the
+//!   result on the planes once no other thread reads them.
 //!
 //! The thumbnail thread and the folder counter live in `browser`.
 
@@ -35,6 +38,7 @@ use mimizan_core::plane::Plane;
 use mimizan_core::plate::{mix_plate, PlateInfo, PlateSpace, PlateWeights};
 use mimizan_core::print::{self as pr, FileOptions, PrintParams, PrintSource};
 use mimizan_core::recipe::{CropRect, Develop, Recipe, Sharpen};
+use mimizan_core::spot::Spot;
 use mimizan_core::tone::Tone;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -970,6 +974,7 @@ fn develop_frame(
         from_lmmse: false,
         from_dcb: false,
         from_dht: false,
+        spots: Default::default(),
     })
 }
 
@@ -2035,6 +2040,104 @@ fn start_loupe(ctx: &egui::Context) -> (Sender<LoupeRequest>, Receiver<LoupeResu
     (tx, rx)
 }
 
+/// The spots the open picture is to have, for the `Spotter` thread.
+pub struct SpotRequest {
+    pub session: Arc<Session>,
+    pub spots: Vec<Spot>,
+}
+
+/// What takes a session's negative to `spots`, worked out beside the
+/// view. The view lays it on the planes (`Session::lay_spots`).
+pub struct SpotPlan {
+    /// `Session::id` of the negative it was worked out on. It fits no other.
+    pub session: u64,
+    pub spots: Vec<Spot>,
+    /// The change, or why there is none; the text is for the log.
+    pub change: std::result::Result<mimizan_core::spot::Change, String>,
+    pub ms: u128,
+}
+
+/// State of the `Spotter` as seen from the app.
+pub enum SpotPoll {
+    Waiting,
+    Ready(SpotPlan),
+    /// The thread ended and was started again; what it was asked is lost.
+    Lost,
+}
+
+/// The thread that takes spots off: it reads the film around each spot
+/// and finds what closes it, which takes a moment for one and seconds
+/// for the hundreds a recipe may bring. One request at a time: the next
+/// is worked out on the negative the last one left.
+pub struct Spotter {
+    tx: Sender<SpotRequest>,
+    rx: Receiver<SpotPlan>,
+    ctx: egui::Context,
+}
+
+impl Spotter {
+    pub fn spawn(ctx: egui::Context) -> Self {
+        let (tx, rx) = start_spotter(&ctx);
+        Self { tx, rx, ctx }
+    }
+
+    pub fn request(&mut self, r: SpotRequest) {
+        if let Err(std::sync::mpsc::SendError(r)) = self.tx.send(r) {
+            self.restart();
+            let _ = self.tx.send(r);
+        }
+    }
+
+    pub fn poll(&mut self) -> SpotPoll {
+        match self.rx.try_recv() {
+            Ok(plan) => SpotPoll::Ready(plan),
+            Err(TryRecvError::Empty) => SpotPoll::Waiting,
+            Err(TryRecvError::Disconnected) => {
+                self.restart();
+                SpotPoll::Lost
+            }
+        }
+    }
+
+    fn restart(&mut self) {
+        tracing::error!("spotting stopped; starting it again");
+        let (tx, rx) = start_spotter(&self.ctx);
+        self.tx = tx;
+        self.rx = rx;
+    }
+}
+
+fn start_spotter(ctx: &egui::Context) -> (Sender<SpotRequest>, Receiver<SpotPlan>) {
+    let (tx, reqs) = channel::<SpotRequest>();
+    let (results, rx) = channel::<SpotPlan>();
+    let ctx = ctx.clone();
+    thread::Builder::new()
+        .name("mimizan-spot".into())
+        .spawn(move || {
+            while let Ok(SpotRequest { session, spots }) = reqs.recv() {
+                let t = Instant::now();
+                let id = session.id;
+                let outcome =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| session.spot_change(&spots)));
+                // The view lays the change on the planes, and can only
+                // when nothing else holds them: let go before it hears.
+                drop(session);
+                let change = match outcome {
+                    Ok(Ok(change)) => Ok(change),
+                    Ok(Err(e)) => Err(e.to_string()),
+                    Err(payload) => Err(format!("stopped: {}", panic_message(&payload))),
+                };
+                let plan = SpotPlan { session: id, spots, change, ms: t.elapsed().as_millis() };
+                if results.send(plan).is_err() {
+                    break;
+                }
+                ctx.request_repaint();
+            }
+        })
+        .expect("spawn spot worker");
+    (tx, rx)
+}
+
 /// The text of a caught panic, for the log and the status line.
 pub(crate) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     if let Some(s) = payload.downcast_ref::<&str>() {
@@ -2149,6 +2252,7 @@ mod tests {
             from_lmmse: false,
             from_dcb: false,
             from_dht: false,
+            spots: Default::default(),
         }
     }
 
