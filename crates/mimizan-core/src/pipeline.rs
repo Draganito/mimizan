@@ -40,6 +40,10 @@ pub struct NegativeParams {
     /// film is the balance in place of `ingest.wb`, and every plane is
     /// the film's transmission above it.
     pub film: Option<crate::film::Film>,
+    /// Dust, hairs and scratches to take off the negative (`spot.rs`),
+    /// on the upright negative. They are taken off the separation, before
+    /// the mix, so one negative and a plate are spotted alike.
+    pub spots: Vec<crate::spot::Spot>,
 }
 
 impl NegativeParams {
@@ -118,10 +122,40 @@ pub struct NegativeInfo {
     /// the print exposes its paper through them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub film: Option<crate::film::FilmInfo>,
+    /// Spots that were taken off the negative (`spot.rs`). Left out when
+    /// there were none.
+    #[serde(skip_serializing_if = "is_none_of")]
+    pub spots: usize,
 }
 
 fn is_one(v: &f64) -> bool {
     *v == 1.0
+}
+
+fn is_none_of(v: &usize) -> bool {
+    *v == 0
+}
+
+/// Take the spots off a separation, or off the one plane of a sensor
+/// without colour, and say so.
+fn spotted(
+    spots: &[crate::spot::Spot],
+    orientation: u16,
+    heal: impl FnOnce(&[crate::spot::Spot], u16) -> crate::spot::Spotted,
+) {
+    if spots.is_empty() {
+        return;
+    }
+    let t = Instant::now();
+    let did = heal(spots, orientation);
+    info!(
+        "spots: {} taken off in {} ms ({} steps with film from nearby, {} closed from the rim, {} pixels)",
+        spots.len(),
+        t.elapsed().as_millis(),
+        did.moved,
+        did.closed,
+        did.pixels
+    );
 }
 
 /// The range a negative's file needs to hold `plane`: its highest value,
@@ -176,6 +210,7 @@ pub fn negative_from_frame(frame: &RawFrame, p: &NegativeParams, decode_ms: u128
         }
     }
     p.weights.validate()?;
+    crate::spot::validate(&p.spots)?;
 
     let t = Instant::now();
     // A film negative is balanced on its clear film.
@@ -245,6 +280,7 @@ pub fn negative_from_frame(frame: &RawFrame, p: &NegativeParams, decode_ms: u128
         range: 1.0,
         plate: None,
         film: None,
+        spots: p.spots.len(),
     };
     let orientation = mosaic.orientation;
 
@@ -292,6 +328,7 @@ pub fn negative_from_frame(frame: &RawFrame, p: &NegativeParams, decode_ms: u128
             if let Some(f) = &film {
                 f.lay_separation(&mut sep);
             }
+            spotted(&p.spots, orientation, |s, o| crate::spot::heal_separation(&mut sep, s, o));
             let t = Instant::now();
             let (plane, separation) = if let Some((w, space)) = plate_weights {
                 info.plate = Some(crate::plate::PlateInfo::new(&w, space, sep.lum.height));
@@ -315,6 +352,7 @@ pub fn negative_from_frame(frame: &RawFrame, p: &NegativeParams, decode_ms: u128
             if let Some(f) = &film {
                 f.lay(&mut plane);
             }
+            spotted(&p.spots, orientation, |s, o| crate::spot::heal_plane(&mut plane, s, o));
             (plane, mask8, None)
         }
     };
@@ -366,6 +404,7 @@ fn negative_from_channels(
         range: 1.0,
         plate: None,
         film: None,
+        spots: p.spots.len(),
     };
     let plate_weights = match &film_plate(p.plate, film.as_ref()) {
         Some(pp) => {
@@ -385,6 +424,7 @@ fn negative_from_channels(
     if let Some(f) = &film {
         f.lay_separation(&mut sep);
     }
+    spotted(&p.spots, orientation, |s, o| crate::spot::heal_separation(&mut sep, s, o));
     let (plane, separation) = if let Some((w, space)) = plate_weights {
         info.plate = Some(crate::plate::PlateInfo::new(&w, space, sep.lum.height));
         (crate::plate::mix_plate_stacked(&sep, &w)?, p.keep_separation.then_some(sep))
@@ -857,6 +897,114 @@ mod tests {
         assert_eq!(scene_range(&odd), 1.25);
         assert_eq!(scene_range(&Plane::from_vec(2, 1, vec![0.2, 0.9])), 1.0);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Spots are taken off the negative before the mix: off one negative,
+    /// off every frame of a plate, off a file that has its three channels
+    /// and off a sensor without colour. Away from the spot no sample
+    /// changes, and the description counts them.
+    #[test]
+    fn spots_are_taken_off_before_the_mix() {
+        use crate::cfa::{BayerPhase, Color};
+        use crate::decode::{RawData, Rect, SensorKind};
+        use crate::ingest::WhiteBalance;
+        use crate::plate::{PlateFilters, PlateParams, PlateSpace};
+        use crate::spot::Spot;
+
+        let (w, h) = (800usize, 600usize);
+        let (dx, dy) = (370usize, 250usize);
+        let dusty = |x: usize, y: usize| x.abs_diff(dx).pow(2) + y.abs_diff(dy).pow(2) <= 9;
+        // A neutral grey, and dust that lets a tenth of the light through.
+        let level = |c: Color, x: usize, y: usize| -> u16 {
+            let v = match c {
+                Color::R => 200,
+                Color::G => 400,
+                Color::B => 267,
+            };
+            if dusty(x, y) {
+                v / 10
+            } else {
+                v
+            }
+        };
+        let frame = |kind: SensorKind| RawFrame {
+            make: String::new(),
+            model: String::new(),
+            clean_make: String::new(),
+            clean_model: String::new(),
+            width: w,
+            height: h,
+            bits: 12,
+            kind,
+            black_tile: [0.0; 4],
+            white_rgb: [1000.0; 3],
+            crop: Rect { x: 0, y: 0, w, h },
+            orientation: 1,
+            xyz_to_cam: None,
+            illuminant: None,
+            wb_as_shot: None,
+            exposure: Default::default(),
+            data: RawData::Integer(match kind {
+                SensorKind::Bayer(phase) => {
+                    (0..w * h).map(|i| level(phase.color_at(i % w, i / w), i % w, i / w)).collect()
+                }
+                SensorKind::Mono => (0..w * h).map(|i| level(Color::G, i % w, i / w)).collect(),
+                SensorKind::Rgb => (0..w * h)
+                    .flat_map(|i| [Color::R, Color::G, Color::B].map(|c| level(c, i % w, i / w)))
+                    .collect(),
+            }),
+        };
+        // The brush, fifteen pixels wide, set down on the dust.
+        let unit = w as f64;
+        let spot = Spot {
+            d: 15.0 / unit,
+            points: vec![[(dx as f64 + 0.5 - 400.0) / unit, (dy as f64 + 0.5 - 300.0) / unit]],
+        };
+        let develop = |kind: SensorKind, plate: Option<PlateParams>, spots: Vec<Spot>| {
+            let mut p = NegativeParams::default();
+            p.ingest.wb = WhiteBalance::Manual([2.0, 1.0, 1.5]);
+            p.plate = plate;
+            p.spots = spots;
+            negative_from_frame(&frame(kind), &p, 0).unwrap()
+        };
+        let channels = Some(PlateParams { filters: PlateFilters::Channels, space: PlateSpace::Srgb });
+        let cases = [
+            (SensorKind::Bayer(BayerPhase::RGGB), None, 1),
+            (SensorKind::Bayer(BayerPhase::RGGB), channels, 3),
+            (SensorKind::Rgb, None, 1),
+            (SensorKind::Rgb, channels, 3),
+            (SensorKind::Mono, None, 1),
+        ];
+        for (kind, plate, frames) in cases {
+            let plain = develop(kind, plate, Vec::new());
+            let spotted = develop(kind, plate, vec![spot.clone()]);
+            assert_eq!(plain.info.spots, 0);
+            assert_eq!(spotted.info.spots, 1);
+            assert!(!serde_json::to_string(&plain.info).unwrap().contains("spots"));
+            assert!(serde_json::to_string(&spotted.info).unwrap().contains(r#""spots":1"#));
+            assert_eq!(spotted.mask8, plain.mask8);
+            assert_eq!((spotted.plane.width, spotted.plane.height), (w, frames * h));
+            for f in 0..frames {
+                let at = |n: &Negative, x: usize, y: usize| n.plane.at(x, f * h + y);
+                let film = at(&plain, 20, 20);
+                assert!(at(&plain, dx, dy) < 0.2 * film, "{kind:?}: the dust is in the negative");
+                for y in 0..h {
+                    for x in 0..w {
+                        let d2 = x.abs_diff(dx).pow(2) + y.abs_diff(dy).pow(2);
+                        if d2 <= 36 {
+                            let v = at(&spotted, x, y);
+                            assert!((v / film - 1.0).abs() < 0.02, "{kind:?} frame {f}: {v} at {x},{y}");
+                        } else if d2 > 256 {
+                            assert_eq!(at(&spotted, x, y), at(&plain, x, y), "{kind:?} frame {f} at {x},{y}");
+                        }
+                    }
+                }
+            }
+        }
+        // A spot that is out of its limits is refused before a pixel is touched.
+        let p =
+            NegativeParams { spots: vec![Spot { d: 0.5, points: vec![[0.0, 0.0]] }], ..Default::default() };
+        assert!(negative_from_frame(&frame(SensorKind::Mono), &p, 0).is_err());
     }
 
     /// 255 in the sidecar says "burnt out" and nothing else. A mask of 1,

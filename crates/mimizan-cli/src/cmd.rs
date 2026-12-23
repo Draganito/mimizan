@@ -51,8 +51,9 @@ pub struct NegativeArgs {
     /// `Some(filter set)` makes a three-colour plate.
     pub plate: Option<String>,
     pub plate_space: String,
-    /// A recipe whose `develop`, `mix` and `plate` develop this negative;
-    /// the flags above override them.
+    /// A recipe whose `develop`, `mix` and `plate` develop this negative,
+    /// and whose `spots` are taken off it; the flags above override the
+    /// first three.
     pub recipe: Option<PathBuf>,
     /// Write a linear DNG of the channels plate instead of the negative.
     pub dng: bool,
@@ -328,6 +329,10 @@ pub fn negative(a: &NegativeArgs) -> Result<()> {
         if let Some(pl) = r.plate.filter(|_| a.plate.is_none()) {
             params.plate = Some(pl.params());
             info!("recipe plate: {} filters, {} primaries", pl.filters.name(), pl.space.name());
+        }
+        if !r.spots.is_empty() {
+            params.spots = r.spots.clone();
+            info!("recipe spots: {}", r.spots.len());
         }
     }
     if let Some(w) = &a.weights {

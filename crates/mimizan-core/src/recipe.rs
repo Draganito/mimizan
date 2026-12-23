@@ -282,6 +282,14 @@ pub struct Recipe {
     /// developed ignores it. Old recipes omit it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub develop: Option<Develop>,
+    /// The spotting: dust, hairs and scratches taken off the negative
+    /// (`spot.rs`), each the brush's diameter and its path over the
+    /// upright negative, in the coordinates of `burns`. Like `develop`
+    /// they are the negative's, for a darkroom that develops from the
+    /// RAW: a print of a negative that is already developed ignores
+    /// them. Empty, and old recipes that omit it, spot nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spots: Vec<crate::spot::Spot>,
 }
 
 /// The development as the recipe carries it: what the picture's pixels
@@ -506,6 +514,7 @@ impl Default for Recipe {
             mix: None,
             plate: None,
             develop: None,
+            spots: Vec::new(),
         }
     }
 }
@@ -804,6 +813,7 @@ impl Recipe {
         if let Some(d) = &self.develop {
             d.validate()?;
         }
+        crate::spot::validate(&self.spots)?;
         self.sharpen.validate()?;
         self.peak.validate()
     }
@@ -1306,6 +1316,39 @@ mod tests {
             ..Recipe::on_paper()
         };
         assert!(hot.validate().is_err());
+    }
+
+    /// The spots are the negative's, like the development: in the file
+    /// when there are any, read back to the bit, refused out of their
+    /// limits, and not moved by the picture's turns, which come after
+    /// the negative.
+    #[test]
+    fn spots_in_the_file_and_within_their_limits() {
+        use crate::spot::{Spot, DIAMETER_LIMIT};
+        let plain = Recipe::on_paper();
+        let json = serde_json::to_string(&plain).unwrap();
+        assert!(!json.contains("spots"), "{json}");
+        assert!(serde_json::from_str::<Recipe>(&json).unwrap().spots.is_empty());
+        let spotted = Recipe {
+            spots: vec![
+                Spot { d: 0.0031, points: vec![[0.1234567890123, -0.2]] },
+                Spot { d: 0.0015, points: vec![[-0.3, 0.1], [-0.25, 0.12], [-0.2, 0.11]] },
+            ],
+            quarter_turns: 1,
+            ..Recipe::on_paper()
+        };
+        spotted.validate().unwrap();
+        let json = serde_json::to_string(&spotted).unwrap();
+        assert!(json.contains(r#""spots":[{"d":0.0031,"points":[[0.1234567890123,-0.2]]},"#), "{json}");
+        assert_eq!(serde_json::from_str::<Recipe>(&json).unwrap(), spotted);
+        assert_eq!(spotted.with_turns_applied(1, 100, 60).1.spots, spotted.spots);
+        let wide =
+            Recipe { spots: vec![Spot { d: 2.0 * DIAMETER_LIMIT, points: vec![[0.0, 0.0]] }], ..plain };
+        assert!(wide.validate().unwrap_err().to_string().contains("spot diameter"));
+        let err = serde_json::from_str::<Recipe>(r#"{"spots":[{"d":0.01,"points":[[0,0]],"feather":1}]}"#)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("unknown field `feather`"), "{err}");
     }
 
     #[test]
