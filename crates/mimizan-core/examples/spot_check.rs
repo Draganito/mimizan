@@ -6,12 +6,14 @@
 //! and a fine scratch instead of opaque discs and bands. No recipe is read
 //! or written. The rows are fixed before repair, not selected by the scores.
 //! Columns: clean, damaged, film repair, digital repair.
+//! `--stability` followed by input files instead checks successive digital
+//! brush edits at the same nine sites, without writing any images.
 
 use image::{Rgb, RgbImage};
 use mimizan_core::{
     plane::Plane,
     separate::{from_channels, Separation},
-    spot::{Medium, Spot},
+    spot::{lay, Film, FilmMut, Medium, Spot},
 };
 use std::{path::Path, time::Instant};
 
@@ -127,8 +129,72 @@ struct Score {
     ms: f64,
 }
 
+// Count pixels, not visible differences in the rendered 8-bit print.
+fn changes<'a>(a: &'a Separation, b: &'a Separation) -> impl Iterator<Item = usize> + 'a {
+    (0..a.lum.data.len()).filter(move |&i| {
+        a.lum.data[i].to_bits() != b.lum.data[i].to_bits()
+            || a.c1.data[i].to_bits() != b.c1.data[i].to_bits()
+            || a.c2.data[i].to_bits() != b.c2.data[i].to_bits()
+    })
+}
+
+fn stability(files: impl Iterator<Item = std::ffi::OsString>) {
+    let (mut edits, mut outside, mut unstable) = (0, 0, 0);
+    for file in files {
+        let source = load(Path::new(&file));
+        let (w, h) = (source.lum.width, source.lum.height);
+        assert!(w.min(h) >= 724);
+        for k in 0..9 {
+            let (x, y, _) = site(w, h, k);
+            let original = crop(&source, x, y);
+            let mut live = original.clone();
+            let mut patches = Vec::new();
+            let mut list = Vec::new();
+            // Neighbours, a separate mark in donor range, partial overlap,
+            // a crossing and a second pass. Non-integral radii avoid ties.
+            for (x, y, r, half) in [
+                (0, 0, 3.25, 0),
+                (7, 0, 3.25, 0),
+                (14, 0, 3.25, 0),
+                (0, 18, 2.25, 0),
+                (2, 0, 2.25, 0),
+                (7, 0, 1.75, 13),
+                (0, 0, 3.25, 0),
+            ] {
+                let point = |dy: i32| [f64::from(x) / 361., f64::from(y + dy) / 361.];
+                let points = if half == 0 { vec![point(0)] } else { vec![point(-half), point(half)] };
+                list.push(Spot { d: 2. * r / 361., points });
+                let before = live.clone();
+                let delta = Medium::Digital.change(&Film::of_separation(&live), &patches, &list, 1);
+                lay(&mut FilmMut::of_separation(&mut live), &mut patches, delta);
+                let n = changes(&live, &before)
+                    .filter(|&i| {
+                        let dx = (i % 361) as i32 - 180 - x;
+                        let dy = (((i / 361) as i32 - 180 - y).abs() - half).max(0);
+                        f64::from(dx * dx + dy * dy) > r * r
+                    })
+                    .count();
+                outside += n;
+                unstable += usize::from(n != 0);
+                edits += 1;
+            }
+            let mut replay = original.clone();
+            Medium::Digital.heal_separation(&mut replay, &list, 1);
+            assert_eq!(changes(&live, &replay).count(), 0, "replay {file:?} site {k}");
+            let undo = Medium::Digital.change(&Film::of_separation(&live), &patches, &[], 1);
+            lay(&mut FilmMut::of_separation(&mut live), &mut patches, undo);
+            assert_eq!(changes(&live, &original).count(), 0, "reset {file:?} site {k}");
+        }
+    }
+    println!("{unstable}/{edits} edits changed {outside} pixels outside the new stroke");
+    assert!(edits > 0 && outside == 0);
+}
+
 fn main() {
     let mut args = std::env::args_os().skip(1).peekable();
+    if args.next_if(|v| v == "--stability").is_some() {
+        return stability(args);
+    }
     let sensor = args.next_if(|v| v == "--sensor").is_some();
     let dest = args.next().expect("output folder followed by input images");
     assert!(args.peek().is_some(), "provide at least one image");

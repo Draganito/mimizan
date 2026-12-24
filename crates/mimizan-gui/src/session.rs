@@ -5561,6 +5561,55 @@ mod spot_tests {
         }
     }
 
+    #[test]
+    fn digital_neighbours_stay_put_in_the_view_and_on_reopening() {
+        let (w, h) = (512, 320);
+        let frame = dusty_frame(w, h, SensorKind::Bayer(BayerPhase::RGGB), 1);
+        let mut session = session_of(frame.clone());
+        let at = |x: usize| Spot {
+            d: 9. / w as f64,
+            points: vec![[
+                (x as f64 + 0.5 - w as f64 / 2.) / w as f64,
+                ((h / 3) as f64 + 0.5 - h as f64 / 2.) / w as f64,
+            ]],
+        };
+        let spots = [at(w / 3), at(w / 3 + 10), at(w / 3 + 20), at(w / 3 + 3)];
+        let mut set = |list: &[Spot]| {
+            let change = session.spot_change(list).unwrap();
+            session.lay_spots(list.to_vec(), change).unwrap();
+            planes(&session.negative, &session.preview)
+        };
+        let first = set(&spots[..1]);
+        let three = set(&spots[..3]); // two clicks while the worker was busy
+        let four = set(&spots);
+        for ((a, b), c) in first.iter().zip(&three).zip(&four) {
+            assert_eq!(a.len(), w * h);
+            for i in 0..w * h {
+                let (x, y) = (i % w, i / w);
+                let inside = |cx| x.abs_diff(cx).pow(2) + y.abs_diff(h / 3).pow(2) <= 20;
+                if inside(w / 3) {
+                    assert_eq!(a[i].to_bits(), b[i].to_bits());
+                }
+                if !inside(w / 3 + 3) {
+                    assert_eq!(b[i].to_bits(), c[i].to_bits());
+                }
+            }
+        }
+        assert!(three != four);
+        assert!(set(&spots[..3]) == three);
+        assert!(set(&spots) == four);
+        // Remove an early stroke, then restore the saved list. Both
+        // operations must undo overlapping patches in reverse order.
+        let fewer = set(&spots[1..]);
+        let want = developed(&frame, &spots[1..]);
+        assert!(fewer == planes(&want, &preview_planes(&want).unwrap()));
+        let saved = serde_json::to_vec(&spots).unwrap();
+        let restored: Vec<Spot> = serde_json::from_slice(&saved).unwrap();
+        let reopened = developed(&frame, &restored);
+        assert!(set(&restored) == four);
+        assert!(four == planes(&reopened, &preview_planes(&reopened).unwrap()));
+    }
+
     /// A spot out of its limits is refused before a sample is touched.
     #[test]
     fn a_spot_out_of_its_limits_is_not_laid() {

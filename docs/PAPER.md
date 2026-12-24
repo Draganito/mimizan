@@ -1218,10 +1218,12 @@ Those samples are film from elsewhere in the frame, scaled. A place with no
 film within reach, a frame smaller than the reach or painted all over,
 is closed from its rim alone and has no grain if a rim exists.
 
-**Digital picture.** Only the painted pixels are replaced. Cover the
-whole mark, including any coloured fringe. Touching strokes are treated
-as one mask. A painted sample is neither a clue nor a source, even on
-the smallest image of the pyramid. The comparison uses the square root
+**Digital picture.** Each stroke works on the picture the preceding
+strokes left. Only pixels under the new stroke can change, even when it
+crosses an earlier repair. Cover the whole mark, including any coloured
+fringe, in one stroke: a later stroke cannot tell an earlier one what to
+avoid. A sample under the current stroke is neither a clue nor a source,
+even on the smallest image of the pyramid. The comparison uses the square root
 of the luminance and the two signed colour planes scaled with it. Two
 colours of equal luminance can therefore carry an edge across the brush.
 
@@ -1240,9 +1242,12 @@ rim held fixed. Where no whole patch fits, the estimate comes from the
 surrounding samples alone. Long strokes are solved in tiles with context
 on all sides.
 
-The same recipe works in the window and from the command line. Digital
-spots saved by 0.99.35 are rendered by the new method on reopening;
-the stored points and diameters have not changed. `print` from a
+The window and the command line replay strokes in recipe order. Undoing
+the last stroke restores the samples underneath it. Removing a stroke in
+the middle replays the ones after it on the changed picture. Nearby digital
+spots saved by 0.99.36 may therefore look different on reopening: that
+version could solve them together. The stored points and diameters have
+not changed. `print` from a
 developed negative does not spot: the spots are the development's.
 
 The claim about the negative rests on §§2–4 and does not depend on

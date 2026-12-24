@@ -20,7 +20,7 @@ In Plate I included three taking filters with the enlarger. *Camera* is the manu
 
 If you still shoot film, you can develop your negatives here too. Photograph the negative on a light table and open that file. In the Negative panel, under Development, set *film negative* to *black-and-white* or *colour* and press Apply. I don’t invert it. The paper is exposed through your negative, as under the enlarger, and I measure it and give you a grade and a time to start from. A colour negative loses its orange mask with the balance on the clear film, and Plate prints it in colour. There is no mirror yet, so photograph the negative the right way round.
 
-With *Spotting*, make the ring a little wider than the speck and click, or draw it along a hair. Shift and the mouse wheel size the ring. On a film negative the brush takes the grain with it. On a digital picture it follows the colour and texture around the mark and changes only what you paint. The digital brush is new in 0.99.36.
+With *Spotting*, make the ring a little wider than the speck and click, or draw it along a hair. Shift and the mouse wheel size the ring. On a film negative the brush takes the grain with it. On a digital picture it follows the colour and texture around the mark. Once you lift the brush, that repair stays as you left it. The next stroke changes only the pixels you paint over.
 
 In Print you set the size, the dpi, a white border and a black film edge around the picture, and whether the file is sharpened. What comes out is a TIFF with 16 or 8 bit, or a JPEG, with its ICC profile inside.
 

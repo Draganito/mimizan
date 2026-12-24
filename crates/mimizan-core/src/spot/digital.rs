@@ -4,10 +4,11 @@
 //! Barnes et al. 2009). At full size the votes also supply gradients: averaging
 //! unrelated samples alone would wipe out fine texture.
 //!
-//! The damaged samples are never observations, even at reduced resolution.
+//! Samples under the current stroke are never observations, even at reduced
+//! resolution. A finished repair is part of the picture for the next stroke.
 //! All coordinates here are sensor pixels; no display or print curve enters.
 
-use super::{Frame, Laid, Painted, Rect, Spotted, Work, FLOOR};
+use super::{Change, Film, Frame, Medium, Painted, Patch, Rect, Spot, Spotted, Work, FLOOR};
 
 mod wires;
 
@@ -16,35 +17,65 @@ const R: usize = 3;
 const SIDE: usize = 2 * R + 1;
 const STRIDE: usize = 2;
 
-pub(super) fn padding(laid: &[Laid], members: &[usize]) -> usize {
-    let radius = members.iter().map(|&i| laid[i].r).fold(0.0, f64::max);
-    (6.0 * radius).ceil().clamp(24.0, 192.0) as usize
+/// Keep the common prefix on the image. Appending a stroke never solves
+/// an earlier one, and undoing the last stroke needs no solve at all.
+/// At a divergence, read through the old suffix and replay the new one
+/// in recipe order. This also handles several clicks arriving together.
+pub(super) fn change(film: &Film, on: &[Patch], spots: &[Spot], frame: &Frame) -> Change {
+    let mut kept = 0;
+    let mut fresh: Vec<Patch> = Vec::new();
+    for spot in spots {
+        if fresh.is_empty()
+            && on.get(kept).is_some_and(|p| {
+                p.medium == Medium::Digital
+                    && p.frame == frame.key()
+                    && p.under.len() == film.planes.len()
+                    && p.spots == std::slice::from_ref(spot)
+            })
+        {
+            kept += 1;
+            continue;
+        }
+        let (radius, path) = frame.brush(spot);
+        let Some(painted) = Painted::of(&path, radius, frame.w, frame.h) else { continue };
+        let pad = (6.0 * radius).ceil().clamp(24.0, 192.0) as usize;
+        let area = painted.rect.grown(pad, frame.w, frame.h);
+        let nearby = |p: &&Patch| p.region.bound.meets(&area);
+        let under = on[kept..].iter().filter(nearby).collect();
+        let over = fresh.iter().filter(nearby).collect();
+        let mut work = Work::new(film, under, over, painted.region());
+        let was = work.data.clone();
+        let did = heal(&mut work, &painted, pad);
+        fresh.push(Patch {
+            medium: Medium::Digital,
+            frame: frame.key(),
+            spots: vec![spot.clone()],
+            beside: Vec::new(),
+            looked: Vec::new(),
+            region: work.region,
+            under: was,
+            over: work.data,
+            did,
+        });
+    }
+    Change { off: (kept..on.len()).collect(), on: fresh }
 }
 
-/// Also the conservative dependency for incremental edits: any donor in
-/// this area can take part in propagation, even if it loses the last vote.
-pub(super) fn area(laid: &[Laid], members: &[usize], frame: &Frame) -> Rect {
-    let bound = members.iter().filter_map(|&i| laid[i].bound).reduce(|a, b| a.with(&b)).unwrap();
-    bound.grown(padding(laid, members), frame.w, frame.h)
-}
-
-pub(super) fn heal(work: &mut Work, own: &[&Painted], others: &[&Painted], pad: usize) -> Spotted {
+fn heal(work: &mut Work, painted: &Painted, pad: usize) -> Spotted {
     let mut did = Spotted::default();
-    let Some(bound) = own.iter().map(|p| p.rect).reduce(|a, b| a.with(&b)) else { return did };
+    let bound = painted.rect;
     // Bound temporary storage even for a diagonal stroke across a full RAW.
     // The halo is solved too, but only the tile's own pixels are written.
     for y0 in (bound.y0..bound.y1).step_by(TILE) {
         for x0 in (bound.x0..bound.x1).step_by(TILE) {
             let tile = Rect { x0, y0, x1: (x0 + TILE).min(bound.x1), y1: (y0 + TILE).min(bound.y1) };
-            if !own.iter().any(|p| p.meets(&tile)) {
+            if !painted.meets(&tile) {
                 continue;
             }
             let area = tile.grown(pad, work.w, work.h);
             let (w, h) = (area.w(), area.h());
             let mut mask = vec![0; w * h];
-            for p in own {
-                p.block(&area, &mut mask);
-            }
+            painted.block(&area, &mut mask);
             let mut write = Vec::new();
             for y in tile.y0..tile.y1 {
                 for x in tile.x0..tile.x1 {
@@ -53,9 +84,6 @@ pub(super) fn heal(work: &mut Work, own: &[&Painted], others: &[&Painted], pad: 
                         write.push(i);
                     }
                 }
-            }
-            for p in others {
-                p.block(&area, &mut mask);
             }
             let planes: Vec<_> = (0..work.planes()).map(|p| work.read(p, &area)).collect();
             let mut range = [(f64::MAX, f64::MIN); 3];

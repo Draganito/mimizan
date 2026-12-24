@@ -2,7 +2,9 @@
 //!
 //! A camera picture uses the colour-aware, multiscale repair in `digital`.
 //! A photographed film negative uses the grain-preserving method below.
-//! Both use the same brush geometry, original samples and reversible patches.
+//! Both use the same brush geometry and reversible patches. On a digital
+//! picture each stroke sees the result of the preceding ones. It can
+//! replace an earlier repair only where the brush paints over it.
 //!
 //! A film photographed on a light table carries what lay on it. A speck of
 //! dust holds the light back and prints as a white spot; in the darkroom
@@ -461,6 +463,33 @@ struct Painted {
 }
 
 impl Painted {
+    /// A digital patch owns exactly the painted runs, not the gaps in a
+    /// curved path or any of the surrounding pixels used by the solver.
+    fn region(&self) -> Region {
+        let bound = self.rect;
+        let mut rows = Vec::with_capacity(bound.h() + 1);
+        let mut spans = Vec::new();
+        let mut len = 0;
+        for row in self.state.chunks_exact(bound.w()) {
+            rows.push(spans.len());
+            let mut x = 0;
+            while x < row.len() {
+                if row[x] == CLEAR {
+                    x += 1;
+                    continue;
+                }
+                let start = x;
+                while x < row.len() && row[x] != CLEAR {
+                    x += 1;
+                }
+                spans.push(Span { x0: bound.x0 + start, x1: bound.x0 + x, at: len });
+                len += x - start;
+            }
+        }
+        rows.push(spans.len());
+        Region { bound, rows, spans, len }
+    }
+
     /// The pixels whose centre lies within `r` of the path.
     fn of(path: &[(f64, f64)], r: f64, w: usize, h: usize) -> Option<Painted> {
         let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
@@ -582,6 +611,12 @@ impl Frame {
     fn key(&self) -> (usize, usize, u16) {
         (self.w, self.h, self.orientation)
     }
+
+    fn brush(&self, spot: &Spot) -> (f64, Vec<(f64, f64)>) {
+        let r = (0.5 * spot.d * self.unit).max(0.5 * NARROWEST);
+        let path = spot.points.iter().map(|&[x, y]| self.to_px.apply(x, y)).collect();
+        (r, path)
+    }
 }
 
 /// The width of the ring around a hole of radius `rh`, and the window
@@ -616,8 +651,7 @@ struct Laid {
 
 impl Laid {
     fn of(spot: &Spot, f: &Frame) -> Laid {
-        let r = (0.5 * spot.d * f.unit).max(0.5 * NARROWEST);
-        let path: Vec<(f64, f64)> = spot.points.iter().map(|&[x, y]| f.to_px.apply(x, y)).collect();
+        let (r, path) = f.brush(spot);
         let stops = if path.is_empty() { Vec::new() } else { stops(&path, r) };
         let rh = if stops.len() == 1 { r } else { r * STEP_REACH };
         let near: Vec<Rect> = stops.iter().filter_map(|&(x, y)| window(x, y, rh, f.w, f.h).1).collect();
@@ -830,6 +864,9 @@ impl Medium {
         if spots.is_empty() {
             return all_off();
         }
+        if self == Medium::Digital {
+            return digital::change(film, on, spots, &frame);
+        }
         let laid: Vec<Laid> = spots.iter().map(|s| Laid::of(s, &frame)).collect();
         let groups = groups(&laid);
         let mut group_of = vec![usize::MAX; spots.len()];
@@ -846,14 +883,10 @@ impl Medium {
             .par_iter()
             .enumerate()
             .map(|(g, members)| {
-                let area = (self == Medium::Digital).then(|| digital::area(&laid, members, &frame));
                 (0..spots.len())
                     .filter(|&j| group_of[j] != g)
                     .filter(|&j| {
-                        laid[j].paint.is_some_and(|p| match area {
-                            Some(a) => a.meets(&p),
-                            None => members.iter().any(|&m| laid[m].looks_at(&p, &frame)),
-                        })
+                        laid[j].paint.is_some_and(|p| members.iter().any(|&m| laid[m].looks_at(&p, &frame)))
                     })
                     .collect()
             })
@@ -874,7 +907,7 @@ impl Medium {
         }
         let new: Vec<Patch> = fresh
             .par_iter()
-            .map(|&g| heal_group(self, film, on, &frame, spots, &laid, &groups[g], &beside[g], &paint))
+            .map(|&g| heal_group(film, on, &frame, spots, &laid, &groups[g], &beside[g], &paint))
             .collect();
         Change { off: (0..on.len()).filter(|&p| !kept[p]).collect(), on: new }
     }
@@ -906,13 +939,13 @@ pub fn lay(film: &mut FilmMut, on: &mut Vec<Patch>, change: Change) -> Vec<Pixel
     touched
 }
 
-/// The film a group is done on: the planes as they lie, under the
-/// patches on them the film as it was, and in the group's own windows
-/// what the group has made of it so far.
+/// Read the planes as they will be just before this repair, without
+/// changing the open picture while a worker is planning the edit.
 struct Work<'a> {
     film: &'a Film<'a>,
-    /// The patches on the film within the group's reach.
+    /// Patches to undo and, for digital replay, earlier strokes to apply.
     under: Vec<&'a Patch>,
+    over: Vec<&'a Patch>,
     w: usize,
     h: usize,
     region: Region,
@@ -921,9 +954,9 @@ struct Work<'a> {
 }
 
 impl<'a> Work<'a> {
-    fn new(film: &'a Film<'a>, under: Vec<&'a Patch>, region: Region) -> Work<'a> {
+    fn new(film: &'a Film<'a>, under: Vec<&'a Patch>, over: Vec<&'a Patch>, region: Region) -> Work<'a> {
         let (w, h) = film.size();
-        let mut work = Work { film, under, w, h, region, data: Vec::new() };
+        let mut work = Work { film, under, over, w, h, region, data: Vec::new() };
         let mut data = Vec::with_capacity(film.planes.len());
         for plane in 0..film.planes.len() {
             let mut samples = vec![0.0; work.region.len];
@@ -954,10 +987,14 @@ impl<'a> Work<'a> {
                 out[to..to + (x1 - x0)].copy_from_slice(&samples[at..at + (x1 - x0)]);
             });
         };
-        for patch in &self.under {
+        // As in lay(): overlapping strokes come off last to first.
+        for patch in self.under.iter().rev() {
             if let Some(samples) = patch.under.get(plane) {
                 over(&patch.region, samples);
             }
+        }
+        for patch in &self.over {
+            over(&patch.region, &patch.over[plane]);
         }
         if let Some(samples) = self.data.get(plane) {
             over(&self.region, samples);
@@ -979,7 +1016,6 @@ impl<'a> Work<'a> {
 /// is no film.
 #[allow(clippy::too_many_arguments)]
 fn heal_group<'a>(
-    medium: Medium,
     film: &Film,
     on: &[Patch],
     frame: &Frame,
@@ -992,53 +1028,43 @@ fn heal_group<'a>(
     let (w, h) = (frame.w, frame.h);
     let windows: Vec<Rect> = members.iter().flat_map(|&i| laid[i].near.iter().copied()).collect();
     let region = Region::of(&windows).expect("a group has a window");
-    let reach = if medium == Medium::Digital {
-        digital::area(laid, members, frame)
-    } else {
-        members
-            .iter()
-            .filter_map(|&i| laid[i].bound.map(|b| b.grown(laid[i].reach, w, h)))
-            .reduce(|a, b| a.with(&b))
-            .unwrap_or(region.bound)
-    };
+    let reach = members
+        .iter()
+        .filter_map(|&i| laid[i].bound.map(|b| b.grown(laid[i].reach, w, h)))
+        .reduce(|a, b| a.with(&b))
+        .unwrap_or(region.bound);
     let under: Vec<&Patch> = on
         .iter()
         .filter(|p| p.frame == frame.key() && p.under.len() == film.planes.len())
         .filter(|p| p.region.bound.meets(&reach))
         .collect();
-    let mut work = Work::new(film, under, region);
+    let mut work = Work::new(film, under, Vec::new(), region);
     let was = work.data.clone();
     let others: Vec<&Painted> = beside.iter().filter_map(|&j| painted(j)).collect();
     let mut did = Spotted::default();
     let mut looked = Vec::new();
-    if medium == Medium::Digital {
-        let own: Vec<&Painted> = members.iter().filter_map(|&i| painted(i)).collect();
-        looked.push(Look { near: reach, offset: (0, 0), slack: 0 });
-        did = digital::heal(&mut work, &own, &others, digital::padding(laid, members));
-    } else {
-        let mut own: Vec<Option<Painted>> = members.iter().map(|&i| painted(i).cloned()).collect();
-        for (k, &i) in members.iter().enumerate() {
-            let (earlier, rest) = own.split_at_mut(k);
-            let Some((Some(mine), later)) = rest.split_first_mut() else {
-                continue;
-            };
-            for &(cx, cy) in &laid[i].stops {
-                match heal_step(&mut work, cx, cy, laid[i].rh, mine, earlier, later, &others, &mut looked) {
-                    Step::Nothing => {}
-                    Step::Moved(n) => {
-                        did.moved += 1;
-                        did.pixels += n;
-                    }
-                    Step::Closed(n) => {
-                        did.closed += 1;
-                        did.pixels += n;
-                    }
+    let mut own: Vec<Option<Painted>> = members.iter().map(|&i| painted(i).cloned()).collect();
+    for (k, &i) in members.iter().enumerate() {
+        let (earlier, rest) = own.split_at_mut(k);
+        let Some((Some(mine), later)) = rest.split_first_mut() else {
+            continue;
+        };
+        for &(cx, cy) in &laid[i].stops {
+            match heal_step(&mut work, cx, cy, laid[i].rh, mine, earlier, later, &others, &mut looked) {
+                Step::Nothing => {}
+                Step::Moved(n) => {
+                    did.moved += 1;
+                    did.pixels += n;
+                }
+                Step::Closed(n) => {
+                    did.closed += 1;
+                    did.pixels += n;
                 }
             }
         }
     }
     Patch {
-        medium,
+        medium: Medium::Film,
         frame: frame.key(),
         spots: members.iter().map(|&i| spots[i].clone()).collect(),
         beside: beside.iter().map(|&j| spots[j].clone()).collect(),
@@ -2189,7 +2215,7 @@ mod tests {
     }
 
     #[test]
-    fn digital_never_samples_the_damage_even_between_strokes() {
+    fn digital_never_samples_the_damage_under_the_current_stroke() {
         let (w, h) = (220, 160);
         let pristine = film(w, h, 421, |x, y| -1. + 0.2 * (x / 20.).cos() + 0.1 * (y / 8.).sin());
         let spots = [
@@ -2199,36 +2225,63 @@ mod tests {
             brush(w, h, 10., &[(219., 159.)]),
         ];
         let frame = Frame::of(w, h, 1).unwrap();
-        let mut mask = vec![0; w * h];
+        let mut before = pristine;
         for s in &spots {
+            let mut mask = vec![0; w * h];
             let laid = Laid::of(s, &frame);
             Painted::of(&laid.path, laid.r, w, h)
                 .unwrap()
                 .block(&Rect { x0: 0, y0: 0, x1: w, y1: h }, &mut mask);
-        }
-        let run = |value| {
-            let mut p = pristine.clone();
+            let run = |value| {
+                let mut p = before.clone();
+                for (i, &m) in mask.iter().enumerate() {
+                    if m != 0 {
+                        p.data[i] = value;
+                    }
+                }
+                Medium::Digital.heal_plane(&mut p, std::slice::from_ref(s), 1);
+                p
+            };
+            let p = run(0.);
+            let one = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(|| run(1.));
+            assert!(p == one);
             for (i, &m) in mask.iter().enumerate() {
-                if m != 0 {
-                    p.data[i] = value;
+                if m == 0 {
+                    assert_eq!(p.data[i], before.data[i]);
+                } else {
+                    assert!(p.data[i].is_finite() && p.data[i] > 0.);
                 }
             }
-            Medium::Digital.heal_plane(&mut p, &spots, 1);
-            p
-        };
-        let p = run(0.);
-        let one = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(|| run(1.));
-        assert!(p == one);
-        for (i, &m) in mask.iter().enumerate() {
-            if m == 0 {
-                assert_eq!(p.data[i], pristine.data[i]);
-            } else {
-                assert!(p.data[i].is_finite() && p.data[i] > 0.);
-            }
+            before = p;
         }
+    }
+
+    #[test]
+    fn digital_adds_only_the_new_stroke_even_when_it_crosses_an_old_one() {
+        let (w, h) = (520, 144);
+        let pristine = film(w, h, 421, |x, y| -1. + 0.2 * (x / 20.).cos() + 0.1 * (y / 8.).sin());
+        let spots = [
+            brush(w, h, 9., &[(70., 85.)]),
+            brush(w, h, 9., &[(80., 85.)]),  // separate discs, touching windows
+            brush(w, h, 7., &[(70., 108.)]), // donor area only
+            brush(w, h, 5., &[(68., 70.), (73., 94.), (90., 93.)]),
+            brush(w, h, 9., &[(70., 85.)]),             // repeat
+            brush(w, h, 9., &[(0., 85.), (500., 85.)]), // crosses a tile boundary
+        ];
+        validate(&spots).unwrap();
         let mut live = pristine.clone();
         let mut on = Vec::new();
-        for n in [1, 2, 4, 3, 1, 0] {
+        for (i, spot) in spots.iter().enumerate() {
+            let mut expected = live.clone();
+            let did = Medium::Digital.heal_plane(&mut expected, std::slice::from_ref(spot), 1);
+            let delta = Medium::Digital.change(&Film::of_plane(&live), &on, &spots[..=i], 1);
+            assert_eq!((delta.off.len(), delta.on.len()), (0, 1), "stroke {i}");
+            assert_eq!(delta.on[0].samples(), 2 * did.pixels);
+            lay(&mut FilmMut::of_plane(&mut live), &mut on, delta);
+            assert!(live == expected, "stroke {i} must see the accepted image");
+            assert!(Medium::Digital.change(&Film::of_plane(&live), &on, &spots[..=i], 1).is_empty());
+        }
+        for n in [5, 4, 2, 1, 6, 0] {
             let delta = Medium::Digital.change(&Film::of_plane(&live), &on, &spots[..n], 1);
             lay(&mut FilmMut::of_plane(&mut live), &mut on, delta);
             let mut scratch = pristine.clone();
@@ -2315,7 +2368,7 @@ mod tests {
         let whole = Rect { x0: 0, y0: 0, x1: w, y1: h };
         flat.data = {
             let film = Film::of_plane(&flat);
-            let mut work = Work::new(&film, Vec::new(), Region::of(&[near]).unwrap());
+            let mut work = Work::new(&film, Vec::new(), Vec::new(), Region::of(&[near]).unwrap());
             close(&mut work, &near, &role, &hole);
             work.read(0, &whole)
         };
