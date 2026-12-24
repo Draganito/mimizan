@@ -149,7 +149,7 @@ fn spotted(
     let t = Instant::now();
     let did = heal(spots, orientation);
     info!(
-        "spots: {} taken off in {} ms ({} steps with film from nearby, {} closed from the rim, {} pixels)",
+        "spots: {} taken off in {} ms ({} repairs from nearby, {} from the rim, {} pixels)",
         spots.len(),
         t.elapsed().as_millis(),
         did.moved,
@@ -215,6 +215,7 @@ pub fn negative_from_frame(frame: &RawFrame, p: &NegativeParams, decode_ms: u128
     let t = Instant::now();
     // A film negative is balanced on its clear film.
     let film = p.film.map(|f| f.resolve(frame, &p.ingest)).transpose()?;
+    let medium = crate::spot::Medium::for_negative(film.as_ref());
     let balanced;
     let ingest_params = match &film {
         Some(f) => {
@@ -328,7 +329,7 @@ pub fn negative_from_frame(frame: &RawFrame, p: &NegativeParams, decode_ms: u128
             if let Some(f) = &film {
                 f.lay_separation(&mut sep);
             }
-            spotted(&p.spots, orientation, |s, o| crate::spot::heal_separation(&mut sep, s, o));
+            spotted(&p.spots, orientation, |s, o| medium.heal_separation(&mut sep, s, o));
             let t = Instant::now();
             let (plane, separation) = if let Some((w, space)) = plate_weights {
                 info.plate = Some(crate::plate::PlateInfo::new(&w, space, sep.lum.height));
@@ -352,7 +353,7 @@ pub fn negative_from_frame(frame: &RawFrame, p: &NegativeParams, decode_ms: u128
             if let Some(f) = &film {
                 f.lay(&mut plane);
             }
-            spotted(&p.spots, orientation, |s, o| crate::spot::heal_plane(&mut plane, s, o));
+            spotted(&p.spots, orientation, |s, o| medium.heal_plane(&mut plane, s, o));
             (plane, mask8, None)
         }
     };
@@ -424,7 +425,8 @@ fn negative_from_channels(
     if let Some(f) = &film {
         f.lay_separation(&mut sep);
     }
-    spotted(&p.spots, orientation, |s, o| crate::spot::heal_separation(&mut sep, s, o));
+    let medium = crate::spot::Medium::for_negative(film.as_ref());
+    spotted(&p.spots, orientation, |s, o| medium.heal_separation(&mut sep, s, o));
     let (plane, separation) = if let Some((w, space)) = plate_weights {
         info.plate = Some(crate::plate::PlateInfo::new(&w, space, sep.lum.height));
         (crate::plate::mix_plate_stacked(&sep, &w)?, p.keep_separation.then_some(sep))
@@ -1005,6 +1007,41 @@ mod tests {
         let p =
             NegativeParams { spots: vec![Spot { d: 0.5, points: vec![[0.0, 0.0]] }], ..Default::default() };
         assert!(negative_from_frame(&frame(SensorKind::Mono), &p, 0).is_err());
+    }
+
+    /// Exercise the actual film switch, the clear-film balance and the
+    /// camera separation on local scans. Compare all three planes with
+    /// the original film brush, not a tolerance on the rendered thumbnail.
+    #[cfg(feature = "decode-rawler")]
+    #[test]
+    #[ignore = "requires local B&W and colour RAW scans in testdata/film-negatives"]
+    fn spotting_real_scans_still_uses_the_film_brush() {
+        use crate::film::{Film, FilmKind};
+        use crate::spot::{self, Spot};
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/film-negatives");
+        for (file, kind) in
+            [("sw/123sg_DSC04818.ARW", FilmKind::BlackAndWhite), ("farbe/jjbraun_10-1.NEF", FilmKind::Colour)]
+        {
+            let frame = decode(&root.join(file)).unwrap();
+            let mut p = NegativeParams {
+                keep_separation: true,
+                film: Some(Film { kind, ..Default::default() }),
+                ..Default::default()
+            };
+            let plain = negative_from_frame(&frame, &p, 0).unwrap();
+            let mut expected = plain.separation.unwrap();
+            p.spots = vec![
+                Spot { d: 0.004, points: vec![[0., 0.]] },
+                Spot { d: 0.002, points: vec![[0.1, -0.1], [0.11, -0.09]] },
+            ];
+            let did = spot::heal_separation(&mut expected, &p.spots, plain.orientation);
+            assert!(did.moved > 0);
+            let actual = negative_from_frame(&frame, &p, 0).unwrap().separation.unwrap();
+            assert!(
+                actual.lum == expected.lum && actual.c1 == expected.c1 && actual.c2 == expected.c2,
+                "{file}"
+            );
+        }
     }
 
     /// 255 in the sidecar says "burnt out" and nothing else. A mask of 1,

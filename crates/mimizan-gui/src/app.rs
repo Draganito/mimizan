@@ -3698,7 +3698,20 @@ impl App {
             return;
         }
         // The button came up: the path, stored file-upright.
-        if let Some(path) = self.spot_drag.take() {
+        if let Some(mut path) = self.spot_drag.take() {
+            // The last movement can arrive with the release. On a fast
+            // stroke the previous frame may be several brush widths back.
+            if let Some(p) = ptr.filter(|_| ui.input(|i| i.pointer.primary_released())).map(at) {
+                if let Some(last) = path.last() {
+                    let distance = (p[0] - last[0]).hypot(p[1] - last[1]);
+                    if path.len() < spot::MAX_POINTS
+                        && distance > 0.
+                        && (path.len() > 1 || distance >= SPOT_SPACING * d)
+                    {
+                        path.push(p);
+                    }
+                }
+            }
             let back = (4 - self.rotation() % 4) % 4;
             let points = path.into_iter().map(|p| turned_point(p, back)).collect();
             self.edit.recipe.spots.push(Spot { d, points });
@@ -5403,9 +5416,9 @@ impl App {
         if ui
             .add_enabled(has, Chip::tool("Spotting", Icon::Spot, self.spot_on))
             .on_hover_text(
-                "Take dust, hairs and scratches off the negative. Set the ring on a speck and click, or \
-                 draw it along a hair: the film around it closes the place. Shift and the wheel size the \
-                 ring, Space moves the picture.",
+                "Cover the whole speck and click, or draw along a hair. On a digital picture only the \
+                 painted area changes. On a film negative the brush matches the grain around it. \
+                 Shift and the wheel size the ring, Space moves the picture.",
             )
             .on_disabled_hover_text(NO_FILE)
             .clicked()
@@ -5446,7 +5459,7 @@ impl App {
             .add(Chip::toggle("Show spots", self.spot_show))
             .on_hover_text(
                 "Show where the brush went: a ring for a speck, a band for a path. A click on one takes \
-                 that spot away, and the film is as photographed there again. Holding Alt shows them \
+                 that spot away, and the picture is as photographed there again. Holding Alt shows them \
                  for as long as it is held.",
             )
             .clicked()

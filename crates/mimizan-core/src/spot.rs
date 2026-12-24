@@ -1,4 +1,8 @@
-//! Spotting: dust, hairs and scratches taken off the negative.
+//! Spotting: local repairs before the mix.
+//!
+//! A camera picture uses the colour-aware, multiscale repair in `digital`.
+//! A photographed film negative uses the grain-preserving method below.
+//! Both use the same brush geometry, original samples and reversible patches.
 //!
 //! A film photographed on a light table carries what lay on it. A speck of
 //! dust holds the light back and prints as a white spot; in the darkroom
@@ -65,6 +69,26 @@ use crate::separate::Separation;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
+
+mod digital;
+
+/// The development, not the file extension or the current print, decides
+/// what lies under the brush.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Medium {
+    Film,
+    Digital,
+}
+
+impl Medium {
+    pub fn for_negative(film: Option<&crate::film::FilmInfo>) -> Self {
+        if film.is_some() {
+            Self::Film
+        } else {
+            Self::Digital
+        }
+    }
+}
 
 /// Widest brush, in long sides of the negative: a fiftieth. A spot is
 /// dust, a hair or a scratch; what is larger is part of the picture.
@@ -192,19 +216,29 @@ pub struct Spotted {
 /// Spot the three planes of a separation, as stored (before the
 /// orientation). See the module doc.
 pub fn heal_separation(sep: &mut Separation, spots: &[Spot], orientation: u16) -> Spotted {
-    let change = change(&Film::of_separation(sep), &[], spots, orientation);
-    let mut on = Vec::new();
-    lay(&mut FilmMut::of_separation(sep), &mut on, change);
-    done(&on)
+    Medium::Film.heal_separation(sep, spots, orientation)
 }
 
 /// Spot one plane, as stored (before the orientation): the negative of a
 /// sensor without colour.
 pub fn heal_plane(plane: &mut Plane, spots: &[Spot], orientation: u16) -> Spotted {
-    let change = change(&Film::of_plane(plane), &[], spots, orientation);
-    let mut on = Vec::new();
-    lay(&mut FilmMut::of_plane(plane), &mut on, change);
-    done(&on)
+    Medium::Film.heal_plane(plane, spots, orientation)
+}
+
+impl Medium {
+    pub fn heal_separation(self, sep: &mut Separation, spots: &[Spot], orientation: u16) -> Spotted {
+        let change = self.change(&Film::of_separation(sep), &[], spots, orientation);
+        let mut on = Vec::new();
+        lay(&mut FilmMut::of_separation(sep), &mut on, change);
+        done(&on)
+    }
+
+    pub fn heal_plane(self, plane: &mut Plane, spots: &[Spot], orientation: u16) -> Spotted {
+        let change = self.change(&Film::of_plane(plane), &[], spots, orientation);
+        let mut on = Vec::new();
+        lay(&mut FilmMut::of_plane(plane), &mut on, change);
+        done(&on)
+    }
 }
 
 /// The planes a spotting reads, as stored: the luminance, and with it
@@ -655,6 +689,7 @@ fn groups(laid: &[Laid]) -> Vec<Vec<usize>> {
 /// off them again by it.
 #[derive(Clone, Debug)]
 pub struct Patch {
+    medium: Medium,
     /// The negative it was made on: width, height, orientation.
     frame: (usize, usize, u16),
     /// The group, in its order.
@@ -781,54 +816,68 @@ pub fn done(on: &[Patch]) -> Spotted {
 /// the film as it was before any spot. The film after [`lay`] is then,
 /// sample for sample, the film spotted with `spots` from the start.
 pub fn change(film: &Film, on: &[Patch], spots: &[Spot], orientation: u16) -> Change {
-    let all_off = || Change { off: (0..on.len()).collect(), on: Vec::new() };
-    let (w, h) = film.size();
-    let Some(frame) = Frame::of(w, h, orientation) else {
-        return all_off();
-    };
-    if spots.is_empty() {
-        return all_off();
-    }
-    let laid: Vec<Laid> = spots.iter().map(|s| Laid::of(s, &frame)).collect();
-    let groups = groups(&laid);
-    let mut group_of = vec![usize::MAX; spots.len()];
-    for (g, members) in groups.iter().enumerate() {
-        for &i in members {
-            group_of[i] = g;
-        }
-    }
-    let painted: Vec<OnceLock<Option<Painted>>> = (0..spots.len()).map(|_| OnceLock::new()).collect();
-    let paint = |i: usize| painted[i].get_or_init(|| Painted::of(&laid[i].path, laid[i].r, w, h)).as_ref();
-    // The spots of other groups that lie where a group looks for film.
-    let beside: Vec<Vec<usize>> = groups
-        .par_iter()
-        .enumerate()
-        .map(|(g, members)| {
-            (0..spots.len())
-                .filter(|&j| group_of[j] != g)
-                .filter(|&j| {
-                    laid[j].paint.is_some_and(|p| members.iter().any(|&m| laid[m].looks_at(&p, &frame)))
-                })
-                .collect()
-        })
-        .collect();
+    Medium::Film.change(film, on, spots, orientation)
+}
 
-    let mut kept = vec![false; on.len()];
-    let mut fresh: Vec<usize> = Vec::new();
-    for (g, members) in groups.iter().enumerate() {
-        let stays = (0..on.len()).find(|&p| {
-            !kept[p] && on[p].stays(&frame, film.planes.len(), spots, members, &beside[g], &paint)
-        });
-        match stays {
-            Some(p) => kept[p] = true,
-            None => fresh.push(g),
+impl Medium {
+    /// Plan a full development or an incremental brush edit using the same solver.
+    pub fn change(self, film: &Film, on: &[Patch], spots: &[Spot], orientation: u16) -> Change {
+        let all_off = || Change { off: (0..on.len()).collect(), on: Vec::new() };
+        let (w, h) = film.size();
+        let Some(frame) = Frame::of(w, h, orientation) else {
+            return all_off();
+        };
+        if spots.is_empty() {
+            return all_off();
         }
+        let laid: Vec<Laid> = spots.iter().map(|s| Laid::of(s, &frame)).collect();
+        let groups = groups(&laid);
+        let mut group_of = vec![usize::MAX; spots.len()];
+        for (g, members) in groups.iter().enumerate() {
+            for &i in members {
+                group_of[i] = g;
+            }
+        }
+        let painted: Vec<OnceLock<Option<Painted>>> = (0..spots.len()).map(|_| OnceLock::new()).collect();
+        let paint =
+            |i: usize| painted[i].get_or_init(|| Painted::of(&laid[i].path, laid[i].r, w, h)).as_ref();
+        // The spots of other groups that lie where a group looks for film.
+        let beside: Vec<Vec<usize>> = groups
+            .par_iter()
+            .enumerate()
+            .map(|(g, members)| {
+                let area = (self == Medium::Digital).then(|| digital::area(&laid, members, &frame));
+                (0..spots.len())
+                    .filter(|&j| group_of[j] != g)
+                    .filter(|&j| {
+                        laid[j].paint.is_some_and(|p| match area {
+                            Some(a) => a.meets(&p),
+                            None => members.iter().any(|&m| laid[m].looks_at(&p, &frame)),
+                        })
+                    })
+                    .collect()
+            })
+            .collect();
+
+        let mut kept = vec![false; on.len()];
+        let mut fresh: Vec<usize> = Vec::new();
+        for (g, members) in groups.iter().enumerate() {
+            let stays = (0..on.len()).find(|&p| {
+                !kept[p]
+                    && on[p].medium == self
+                    && on[p].stays(&frame, film.planes.len(), spots, members, &beside[g], &paint)
+            });
+            match stays {
+                Some(p) => kept[p] = true,
+                None => fresh.push(g),
+            }
+        }
+        let new: Vec<Patch> = fresh
+            .par_iter()
+            .map(|&g| heal_group(self, film, on, &frame, spots, &laid, &groups[g], &beside[g], &paint))
+            .collect();
+        Change { off: (0..on.len()).filter(|&p| !kept[p]).collect(), on: new }
     }
-    let new: Vec<Patch> = fresh
-        .par_iter()
-        .map(|&g| heal_group(film, on, &frame, spots, &laid, &groups[g], &beside[g], &paint))
-        .collect();
-    Change { off: (0..on.len()).filter(|&p| !kept[p]).collect(), on: new }
 }
 
 /// Carry out a [`change`] on the planes it was worked out for: the
@@ -930,6 +979,7 @@ impl<'a> Work<'a> {
 /// is no film.
 #[allow(clippy::too_many_arguments)]
 fn heal_group<'a>(
+    medium: Medium,
     film: &Film,
     on: &[Patch],
     frame: &Frame,
@@ -942,11 +992,15 @@ fn heal_group<'a>(
     let (w, h) = (frame.w, frame.h);
     let windows: Vec<Rect> = members.iter().flat_map(|&i| laid[i].near.iter().copied()).collect();
     let region = Region::of(&windows).expect("a group has a window");
-    let reach = members
-        .iter()
-        .filter_map(|&i| laid[i].bound.map(|b| b.grown(laid[i].reach, w, h)))
-        .reduce(|a, b| a.with(&b))
-        .unwrap_or(region.bound);
+    let reach = if medium == Medium::Digital {
+        digital::area(laid, members, frame)
+    } else {
+        members
+            .iter()
+            .filter_map(|&i| laid[i].bound.map(|b| b.grown(laid[i].reach, w, h)))
+            .reduce(|a, b| a.with(&b))
+            .unwrap_or(region.bound)
+    };
     let under: Vec<&Patch> = on
         .iter()
         .filter(|p| p.frame == frame.key() && p.under.len() == film.planes.len())
@@ -954,30 +1008,37 @@ fn heal_group<'a>(
         .collect();
     let mut work = Work::new(film, under, region);
     let was = work.data.clone();
-    let mut own: Vec<Option<Painted>> = members.iter().map(|&i| painted(i).cloned()).collect();
     let others: Vec<&Painted> = beside.iter().filter_map(|&j| painted(j)).collect();
     let mut did = Spotted::default();
     let mut looked = Vec::new();
-    for (k, &i) in members.iter().enumerate() {
-        let (earlier, rest) = own.split_at_mut(k);
-        let Some((Some(mine), later)) = rest.split_first_mut() else {
-            continue;
-        };
-        for &(cx, cy) in &laid[i].stops {
-            match heal_step(&mut work, cx, cy, laid[i].rh, mine, earlier, later, &others, &mut looked) {
-                Step::Nothing => {}
-                Step::Moved(n) => {
-                    did.moved += 1;
-                    did.pixels += n;
-                }
-                Step::Closed(n) => {
-                    did.closed += 1;
-                    did.pixels += n;
+    if medium == Medium::Digital {
+        let own: Vec<&Painted> = members.iter().filter_map(|&i| painted(i)).collect();
+        looked.push(Look { near: reach, offset: (0, 0), slack: 0 });
+        did = digital::heal(&mut work, &own, &others, digital::padding(laid, members));
+    } else {
+        let mut own: Vec<Option<Painted>> = members.iter().map(|&i| painted(i).cloned()).collect();
+        for (k, &i) in members.iter().enumerate() {
+            let (earlier, rest) = own.split_at_mut(k);
+            let Some((Some(mine), later)) = rest.split_first_mut() else {
+                continue;
+            };
+            for &(cx, cy) in &laid[i].stops {
+                match heal_step(&mut work, cx, cy, laid[i].rh, mine, earlier, later, &others, &mut looked) {
+                    Step::Nothing => {}
+                    Step::Moved(n) => {
+                        did.moved += 1;
+                        did.pixels += n;
+                    }
+                    Step::Closed(n) => {
+                        did.closed += 1;
+                        did.pixels += n;
+                    }
                 }
             }
         }
     }
     Patch {
+        medium,
         frame: frame.key(),
         spots: members.iter().map(|&i| spots[i].clone()).collect(),
         beside: beside.iter().map(|&j| spots[j].clone()).collect(),
@@ -1967,6 +2028,214 @@ mod tests {
         let points =
             at.iter().map(|&(x, y)| [(x + 0.5 - w as f64 / 2.0) / unit, (y + 0.5 - h as f64 / 2.0) / unit]);
         Spot { d: d / unit, points: points.collect() }
+    }
+
+    #[test]
+    fn digital_follows_an_edge_in_colour_alone() {
+        let (w, h) = (181, 160);
+        let at = within(w, h, 90., 80., 10.);
+        for slope in [0., 0.4, -0.75] {
+            let edge = step(w, h, slope, 1., 80. + 90. * slope);
+            let clean = Separation {
+                lum: Plane::from_vec(w, h, vec![0.4; w * h]),
+                c1: Plane::zeros(w, h),
+                c2: Plane::from_vec(w, h, edge.iter().map(|v| 0.22 * (v - 0.5)).collect()),
+                mask_max: Plane::zeros(1, 1),
+                rounds: 0,
+                phase: crate::cfa::BayerPhase::RGGB,
+            };
+            let mut s = clean.clone();
+            for &i in &at {
+                s.lum.data[i] = 1.;
+                s.c2.data[i] = 0.;
+            }
+            let spot = brush(w, h, 20., &[(90., 80.)]);
+            let did = Medium::Digital.heal_separation(&mut s, &[spot], 1);
+            assert_eq!(did.pixels, at.len());
+            assert_eq!(s.lum, clean.lum);
+            let error = s.c2.data.iter().zip(&clean.c2.data).map(|(a, b)| (a - b).abs()).sum::<f64>()
+                / at.len() as f64;
+            assert!(error < 0.018, "slope {slope}: colour MAE {error}");
+        }
+    }
+
+    #[test]
+    fn digital_carries_fine_lines_and_repeating_patterns_through_a_spot() {
+        let (w, h) = (193, 163);
+        let at = within(w, h, 96., 81., 12.);
+        for pattern in 0..4 {
+            let samples = (0..w * h)
+                .map(|i| {
+                    let (x, y) = ((i % w) as f64 - 96., (i / w) as f64 - 81.);
+                    match pattern {
+                        0 => 0.55 - 0.4 * (-(y - 0.25 * x).powi(2) / 2.).exp(),
+                        1 => 0.35 + 0.15 * (x * 0.82 + y * 0.39).cos(),
+                        2 => {
+                            if (x + 0.4 * y).abs() < 1.5 {
+                                0.07
+                            } else {
+                                0.45
+                            }
+                        }
+                        _ => {
+                            if (i % w / 6 + i / w / 7) % 2 == 0 {
+                                0.45
+                            } else {
+                                0.15
+                            }
+                        }
+                    }
+                })
+                .collect();
+            let clean = Plane::from_vec(w, h, samples);
+            let mut result = clean.clone();
+            for &i in &at {
+                result.data[i] = 0.;
+            }
+            Medium::Digital.heal_plane(&mut result, &[brush(w, h, 24., &[(96., 81.)])], 1);
+            let error =
+                at.iter().map(|&i| (result.data[i] - clean.data[i]).abs()).sum::<f64>() / at.len() as f64;
+            let centre = result.at(96, 81);
+            assert!(
+                error < 0.005 && (centre - clean.at(96, 81)).abs() < 0.02,
+                "pattern {pattern}: {error} at centre {centre}"
+            );
+        }
+    }
+
+    #[test]
+    fn digital_crosses_a_curved_wire_in_one_stroke() {
+        // No second piece of the same arc fits both ends by translation.
+        // Check continuity, allowing the path to miss the original by a pixel.
+        let (w, h) = (160, 160);
+        for radius in [20., 35., 55.] {
+            let wire = |x: f64, y: f64| {
+                let d = (x - 80. + radius).hypot(y - 80.) - radius;
+                0.6 - 0.52 * (-d * d / 1.5).exp()
+            };
+            let mut p =
+                Plane::from_vec(w, h, (0..w * h).map(|i| wire((i % w) as f64, (i / w) as f64)).collect());
+            let spot = brush(w, h, 8., &[(58., 67.), (102., 93.)]);
+            Medium::Digital.heal_plane(&mut p, &[spot], 1);
+            let weakest =
+                (76..=84).map(|y| (78..=81).map(|x| p.at(x, y)).fold(1., f64::min)).fold(0., f64::max);
+            assert!(weakest < 0.37, "wire of radius {radius}: weakest pixel {weakest}");
+        }
+    }
+
+    #[test]
+    fn digital_preserves_the_texture_and_does_not_repaint_the_rim() {
+        let (w, h) = (196, 175);
+        let at = within(w, h, 100., 88., 12.);
+        let mut rng = Rng::new(75);
+        let clean = Plane::from_vec(
+            w,
+            h,
+            (0..w * h)
+                .map(|i| 0.1 + 0.001 * (i % w) as f64 + 0.0005 * (i / w) as f64 + 0.005 * rng.gaussian())
+                .collect(),
+        );
+        let mut damaged = clean.clone();
+        for &i in &at {
+            damaged.data[i] = 0.;
+        }
+        let mut result = damaged.clone();
+        let spot = brush(w, h, 24., &[(100., 88.)]);
+        let did = Medium::Digital.heal_plane(&mut result, &[spot], 1);
+        assert_eq!(did.pixels, at.len());
+        for i in 0..w * h {
+            if damaged.data[i] != 0. {
+                assert_eq!(result.data[i], clean.data[i]);
+            }
+        }
+        let rms = (at.iter().map(|&i| (result.data[i] - clean.data[i]).powi(2)).sum::<f64>()
+            / at.len() as f64)
+            .sqrt();
+        let g = graininess(&result, &clean, &at);
+        assert!(rms < 0.009 && (0.65..1.3).contains(&g), "rms {rms}, texture {g}");
+    }
+
+    #[test]
+    fn digital_handles_a_long_scratch_a_corner_and_a_missing_source() {
+        // The scratch crosses a tile boundary. The damaged samples are not
+        // a source for either tile, even after the first has been written.
+        let (w, h) = (525, 49);
+        let clean = Plane::from_vec(w, h, (0..w * h).map(|i| 0.12 + 0.0004 * (i % w) as f64).collect());
+        let mut p = clean.clone();
+        for y in 22..=26 {
+            p.row_mut(y).fill(1.);
+        }
+        p.set(0, 0, 0.);
+        let spots = [brush(w, h, 7., &[(0., 24.), (524., 24.)]), brush(w, h, 5., &[(0., 0.)])];
+        validate(&spots).unwrap();
+        let did = Medium::Digital.heal_plane(&mut p, &spots, 1);
+        assert!(did.moved >= 2);
+        let max = p.data.iter().zip(&clean.data).map(|(a, b)| (a - b).abs()).fold(0., f64::max);
+        assert!(max < 0.003, "maximum error along the stroke: {max}");
+
+        // No 7 by 7 source fits. With a rim, use the rim. Without one
+        // there is nothing to infer and the image must be left alone.
+        let mut tiny = Plane::from_vec(5, 4, vec![0.25; 20]);
+        tiny.set(2, 2, 1.);
+        let did = Medium::Digital.heal_plane(&mut tiny, &[brush(5, 4, 2., &[(2., 2.)])], 1);
+        assert_eq!(did.closed, 1);
+        assert_eq!(tiny.data, vec![0.25; 20]);
+        let mut one = Plane::from_vec(1, 1, vec![1.]);
+        assert_eq!(
+            Medium::Digital.heal_plane(&mut one, &[brush(1, 1, 1., &[(0., 0.)])], 1),
+            Spotted::default()
+        );
+        assert_eq!(one.at(0, 0), 1.);
+    }
+
+    #[test]
+    fn digital_never_samples_the_damage_even_between_strokes() {
+        let (w, h) = (220, 160);
+        let pristine = film(w, h, 421, |x, y| -1. + 0.2 * (x / 20.).cos() + 0.1 * (y / 8.).sin());
+        let spots = [
+            brush(w, h, 9., &[(25., 40.), (70., 85.), (112., 65.)]),
+            brush(w, h, 16., &[(72., 85.)]),
+            brush(w, h, 8., &[(96., 98.)]),
+            brush(w, h, 10., &[(219., 159.)]),
+        ];
+        let frame = Frame::of(w, h, 1).unwrap();
+        let mut mask = vec![0; w * h];
+        for s in &spots {
+            let laid = Laid::of(s, &frame);
+            Painted::of(&laid.path, laid.r, w, h)
+                .unwrap()
+                .block(&Rect { x0: 0, y0: 0, x1: w, y1: h }, &mut mask);
+        }
+        let run = |value| {
+            let mut p = pristine.clone();
+            for (i, &m) in mask.iter().enumerate() {
+                if m != 0 {
+                    p.data[i] = value;
+                }
+            }
+            Medium::Digital.heal_plane(&mut p, &spots, 1);
+            p
+        };
+        let p = run(0.);
+        let one = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(|| run(1.));
+        assert!(p == one);
+        for (i, &m) in mask.iter().enumerate() {
+            if m == 0 {
+                assert_eq!(p.data[i], pristine.data[i]);
+            } else {
+                assert!(p.data[i].is_finite() && p.data[i] > 0.);
+            }
+        }
+        let mut live = pristine.clone();
+        let mut on = Vec::new();
+        for n in [1, 2, 4, 3, 1, 0] {
+            let delta = Medium::Digital.change(&Film::of_plane(&live), &on, &spots[..n], 1);
+            lay(&mut FilmMut::of_plane(&mut live), &mut on, delta);
+            let mut scratch = pristine.clone();
+            Medium::Digital.heal_plane(&mut scratch, &spots[..n], 1);
+            assert!(live == scratch, "incremental edit {n}");
+        }
+        assert!(live == pristine);
     }
 
     /// The window around a hole, and how far away its film was taken from.

@@ -327,7 +327,8 @@ impl Session {
             Some(sep) => Film::of_separation(sep),
             None => Film::of_plane(&self.negative.plane),
         };
-        Ok(spot::change(&film, &self.spots.patches, spots, self.negative.orientation))
+        let medium = spot::Medium::for_negative(self.negative.info.film.as_ref());
+        Ok(medium.change(&film, &self.spots.patches, spots, self.negative.orientation))
     }
 
     /// Carry out a change worked out on this session as it stands

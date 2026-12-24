@@ -31,9 +31,9 @@ pub const STEPS: [Step; 4] = [
     },
     Step {
         title: "Crop and retouch",
-        body: "*Crop* frames the picture and *90°* turns it. *Dodge & burn* is a brush that makes \
-               parts of the print lighter or darker. *Spotting* takes dust and hairs off a \
-               negative: set its ring on a speck and click.",
+        body: "*Crop* frames the picture and *90°* turns it. *Dodge & burn* lightens or darkens \
+               parts of the print. With *Spotting*, cover a speck and click, or draw along a hair. \
+               Shift and the wheel size the ring.",
     },
     Step {
         title: "Export",

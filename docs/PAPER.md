@@ -3,7 +3,7 @@
 **The Mimizan Bayer algorithm — a complete description**
 
 Dragan Bojovic, December 2026. Version of record for the separation,
-as of Mimizan Lab 0.99.35 (`github.com/Draganito/mimizan`,
+as of Mimizan Lab 0.99.36 (`github.com/Draganito/mimizan`,
 GPL-3.0-or-later). A Bayer file opens on the default bands. The
 pixel-sharp bands remain the other set. The figures of §7 are the
 default set. Where this text and the code disagree, the code and its
@@ -1171,9 +1171,11 @@ the recipe; in the window, the *Spotting* brush). A spot is the brush set
 down once or drawn along a path: a diameter, at most 0.02 of the long
 side, and points on the upright negative in the coordinates of the
 strokes (§6.6). Nothing is detected: a place is spotted because it was
-painted.
+painted. The development chooses the method. A photographed film
+negative (§6.7) has the grain of a film; a digital picture has a
+different brush behind the same ring. Neither changes the raw file.
 
-What was painted is replaced by film of the same frame, and the hand
+**Film negative.** What was painted is replaced by film of the same frame, and the hand
 does not choose it. The ring of film around the painted place is
 compared, as densities (the logarithm of the luminance, in which the
 grain of a film is of one size in its thin and its dense parts), with
@@ -1212,11 +1214,36 @@ same samples, and a spot added or taken away in the window leaves the
 negative that a development with that list makes, sample for sample.
 The description counts them (`spots`).
 
-Where a spot lies, the negative is not the measurement any more: those
-samples are film from elsewhere in the frame, scaled. A place with no
+Those samples are film from elsewhere in the frame, scaled. A place with no
 film within reach, a frame smaller than the reach or painted all over,
-is closed from its rim alone and has no grain. `print` from a developed
-negative does not spot: the spots are the development's.
+is closed from its rim alone and has no grain if a rim exists.
+
+**Digital picture.** Only the painted pixels are replaced. Cover the
+whole mark, including any coloured fringe. Touching strokes are treated
+as one mask. A painted sample is neither a clue nor a source, even on
+the smallest image of the pyramid. The comparison uses the square root
+of the luminance and the two signed colour planes scaled with it. Two
+colours of equal luminance can therefore carry an edge across the brush.
+
+A translation that matches the rim all round can continue a fine line
+or a repeating pattern. Otherwise the search goes from coarse to fine.
+Across a narrow scratch, matching profiles on opposite sides give a
+direction to start from. For a thin line that can be followed over
+three clear rows or columns on each side, a cubic curve joins the
+two ends with their measured slopes. Overlapping 7 × 7 patches try the offsets of
+their neighbours and search around the best one in shrinking steps
+(after Barnes et al., *PatchMatch*, 2009). The sequence is fixed.
+The cost allows a change in illumination and penalises loss of texture.
+The patches vote on the colour. At full size a screened Poisson solve
+fits the gradients of individual donors to those votes with the original
+rim held fixed. Where no whole patch fits, the estimate comes from the
+surrounding samples alone. Long strokes are solved in tiles with context
+on all sides.
+
+The same recipe works in the window and from the command line. Digital
+spots saved by 0.99.35 are rendered by the new method on reopening;
+the stored points and diameters have not changed. `print` from a
+developed negative does not spot: the spots are the development's.
 
 The claim about the negative rests on §§2–4 and does not depend on
 §§6.4–6.8; it is not made where a spot lies. The paper, the strokes, the
@@ -1501,11 +1528,13 @@ The means of the other eleven are not in this record.
 - Adobe DNG Converter 18.7 was measured on the pictures as they stand,
   through the same mosaic DNG as libraw and RawTherapee. Enhance in
   Lightroom and Camera Raw was not.
-- Spotting (§6.8) finds film whose surroundings agree with the ring
+- On film, Spotting (§6.8) finds film whose surroundings agree with the ring
   around the dust. On an irregular texture that has no like place within
   reach, the film moved in is the nearest match and can be seen for what
   it is; a thin line that bends under the dust is continued straight or
-  not at all; a fringe of colour wider than the brush stays.
+  not at all; a fringe of colour wider than the brush stays. On a
+  digital picture, unique details such as letters cannot be recovered
+  from their surroundings; tight curves may kink and texture may soften.
 - A photographed film negative (§6.7) is printed with two constants for
   the contrast of a colour negative's layers, found on four films. A film
   that does not follow them, expired or cross-processed, keeps a cast that
