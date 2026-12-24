@@ -5452,6 +5452,10 @@ mod spot_tests {
 
     fn session_of(frame: RawFrame) -> Session {
         let neg = developed(&frame, &[]);
+        session_with_negative(frame, neg)
+    }
+
+    fn session_with_negative(frame: RawFrame, neg: Negative) -> Session {
         let preview = preview_planes(&neg).unwrap();
         let raw_hist = RawHistogram::of_frame(&frame);
         let (negative, width, height) = kept_negative(neg);
@@ -5515,6 +5519,7 @@ mod spot_tests {
             // Spots on the upright negative, in its pixels: in the middle,
             // a path, and in the corners, where the preview's kernel ends.
             let at = |d: f64, path: &[(f64, f64)]| Spot {
+                ordered: false,
                 d: d.min(0.018 * unit) / unit,
                 points: path
                     .iter()
@@ -5562,11 +5567,65 @@ mod spot_tests {
     }
 
     #[test]
+    fn ordered_film_preview_matches_reopening_and_undo() {
+        use mimizan_core::film::{Film as NegativeFilm, FilmKind};
+        let (w, h) = (1200, 216);
+        let spot = |x: usize, d: f64| Spot {
+            ordered: true,
+            d: d / w as f64,
+            points: vec![[(x as f64 + 0.5 - w as f64 / 2.) / w as f64, (72.5 - h as f64 / 2.) / w as f64]],
+        };
+        let mut scratch = spot(413, 8.);
+        scratch.points.push(spot(435, 8.).points[0]);
+        let spots = [spot(400, 19.5), spot(407, 16.5), scratch, spot(400, 14.5)];
+        let saved = serde_json::to_vec(&spots).unwrap();
+        let restored: Vec<Spot> = serde_json::from_slice(&saved).unwrap();
+        assert_eq!(spots.as_slice(), restored);
+        for kind in [FilmKind::Colour, FilmKind::BlackAndWhite] {
+            let frame = dusty_frame(w, h, SensorKind::Bayer(BayerPhase::RGGB), 1);
+            let develop = |list: &[Spot]| {
+                let params = NegativeParams {
+                    film: Some(NegativeFilm { kind, ..Default::default() }),
+                    keep_separation: true,
+                    spots: list.to_vec(),
+                    ..Default::default()
+                };
+                pipeline::negative_from_frame(&frame, &params, 0).unwrap()
+            };
+            let mut session = session_with_negative(frame.clone(), develop(&[]));
+            let before = planes(&session.negative, &session.preview);
+            let mut first = Vec::new();
+            for n in [1, 3, 4, 3, 1, 0] {
+                let list = &restored[..n];
+                let change = session.spot_change(list).unwrap();
+                session.lay_spots(list.to_vec(), change).unwrap();
+                assert!(session.spot_change(list).unwrap().is_empty());
+                let want = develop(list);
+                let got = planes(&session.negative, &session.preview);
+                assert!(got == planes(&want, &preview_planes(&want).unwrap()), "{kind:?}, {n} strokes");
+                if n == 1 {
+                    assert!(got != before, "the film click must actually do work");
+                    first = got;
+                } else if n == 3 {
+                    for ((a, b), c) in before.iter().zip(&first).zip(&got).take(3) {
+                        for ((x, y), z) in a.iter().zip(b).zip(c) {
+                            if x.to_bits() != y.to_bits() {
+                                assert_eq!(y.to_bits(), z.to_bits());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn digital_neighbours_stay_put_in_the_view_and_on_reopening() {
         let (w, h) = (512, 320);
         let frame = dusty_frame(w, h, SensorKind::Bayer(BayerPhase::RGGB), 1);
         let mut session = session_of(frame.clone());
         let at = |x: usize| Spot {
+            ordered: false,
             d: 9. / w as f64,
             points: vec![[
                 (x as f64 + 0.5 - w as f64 / 2.) / w as f64,
@@ -5614,7 +5673,7 @@ mod spot_tests {
     #[test]
     fn a_spot_out_of_its_limits_is_not_laid() {
         let session = session_of(dusty_frame(320, 240, SensorKind::Mono, 1));
-        let wide = Spot { d: 2.0 * spot::DIAMETER_LIMIT, points: vec![[0.0, 0.0]] };
+        let wide = Spot { ordered: false, d: 2.0 * spot::DIAMETER_LIMIT, points: vec![[0.0, 0.0]] };
         assert!(session.spot_change(&[wide]).is_err());
     }
 }

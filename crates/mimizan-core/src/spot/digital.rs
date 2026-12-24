@@ -48,6 +48,7 @@ pub(super) fn change(film: &Film, on: &[Patch], spots: &[Spot], frame: &Frame) -
         let did = heal(&mut work, &painted, pad);
         fresh.push(Patch {
             medium: Medium::Digital,
+            ordered: true,
             frame: frame.key(),
             spots: vec![spot.clone()],
             beside: Vec::new(),

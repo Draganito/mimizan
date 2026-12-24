@@ -1,7 +1,9 @@
 //! Spotting: local repairs before the mix.
 //!
 //! A camera picture uses the colour-aware, multiscale repair in `digital`.
-//! A photographed film negative uses the grain-preserving method below.
+//! A photographed film negative uses `speck` for small clicks and the
+//! grain-preserving method below for strokes and other sizes. Older film
+//! recipes retain their original group solver.
 //! Both use the same brush geometry and reversible patches. On a digital
 //! picture each stroke sees the result of the preceding ones. It can
 //! replace an earlier repair only where the brush paints over it.
@@ -15,7 +17,11 @@
 //! * A [`Spot`] is the brush set down once, or drawn along a hair: its
 //!   diameter and its path, on the upright negative in the normalised
 //!   coordinates the dodges and burns are told in ([`crate::burn`]).
-//! * What was painted is replaced by film from nearby. The film is not
+//! * A small film click fits a local change in density on the original
+//!   scan. A new centre cannot write an earlier correction. Only a click
+//!   on that same pixel can work again on its live result.
+//! * For paths and other diameters, what was painted is replaced by
+//!   film from nearby. The film is not
 //!   chosen by the hand: the ring around the painted place is compared
 //!   with the ring around every place within reach, and the one whose
 //!   surroundings agree best is taken. An edge or a wire that runs under
@@ -46,7 +52,7 @@
 //!   one size in the thin and the dense parts. The same film is then moved
 //!   in all three planes of the separation, so the spot does not depend on
 //!   the mix, the plate or the lamps.
-//! * Spots whose windows touch (the hole with its ring) are one group,
+//! * In legacy film recipes, spots whose windows touch are one group,
 //!   done in their order, each on the negative the earlier ones left.
 //!   Spots that lie apart do not wait for each other: each group is done
 //!   on the film as it was photographed. What any spot painted is dust,
@@ -73,6 +79,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
 mod digital;
+mod speck;
 
 /// The development, not the file extension or the current print, decides
 /// what lies under the brush.
@@ -175,6 +182,10 @@ pub struct Spot {
     pub d: f64,
     /// Where it was set down: one point, or the path it was drawn along.
     pub points: Vec<[f64; 2]>,
+    /// New film strokes run in order, with the compact speck solver for
+    /// single clicks. An absent flag preserves a previously spotted scan.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ordered: bool,
 }
 
 impl Spot {
@@ -442,6 +453,13 @@ impl Region {
         }
     }
 
+    fn copy_into(&self, r: &Rect, samples: &[f64], out: &mut [f64]) {
+        self.each(r, |y, x0, x1, at| {
+            let to = (y - r.y0) * r.w() + (x0 - r.x0);
+            out[to..to + (x1 - x0)].copy_from_slice(&samples[at..at + (x1 - x0)]);
+        });
+    }
+
     /// The region's sample of pixel `(x, y)`.
     fn index(&self, x: usize, y: usize) -> Option<usize> {
         if y < self.bound.y0 || y >= self.bound.y1 {
@@ -463,7 +481,7 @@ struct Painted {
 }
 
 impl Painted {
-    /// A digital patch owns exactly the painted runs, not the gaps in a
+    /// A digital stroke or compact film click owns the painted runs, not the gaps in a
     /// curved path or any of the surrounding pixels used by the solver.
     fn region(&self) -> Region {
         let bound = self.rect;
@@ -724,6 +742,8 @@ fn groups(laid: &[Laid]) -> Vec<Vec<usize>> {
 #[derive(Clone, Debug)]
 pub struct Patch {
     medium: Medium,
+    /// Ordered patches may overlap; the earlier grouped film patches do not.
+    ordered: bool,
     /// The negative it was made on: width, height, orientation.
     frame: (usize, usize, u16),
     /// The group, in its order.
@@ -867,6 +887,16 @@ impl Medium {
         if self == Medium::Digital {
             return digital::change(film, on, spots, &frame);
         }
+        let split = spots.iter().position(|s| s.ordered).unwrap_or(spots.len());
+        let mut change = Self::grouped(film, on, &spots[..split], frame);
+        if split < spots.len() {
+            speck::append(film, on, &spots[split..], &frame, &mut change);
+        }
+        change
+    }
+
+    fn grouped(film: &Film, on: &[Patch], spots: &[Spot], frame: Frame) -> Change {
+        let (w, h) = film.size();
         let laid: Vec<Laid> = spots.iter().map(|s| Laid::of(s, &frame)).collect();
         let groups = groups(&laid);
         let mut group_of = vec![usize::MAX; spots.len()];
@@ -897,7 +927,8 @@ impl Medium {
         for (g, members) in groups.iter().enumerate() {
             let stays = (0..on.len()).find(|&p| {
                 !kept[p]
-                    && on[p].medium == self
+                    && on[p].medium == Medium::Film
+                    && !on[p].ordered
                     && on[p].stays(&frame, film.planes.len(), spots, members, &beside[g], &paint)
             });
             match stays {
@@ -943,7 +974,7 @@ pub fn lay(film: &mut FilmMut, on: &mut Vec<Patch>, change: Change) -> Vec<Pixel
 /// changing the open picture while a worker is planning the edit.
 struct Work<'a> {
     film: &'a Film<'a>,
-    /// Patches to undo and, for digital replay, earlier strokes to apply.
+    /// Patches to undo and, for ordered replay, earlier strokes to apply.
     under: Vec<&'a Patch>,
     over: Vec<&'a Patch>,
     w: usize,
@@ -976,28 +1007,27 @@ impl<'a> Work<'a> {
 
     /// The samples of `plane` in the window `r`, row by row.
     fn read(&self, plane: usize, r: &Rect) -> Vec<f64> {
+        let mut out = Self::original(self.film, &self.under, plane, r);
+        for patch in &self.over {
+            patch.region.copy_into(r, &patch.over[plane], &mut out);
+        }
+        if let Some(samples) = self.data.get(plane) {
+            self.region.copy_into(r, samples, &mut out);
+        }
+        out
+    }
+
+    fn original(film: &Film, under: &[&Patch], plane: usize, r: &Rect) -> Vec<f64> {
         let rw = r.w();
         let mut out = Vec::with_capacity(rw * r.h());
         for y in r.y0..r.y1 {
-            out.extend_from_slice(&self.film.planes[plane].row(y)[r.x0..r.x1]);
+            out.extend_from_slice(&film.planes[plane].row(y)[r.x0..r.x1]);
         }
-        let mut over = |region: &Region, samples: &[f64]| {
-            region.each(r, |y, x0, x1, at| {
-                let to = (y - r.y0) * rw + (x0 - r.x0);
-                out[to..to + (x1 - x0)].copy_from_slice(&samples[at..at + (x1 - x0)]);
-            });
-        };
         // As in lay(): overlapping strokes come off last to first.
-        for patch in self.under.iter().rev() {
+        for patch in under.iter().rev() {
             if let Some(samples) = patch.under.get(plane) {
-                over(&patch.region, samples);
+                patch.region.copy_into(r, samples, &mut out);
             }
-        }
-        for patch in &self.over {
-            over(&patch.region, &patch.over[plane]);
-        }
-        if let Some(samples) = self.data.get(plane) {
-            over(&self.region, samples);
         }
         out
     }
@@ -1065,6 +1095,7 @@ fn heal_group<'a>(
     }
     Patch {
         medium: Medium::Film,
+        ordered: false,
         frame: frame.key(),
         spots: members.iter().map(|&i| spots[i].clone()).collect(),
         beside: beside.iter().map(|&j| spots[j].clone()).collect(),
@@ -2053,7 +2084,94 @@ mod tests {
         let unit = crate::burn::unit(w, h);
         let points =
             at.iter().map(|&(x, y)| [(x + 0.5 - w as f64 / 2.0) / unit, (y + 0.5 - h as f64 / 2.0) / unit]);
-        Spot { d: d / unit, points: points.collect() }
+        Spot { ordered: false, d: d / unit, points: points.collect() }
+    }
+
+    #[test]
+    fn film_clicks_keep_the_previous_pixels_and_replay_from_the_scan() {
+        let (w, h) = (1200, 168);
+        let scan = film(w, h, 808, |x, y| {
+            let dust = |cx: f64| -0.56 * (-((x - cx).powi(2) + (y - 84.).powi(2)) / 5.).exp();
+            -0.85 + x * 0.0001 + dust(560.) + dust(568.) + dust(576.)
+        });
+        let click = |x| Spot { ordered: true, ..brush(w, h, 19.5, &[(x, 84.)]) };
+        let a = click(560.);
+        let b = click(568.);
+        let c = click(576.);
+        let mut plane = scan.clone();
+        let mut on = vec![];
+        let mut edit = |spots: &[Spot], off: usize, add: usize| {
+            let plan = change(&Film::of_plane(&plane), &on, spots, 1);
+            assert_eq!((plan.off.len(), plan.on.len()), (off, add));
+            lay(&mut FilmMut::of_plane(&mut plane), &mut on, plan);
+            let mut fresh = scan.clone();
+            heal_plane(&mut fresh, spots, 1);
+            assert!(fresh == plane);
+            plane.clone()
+        };
+        let one = edit(std::slice::from_ref(&a), 0, 1);
+        assert!(one.at(560, 84) > scan.at(560, 84));
+        let all = [a.clone(), b.clone(), c.clone()];
+        let three = edit(&all, 0, 2);
+        assert!(three.at(568, 84) > one.at(568, 84));
+        for ((old, first), last) in scan.data.iter().zip(&one.data).zip(&three.data) {
+            if old.to_bits() != first.to_bits() {
+                assert_eq!(first.to_bits(), last.to_bits());
+            }
+        }
+        assert!(edit(&all, 0, 0) == three);
+        assert!(edit(&all[..1], 2, 0) == one);
+        assert!(edit(&all, 0, 2) == three);
+        edit(&[a.clone(), c], 2, 1);
+        let legacy = brush(w, h, 8., &[(560., 84.)]);
+        let saved = edit(std::slice::from_ref(&legacy), 2, 1);
+        let mixed = edit(&[legacy.clone(), b], 0, 1);
+        assert_eq!(mixed.at(560, 84), saved.at(560, 84));
+        assert!(edit(&[legacy], 1, 0) == saved);
+        assert!(edit(&[], 1, 0) == scan);
+    }
+
+    #[test]
+    fn default_film_click_uses_the_widest_fit_but_drags_keep_the_donor() {
+        let (w, h) = (1200, 134);
+        let mut scan = film(w, h, 66, |_, _| -1.);
+        dust(&mut scan, 600., 67., 3.);
+        let repair = |d, path: &[(f64, f64)], ordered| {
+            let mut plane = scan.clone();
+            let spot = Spot { ordered, ..brush(w, h, d, path) };
+            spot.validate().unwrap();
+            heal_plane(&mut plane, &[spot], 1);
+            plane
+        };
+        let path = [(600., 67.), (613., 65.)];
+        let single = &path[..1];
+        let default = repair(24., single, true);
+        assert!(default != scan);
+        assert!(default == repair(23.5, single, true));
+        assert!(repair(14., &path, true) == repair(14., &path, false));
+        assert!(repair(3., single, true) == repair(3., single, false));
+    }
+
+    #[test]
+    fn film_specks_are_bounded_even_at_the_frame_edge() {
+        let (w, h) = (1200, 98);
+        let scan = film(w, h, 232, |x, y| -1. - 0.7 * (-((x - 2.).powi(2) + (y - 1.).powi(2)) / 4.).exp());
+        for d in [4.5, 12., 23.5] {
+            let mut plane = scan.clone();
+            let spot = Spot { ordered: true, ..brush(w, h, d, &[(2.3, 1.1)]) };
+            let painted = Painted::of(&[(2.8, 1.6)], d / 2., w, h).unwrap();
+            heal_plane(&mut plane, &[spot], 1);
+            for (i, v) in plane.data.iter().enumerate() {
+                assert!(v.is_finite());
+                if painted.at(i % w, i / w) == CLEAR {
+                    assert_eq!(v.to_bits(), scan.data[i].to_bits());
+                }
+            }
+        }
+        let mut flat = Plane::from_vec(w, 1, vec![0.5; w]);
+        let spot = Spot { ordered: true, ..brush(w, 1, 15., &[(1199., 0.)]) };
+        assert_eq!(heal_plane(&mut flat, &[spot], 1).pixels, 0);
+        assert!(flat.data.iter().all(|&v| v == 0.5));
     }
 
     #[test]
@@ -2688,7 +2806,7 @@ mod tests {
                             at
                         })
                         .collect();
-                    Spot { d: DIAMETER_LIMIT * (1.0 - rng.uniform()).max(1e-6), points }
+                    Spot { ordered: false, d: DIAMETER_LIMIT * (1.0 - rng.uniform()).max(1e-6), points }
                 })
                 .collect();
             validate(&spots).unwrap();
@@ -2874,20 +2992,20 @@ mod tests {
         let kept = Plane::from_vec(4, 3, (0..12).map(|i| 0.1 + 0.05 * f64::from(i)).collect());
         let mut all = kept.clone();
         let rows = [[-0.6, -0.25], [0.6, -0.25], [0.6, 0.0], [-0.6, 0.0], [-0.6, 0.25], [0.6, 0.25]];
-        let over = Spot { d: DIAMETER_LIMIT, points: rows.to_vec() };
+        let over = Spot { ordered: false, d: DIAMETER_LIMIT, points: rows.to_vec() };
         over.validate().unwrap();
         assert_eq!(heal_plane(&mut all, &[over], 1).pixels, 0);
         assert_eq!(all, kept);
 
         // Off the frame.
         let mut off = film.clone();
-        let far = Spot { d: 0.01, points: vec![[1.5, 1.5]] };
+        let far = Spot { ordered: false, d: 0.01, points: vec![[1.5, 1.5]] };
         far.validate().unwrap();
         assert_eq!(heal_plane(&mut off, &[far], 1), Spotted::default());
         assert_eq!(off, film);
         // No frame at all.
         let mut none = Plane::zeros(0, 0);
-        let spot = Spot { d: DIAMETER_LIMIT, points: vec![[0.0, 0.0]] };
+        let spot = Spot { ordered: false, d: DIAMETER_LIMIT, points: vec![[0.0, 0.0]] };
         assert_eq!(heal_plane(&mut none, &[spot], 1), Spotted::default());
     }
 
@@ -3072,7 +3190,7 @@ mod tests {
 
     #[test]
     fn spots_within_their_limits() {
-        let ok = Spot { d: 0.004, points: vec![[0.1, -0.2]] };
+        let ok = Spot { ordered: false, d: 0.004, points: vec![[0.1, -0.2]] };
         ok.validate().unwrap();
         // It reads from the file as it was written, and a key the reader
         // does not know is refused.
@@ -3082,9 +3200,9 @@ mod tests {
         assert!(serde_json::from_str::<Spot>(r#"{"d":0.004,"points":[[0,0]],"source":[1,2]}"#).is_err());
         assert!(serde_json::from_str::<Spot>(r#"{"d":0.004}"#).is_err());
         for d in [0.0, -0.01, DIAMETER_LIMIT * 1.01, f64::NAN, f64::INFINITY] {
-            assert!(Spot { d, ..ok.clone() }.validate().is_err(), "diameter {d}");
+            assert!(Spot { ordered: false, d, ..ok.clone() }.validate().is_err(), "diameter {d}");
         }
-        Spot { d: DIAMETER_LIMIT, ..ok.clone() }.validate().unwrap();
+        Spot { ordered: false, d: DIAMETER_LIMIT, ..ok.clone() }.validate().unwrap();
         assert!(Spot { points: Vec::new(), ..ok.clone() }.validate().is_err());
         assert!(Spot { points: vec![[0.0, 0.0]; MAX_POINTS + 1], ..ok.clone() }.validate().is_err());
         Spot { points: vec![[0.0, 0.0]; MAX_POINTS], ..ok.clone() }.validate().unwrap();
@@ -3093,7 +3211,7 @@ mod tests {
         }
         validate(&vec![ok.clone(); MAX_SPOTS]).unwrap();
         assert!(validate(&vec![ok.clone(); MAX_SPOTS + 1]).is_err());
-        assert!(validate(&[ok.clone(), Spot { d: 1.0, ..ok }]).is_err());
+        assert!(validate(&[ok.clone(), Spot { ordered: false, d: 1.0, ..ok }]).is_err());
     }
 
     /// The brush is set down at the start of a path, every step along

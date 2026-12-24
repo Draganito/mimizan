@@ -1,0 +1,221 @@
+//! A compact mark on a photographed negative, in transmission before the
+//! mix. Fit its extent independently of the hand, but never extend the
+//! write mask beyond the hand. A normal click reads the unspotted scan;
+//! only a deliberate return to the same pixel works on the live result.
+
+use super::{
+    heal_step, Change, Film, Frame, Laid, Medium, Painted, Patch, Rect, Region, Spot, Spotted, Step, Work,
+    CLEAR,
+};
+
+mod contour;
+mod contrast;
+mod density;
+mod math;
+mod reconstruct;
+mod target;
+
+#[derive(Clone, Copy, Debug)]
+struct Pixel {
+    x: i32,
+    y: i32,
+    value: [f64; 3],
+}
+
+struct Source<'a> {
+    width: i32,
+    height: i32,
+    area: Rect,
+    planes: &'a [Vec<f64>],
+}
+
+impl Source<'_> {
+    fn tile(&self, x: i32, y: i32) -> [Vec<f64>; 3] {
+        // Reflect about the outermost sample, not about the crop boundary.
+        let reflect = |i: i32, len: i32| {
+            if len == 1 {
+                return 0;
+            }
+            let period = 2 * (len - 1);
+            let k = i.rem_euclid(period);
+            k.min(period - k) as usize
+        };
+        let mut tile = std::array::from_fn(|_| vec![0.; 96 * 96]);
+        for j in 0..96 {
+            let row = (reflect(y + j - 48, self.height) - self.area.y0) * self.area.w();
+            for i in 0..96 {
+                let k = row + reflect(x + i - 48, self.width) - self.area.x0;
+                for (out, plane) in tile.iter_mut().zip(self.planes) {
+                    out[(j * 96 + i) as usize] = plane[k];
+                }
+            }
+        }
+        tile
+    }
+}
+
+fn center(frame: &Frame, spot: &Spot) -> Option<(i32, i32)> {
+    let &[[x, y]] = spot.points.as_slice() else { return None };
+    let (x, y) = frame.to_px.apply(x, y);
+    (x >= 0. && x < frame.w as f64 && y >= 0. && y < frame.h as f64).then_some((x as i32, y as i32))
+}
+
+fn changed(patch: &Patch, x: usize, y: usize) -> bool {
+    patch
+        .region
+        .index(x, y)
+        .is_some_and(|k| patch.under.iter().zip(&patch.over).any(|(a, b)| a[k].to_bits() != b[k].to_bits()))
+}
+
+struct Click<'a> {
+    frame: &'a Frame,
+    painted: &'a Painted,
+    point: (i32, i32),
+    diameter: f64,
+}
+
+impl Click<'_> {
+    fn heal(&self, work: &mut Work, on: &[Patch], previous: &[&Patch]) -> Spotted {
+        let (x, y) = self.point;
+        // 48 for the analysis tile + the peak search, alternative centre
+        // and final anchor. Keep the full frame's coordinate system.
+        let area = self.painted.rect.grown(80, work.w, work.h);
+        let same = |p: &Patch| p.spots.len() == 1 && center(self.frame, &p.spots[0]) == Some(self.point);
+        let revisit = previous.iter().any(|p| same(p));
+        let original: Vec<_> = on.iter().filter(|p| p.region.bound.meets(&area)).collect();
+        let planes: Vec<_> =
+            (0..work.planes())
+                .map(|i| {
+                    if revisit {
+                        work.read(i, &area)
+                    } else {
+                        Work::original(work.film, &original, i, &area)
+                    }
+                })
+                .collect();
+        let source = Source { width: work.w as i32, height: work.h as i32, area, planes: &planes };
+        let Some(pixels) = target::propose(&source, x, y, self.diameter) else { return Spotted::default() };
+        let mut count = 0;
+        for pixel in pixels {
+            let (i, j) = (pixel.x as usize, pixel.y as usize);
+            if self.painted.at(i, j) == CLEAR || !pixel.value.iter().all(|v| v.is_finite()) {
+                continue;
+            }
+            // Ownership is per changed pixel, never the bounding box or
+            // the whole ring. This leaves the weaker neighbour editable.
+            if previous.iter().any(|p| changed(p, i, j) && !same(p)) {
+                continue;
+            }
+            for (plane, value) in pixel.value.into_iter().take(work.planes()).enumerate() {
+                work.set(plane, i, j, value);
+            }
+            count += 1;
+        }
+        Spotted { moved: usize::from(count > 0), closed: 0, pixels: count }
+    }
+}
+
+/// `change` already contains the edits to the legacy grouped prefix and
+/// removes the entire previous ordered suffix. If that prefix is intact,
+/// keep the common strokes too: no refitting while the user keeps painting.
+pub(super) fn append(film: &Film, on: &[Patch], spots: &[Spot], frame: &Frame, change: &mut Change) {
+    let first = on.iter().position(|p| p.ordered).unwrap_or(on.len());
+    let reuse = change.on.is_empty() && change.off.first().is_none_or(|&i| i >= first);
+    let mut keep = first;
+    let mut removed = vec![false; on.len()];
+    for &i in &change.off {
+        removed[i] = true;
+    }
+    for spot in spots {
+        if reuse
+            && change.on.is_empty()
+            && on.get(keep).is_some_and(|p| {
+                p.medium == Medium::Film
+                    && p.frame == frame.key()
+                    && p.under.len() == film.planes.len()
+                    && p.spots == std::slice::from_ref(spot)
+            })
+        {
+            removed[keep] = false;
+            keep += 1;
+            continue;
+        }
+        let laid = Laid::of(spot, frame);
+        let Some(mut painted) = Painted::of(&laid.path, laid.r, frame.w, frame.h) else { continue };
+        let d = 2. * laid.r;
+        // The window starts at 24 px. Fit that circle with the widest
+        // calibrated model, never extrapolate. Allow for the round trip
+        // through the normalised recipe unit at both ends of the range.
+        let point = center(frame, spot).filter(|_| spot.ordered && (4.5 - 1e-10..=24. + 1e-10).contains(&d));
+        let bound = laid.bound.unwrap_or(painted.rect);
+        let area = bound.grown(laid.reach.max(80), frame.w, frame.h);
+        let mut under = Vec::new();
+        let mut previous = Vec::new();
+        for (p, &off) in on.iter().zip(&removed) {
+            if p.region.bound.meets(&area) {
+                if off {
+                    under.push(p)
+                } else {
+                    previous.push(p)
+                }
+            }
+        }
+        let over: Vec<_> = change.on.iter().filter(|p| p.region.bound.meets(&area)).collect();
+        previous.extend_from_slice(&over);
+        let region = if point.is_some() {
+            painted.region()
+        } else {
+            Region::of(&laid.near).expect("painted stroke has a window")
+        };
+        let mut work = Work::new(film, under, over, region);
+        let was = work.data.clone();
+        let did = if let Some(point) = point {
+            Click { frame, painted: &painted, point, diameter: d.clamp(4.5, 23.5) }
+                .heal(&mut work, on, &previous)
+        } else {
+            // Scratches and broad marks still use the original film donor
+            // and seam. A seam must not spill into a previous correction.
+            let mut did = Spotted::default();
+            let mut looked = Vec::new();
+            for &(x, y) in &laid.stops {
+                match heal_step(&mut work, x, y, laid.rh, &mut painted, &[], &[], &[], &mut looked) {
+                    Step::Nothing => {}
+                    Step::Moved(n) => {
+                        did.moved += 1;
+                        did.pixels += n;
+                    }
+                    Step::Closed(n) => {
+                        did.closed += 1;
+                        did.pixels += n;
+                    }
+                }
+            }
+            for p in previous {
+                work.region.each(&p.region.bound, |y, left, right, at| {
+                    for x in left..right {
+                        if painted.at(x, y) == CLEAR && changed(p, x, y) {
+                            let i = at + x - left;
+                            for (a, b) in work.data.iter_mut().zip(&was) {
+                                a[i] = b[i];
+                            }
+                        }
+                    }
+                });
+            }
+            did
+        };
+        change.on.push(Patch {
+            medium: Medium::Film,
+            ordered: true,
+            frame: frame.key(),
+            spots: vec![spot.clone()],
+            beside: Vec::new(),
+            looked: Vec::new(),
+            region: work.region,
+            under: was,
+            over: work.data,
+            did,
+        });
+    }
+    change.off.retain(|&i| removed[i]);
+}

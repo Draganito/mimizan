@@ -959,6 +959,7 @@ mod tests {
         // The brush, fifteen pixels wide, set down on the dust.
         let unit = w as f64;
         let spot = Spot {
+            ordered: false,
             d: 15.0 / unit,
             points: vec![[(dx as f64 + 0.5 - 400.0) / unit, (dy as f64 + 0.5 - 300.0) / unit]],
         };
@@ -1004,8 +1005,10 @@ mod tests {
             }
         }
         // A spot that is out of its limits is refused before a pixel is touched.
-        let p =
-            NegativeParams { spots: vec![Spot { d: 0.5, points: vec![[0.0, 0.0]] }], ..Default::default() };
+        let p = NegativeParams {
+            spots: vec![Spot { ordered: false, d: 0.5, points: vec![[0.0, 0.0]] }],
+            ..Default::default()
+        };
         assert!(negative_from_frame(&frame(SensorKind::Mono), &p, 0).is_err());
     }
 
@@ -1031,8 +1034,8 @@ mod tests {
             let plain = negative_from_frame(&frame, &p, 0).unwrap();
             let mut expected = plain.separation.unwrap();
             p.spots = vec![
-                Spot { d: 0.004, points: vec![[0., 0.]] },
-                Spot { d: 0.002, points: vec![[0.1, -0.1], [0.11, -0.09]] },
+                Spot { ordered: false, d: 0.004, points: vec![[0., 0.]] },
+                Spot { ordered: false, d: 0.002, points: vec![[0.1, -0.1], [0.11, -0.09]] },
             ];
             let did = spot::heal_separation(&mut expected, &p.spots, plain.orientation);
             assert!(did.moved > 0);

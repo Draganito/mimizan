@@ -3714,7 +3714,8 @@ impl App {
             }
             let back = (4 - self.rotation() % 4) % 4;
             let points = path.into_iter().map(|p| turned_point(p, back)).collect();
-            self.edit.recipe.spots.push(Spot { d, points });
+            let ordered = self.session.as_ref().is_some_and(|s| s.negative.info.film.is_some());
+            self.edit.recipe.spots.push(Spot { d, points, ordered });
         }
     }
 

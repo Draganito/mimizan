@@ -1170,12 +1170,31 @@ gone under every filter, on every paper and in every crop (`spots` in
 the recipe; in the window, the *Spotting* brush). A spot is the brush set
 down once or drawn along a path: a diameter, at most 0.02 of the long
 side, and points on the upright negative in the coordinates of the
-strokes (§6.6). Nothing is detected: a place is spotted because it was
+strokes (§6.6). No frame is searched for dust: a place is spotted because it was
 painted. The development chooses the method. A photographed film
 negative (§6.7) has the grain of a film; a digital picture has a
 different brush behind the same ring. Neither changes the raw file.
 
-**Film negative.** What was painted is replaced by film of the same frame, and the hand
+**A single speck on film.** For one click 4.5 to 24 sensor pixels
+across, the ring limits the repair; it is not the outline of the dust.
+The widest fit is 23.5 pixels across, also for the default 24-pixel ring.
+The brush looks for a nearby peak of either sign in optical density at
+five scales. On a 32 × 32 patch it fits a soft ellipse against the
+spectrum of the grain measured around it. The three colour channels
+give a second estimate of the contrast common to them. Where the
+film still shows through, the brush can subtract density; where detail
+is lost it can borrow structure and grain. It can also leave the
+picture alone. A second fit sized to the peak is used only if the two
+corrections agree in sign and shape and stay close to that peak.
+
+The fit reads the original scan. Neighbouring peaks limit which samples
+belong to the speck. Of those, only samples inside the painted circle
+not already corrected by another click may change. Clicking the same
+sensor pixel again works on the current picture. If two corrections
+would claim the same sample, the first has it: reversing their order
+can give a different picture.
+
+**Paths and other diameters on film.** What was painted is replaced by film of the same frame, and the hand
 does not choose it. The ring of film around the painted place is
 compared, as densities (the logarithm of the luminance, in which the
 grain of a film is of one size in its thin and its dense parts), with
@@ -1205,14 +1224,13 @@ decided on the luminance, and the
 same film is then moved in all three planes of the separation: a spot
 does not depend on the mix, the plate or the lamps.
 
-Spots whose windows touch (the hole with its ring) are done in their
-order, each on what the earlier ones left; spots that lie apart are each
-done on the film as photographed. What any spot painted is dust and is
-never a source, so the dust of one spot is not moved into another.
-There is no chance in it: the same spots on the same negative give the
-same samples, and a spot added or taken away in the window leaves the
-negative that a development with that list makes, sample for sample.
-The description counts them (`spots`).
+These strokes run in order. The join may not change an earlier repair
+outside the new stroke. Film spots already saved by 0.99.36 or earlier
+retain the old method: neighbouring spots are solved together, and
+everything painted in the group is excluded as a source. New film
+strokes carry `"ordered": true` in the recipe and follow the older
+groups without refitting them. Earlier versions reject that new field.
+The description counts the strokes (`spots`).
 
 Those samples are film from elsewhere in the frame, scaled. A place with no
 film within reach, a frame smaller than the reach or painted all over,
@@ -1533,7 +1551,8 @@ The means of the other eleven are not in this record.
 - Adobe DNG Converter 18.7 was measured on the pictures as they stand,
   through the same mosaic DNG as libraw and RawTherapee. Enhance in
   Lightroom and Camera Raw was not.
-- On film, Spotting (§6.8) finds film whose surroundings agree with the ring
+- On film, a small click can miss weak dust or mistake detail for dust.
+  For longer strokes, Spotting (§6.8) finds film whose surroundings agree with the ring
   around the dust. On an irregular texture that has no like place within
   reach, the film moved in is the nearest match and can be seen for what
   it is; a thin line that bends under the dust is continued straight or
