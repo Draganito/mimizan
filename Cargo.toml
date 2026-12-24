@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.99.35"
+version = "0.99.36"
 edition = "2021"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/Draganito/mimizan"
