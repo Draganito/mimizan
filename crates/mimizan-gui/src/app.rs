@@ -9235,10 +9235,7 @@ impl App {
         }
     }
 
-    fn strip_panel(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(2.0);
-        self.strip_bar(ui);
-        ui.add_space(2.0);
+    fn prepare_frames(&mut self) {
         // Subfolder counts arriving from the background.
         if let Some(rx) = &self.dir_counts {
             while let Ok((generation, path, n)) = rx.try_recv() {
@@ -9258,6 +9255,47 @@ impl App {
             self.strip_look = (plate, negative);
             self.strip_textures_drop();
         }
+    }
+
+    fn request_frames(&mut self, mut wanted: Vec<(f32, usize)>, bad_thumbs: Vec<String>) {
+        let Some(folder) = &self.folder else { return };
+        let generation = folder.generation;
+        wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // Compared without allocating; the list is rebuilt only when it
+        // changed, or when this listing has not sent one yet.
+        if thumbnail_list_due(
+            wanted.iter().map(|(_, i)| folder.entries[*i].path.as_path()),
+            &self.last_wanted,
+            self.listing_unsent,
+        ) {
+            let jobs: Vec<ThumbJob> = wanted
+                .iter()
+                .map(|(_, i)| {
+                    let e = &folder.entries[*i];
+                    ThumbJob {
+                        generation,
+                        path: e.path.clone(),
+                        size: e.size,
+                        modified: e.modified,
+                        ask: e.ask,
+                    }
+                })
+                .collect();
+            self.last_wanted = jobs.iter().map(|j| j.path.clone()).collect();
+            self.listing_unsent = false;
+            self.thumbs.want(jobs);
+        }
+        if !bad_thumbs.is_empty() {
+            self.log(format!("thumbnail was the wrong size: {}", bad_thumbs.join(", ")));
+        }
+    }
+
+    fn strip_panel(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(2.0);
+        self.strip_bar(ui);
+        ui.add_space(2.0);
+        self.prepare_frames();
+        let (plate, negative) = self.strip_look;
         let Some(folder) = &mut self.folder else {
             // The panel keeps the height it was given. While a folder is
             // being read the line is one short sentence, and that would
@@ -9296,7 +9334,6 @@ impl App {
         // (distance from the viewport centre, index) of tiles that still
         // need a thumbnail; visible ones first, then two screens around.
         let mut wanted: Vec<(f32, usize)> = Vec::new();
-        let ctx = ui.ctx().clone();
         // Askings are handed out while the tiles are borrowed, and written
         // back when the strip is done with them.
         let mut asks = folder.asks;
@@ -9425,173 +9462,14 @@ impl App {
                 }
                 let e = &mut folder.entries[k - n_dirs];
                 let is_current = current.as_deref() == Some(e.path.as_path());
-                if e.texture.is_none() {
-                    let bad = e.thumb.as_ref().is_some_and(|t| {
-                        let n = t.width.saturating_mul(t.height);
-                        t.width == 0 || t.height == 0 || t.gray.len() != n || t.rgb.len() != 3 * n
-                    });
-                    if bad {
-                        // Same failure as the 1:1 window: from_gray closes
-                        // the process. Drop the buffer so the next frame
-                        // does not try again.
-                        bad_thumbs.push(e.name.clone());
-                        e.thumb = None;
-                        e.state = ThumbState::Failed;
-                    } else if let Some(t) = &e.thumb {
-                        let size = [t.width, t.height];
-                        let img = match (plate, negative) {
-                            (true, false) => ColorImage::from_rgb(size, &t.rgb),
-                            (true, true) => {
-                                let inv: Vec<u8> = t.rgb.iter().map(|&v| 255 - v).collect();
-                                ColorImage::from_rgb(size, &inv)
-                            }
-                            (false, true) => {
-                                ColorImage::from_gray_iter(size, t.gray.iter().map(|&g| 255 - g))
-                            }
-                            (false, false) => ColorImage::from_gray(size, &t.gray),
-                        };
-                        e.texture = Some(ctx.load_texture(
-                            format!("thumb-{generation}-{}-{}{}", k - n_dirs, plate as u8, negative as u8),
-                            img,
-                            TextureOptions::LINEAR,
-                        ));
-                    }
-                }
-                let painter = ui.painter();
-                let vis = ui.visuals();
-                painter.rect_filled(rect, 0.0, FILM_BASE);
-                // Perforation above and below the frame.
-                draw_perforation(painter, Rect::from_min_size(rect.min, Vec2::new(tile_w, PERF_H)));
-                draw_perforation(
-                    painter,
-                    Rect::from_min_size(
-                        Pos2::new(rect.left(), rect.top() + PERF_H + img_h),
-                        Vec2::new(tile_w, PERF_H),
-                    ),
-                );
-                let frame = Rect::from_min_size(
-                    Pos2::new(rect.left(), rect.top() + PERF_H),
-                    Vec2::new(tile_w, img_h),
-                );
-                let img_rect = frame.shrink2(Vec2::new(5.0, 2.0));
-                if resp.hovered() && !is_current {
-                    painter.rect_filled(frame, 0.0, Color32::from_white_alpha(10));
-                }
-                match &e.texture {
-                    Some(tex) => {
-                        let [w, h] = tex.size();
-                        let scale = (img_rect.width() / w as f32).min(img_rect.height() / h as f32);
-                        let size = Vec2::new(w as f32 * scale, h as f32 * scale);
-                        let r = Rect::from_center_size(img_rect.center(), size);
-                        painter.image(
-                            tex.id(),
-                            r,
-                            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                            Color32::WHITE,
-                        );
-                    }
-                    None => {
-                        let (txt, col) = match e.state {
-                            ThumbState::Failed => ("?", vis.warn_fg_color),
-                            _ => ("…", vis.weak_text_color()),
-                        };
-                        painter.text(
-                            img_rect.center(),
-                            egui::Align2::CENTER_CENTER,
-                            txt,
-                            egui::FontId::proportional(22.0),
-                            col,
-                        );
-                    }
-                }
-                // Frame separator.
-                painter.line_segment(
-                    [rect.right_top(), rect.right_bottom()],
-                    egui::Stroke::new(1.0, Color32::from_white_alpha(8)),
-                );
-                if is_current {
-                    painter.rect_stroke(
-                        frame.shrink(1.0),
-                        2.0,
-                        egui::Stroke::new(2.0, Color32::from_rgb(255, 170, 60)),
-                        egui::StrokeKind::Inside,
-                    );
-                }
-                // Edge print: the name in the film's orange.
-                let label_pos = Pos2::new(rect.center().x, rect.max.y - EDGE_H * 0.5);
-                let name = truncate_middle(&e.name, (tile_w / 7.5) as usize);
-                painter.text(
-                    label_pos,
-                    egui::Align2::CENTER_CENTER,
-                    name,
-                    egui::FontId::proportional(11.0),
-                    if is_current {
-                        Color32::from_rgb(255, 190, 90)
-                    } else {
-                        Color32::from_rgb(170, 130, 70)
-                    },
-                );
-                let resp = resp.on_hover_ui(|ui| {
-                    ui.label(RichText::new(&e.name).strong());
-                    if let Some(m) = &e.meta {
-                        ui.label(format!("{} {}", m.make.trim(), m.model.trim()));
-                        let ex = m.exposure.summary();
-                        if !ex.is_empty() {
-                            ui.label(ex);
-                        }
-                        if let Some(d) = &m.exposure.captured {
-                            ui.label(d.replacen(':', "-", 2));
-                        }
-                        ui.label(
-                            RichText::new(format!(
-                                "{} x {} px, {:.1} MB",
-                                m.width,
-                                m.height,
-                                e.size as f64 / 1e6
-                            ))
-                            .weak(),
-                        );
-                    } else {
-                        ui.label(RichText::new(format!("{:.1} MB", e.size as f64 / 1e6)).weak());
-                    }
-                    if !idle {
-                        ui.label(RichText::new("busy — wait for the current file").weak());
-                    }
-                });
+                let resp = paint_frame(ui, e, rect, resp, is_current, (plate, negative), &mut bad_thumbs);
                 if resp.clicked() && idle && !is_current {
                     clicked = Some(e.path.clone());
                 }
             }
         });
         folder.asks = asks;
-        wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
-        // Compared without allocating; the list is rebuilt only when it
-        // changed, or when this listing has not sent one yet.
-        if thumbnail_list_due(
-            wanted.iter().map(|(_, i)| folder.entries[*i].path.as_path()),
-            &self.last_wanted,
-            self.listing_unsent,
-        ) {
-            let jobs: Vec<ThumbJob> = wanted
-                .iter()
-                .map(|(_, i)| {
-                    let e = &folder.entries[*i];
-                    ThumbJob {
-                        generation,
-                        path: e.path.clone(),
-                        size: e.size,
-                        modified: e.modified,
-                        ask: e.ask,
-                    }
-                })
-                .collect();
-            self.last_wanted = jobs.iter().map(|j| j.path.clone()).collect();
-            self.listing_unsent = false;
-            self.thumbs.want(jobs);
-        }
-        if !bad_thumbs.is_empty() {
-            self.log(format!("thumbnail was the wrong size: {}", bad_thumbs.join(", ")));
-        }
+        self.request_frames(wanted, bad_thumbs);
         if let Some(p) = clicked {
             self.open(p);
         }
@@ -9599,6 +9477,123 @@ impl App {
             self.set_folder(&p);
         }
     }
+}
+
+/// Both the horizontal strip and the contact sheet use the same cached frame.
+fn paint_frame(
+    ui: &egui::Ui,
+    e: &mut browser::Entry,
+    rect: Rect,
+    resp: egui::Response,
+    is_current: bool,
+    (plate, negative): (bool, bool),
+    bad_thumbs: &mut Vec<String>,
+) -> egui::Response {
+    let tile_w = rect.width();
+    let img_h = (rect.height() - 2.0 * PERF_H - EDGE_H).max(30.0);
+    if e.texture.is_none() {
+        let bad = e.thumb.as_ref().is_some_and(|t| {
+            let n = t.width.saturating_mul(t.height);
+            t.width == 0 || t.height == 0 || t.gray.len() != n || t.rgb.len() != 3 * n
+        });
+        if bad {
+            // Same failure as the 1:1 window: from_gray closes
+            // the process. Drop the buffer so the next frame
+            // does not try again.
+            bad_thumbs.push(e.name.clone());
+            e.thumb = None;
+            e.state = ThumbState::Failed;
+        } else if let Some(t) = &e.thumb {
+            let size = [t.width, t.height];
+            let img = match (plate, negative) {
+                (true, false) => ColorImage::from_rgb(size, &t.rgb),
+                (true, true) => {
+                    let inv: Vec<u8> = t.rgb.iter().map(|&v| 255 - v).collect();
+                    ColorImage::from_rgb(size, &inv)
+                }
+                (false, true) => ColorImage::from_gray_iter(size, t.gray.iter().map(|&g| 255 - g)),
+                (false, false) => ColorImage::from_gray(size, &t.gray),
+            };
+            e.texture = Some(ui.ctx().load_texture(format!("thumb-{}", e.name), img, TextureOptions::LINEAR));
+        }
+    }
+    let painter = ui.painter();
+    let vis = ui.visuals();
+    painter.rect_filled(rect, 0.0, FILM_BASE);
+    // Perforation above and below the frame.
+    draw_perforation(painter, Rect::from_min_size(rect.min, Vec2::new(tile_w, PERF_H)));
+    draw_perforation(
+        painter,
+        Rect::from_min_size(Pos2::new(rect.left(), rect.top() + PERF_H + img_h), Vec2::new(tile_w, PERF_H)),
+    );
+    let frame = Rect::from_min_size(Pos2::new(rect.left(), rect.top() + PERF_H), Vec2::new(tile_w, img_h));
+    let img_rect = frame.shrink2(Vec2::new(5.0, 2.0));
+    if resp.hovered() && !is_current {
+        painter.rect_filled(frame, 0.0, Color32::from_white_alpha(10));
+    }
+    match &e.texture {
+        Some(tex) => {
+            let [w, h] = tex.size();
+            let scale = (img_rect.width() / w as f32).min(img_rect.height() / h as f32);
+            let size = Vec2::new(w as f32 * scale, h as f32 * scale);
+            let r = Rect::from_center_size(img_rect.center(), size);
+            painter.image(tex.id(), r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+        }
+        None => {
+            let (txt, col) = match e.state {
+                ThumbState::Failed => ("?", vis.warn_fg_color),
+                _ => ("…", vis.weak_text_color()),
+            };
+            painter.text(
+                img_rect.center(),
+                egui::Align2::CENTER_CENTER,
+                txt,
+                egui::FontId::proportional(22.0),
+                col,
+            );
+        }
+    }
+    // Frame separator.
+    painter.line_segment(
+        [rect.right_top(), rect.right_bottom()],
+        egui::Stroke::new(1.0, Color32::from_white_alpha(8)),
+    );
+    if is_current {
+        painter.rect_stroke(
+            frame.shrink(1.0),
+            2.0,
+            egui::Stroke::new(2.0, Color32::from_rgb(255, 170, 60)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    // Edge print: the name in the film's orange.
+    let label_pos = Pos2::new(rect.center().x, rect.max.y - EDGE_H * 0.5);
+    let name = truncate_middle(&e.name, (tile_w / 7.5) as usize);
+    painter.text(
+        label_pos,
+        egui::Align2::CENTER_CENTER,
+        name,
+        egui::FontId::proportional(11.0),
+        if is_current { Color32::from_rgb(255, 190, 90) } else { Color32::from_rgb(170, 130, 70) },
+    );
+    resp.on_hover_ui(|ui| {
+        ui.label(RichText::new(&e.name).strong());
+        if let Some(m) = &e.meta {
+            ui.label(format!("{} {}", m.make.trim(), m.model.trim()));
+            let ex = m.exposure.summary();
+            if !ex.is_empty() {
+                ui.label(ex);
+            }
+            if let Some(d) = &m.exposure.captured {
+                ui.label(d.replacen(':', "-", 2));
+            }
+            ui.label(
+                RichText::new(format!("{} x {} px, {:.1} MB", m.width, m.height, e.size as f64 / 1e6)).weak(),
+            );
+        } else {
+            ui.label(RichText::new(format!("{:.1} MB", e.size as f64 / 1e6)).weak());
+        }
+    })
 }
 
 /// Whether the strip sends this thumbnail list.
