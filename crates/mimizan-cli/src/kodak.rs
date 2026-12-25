@@ -475,7 +475,7 @@ fn pathdiff(target: &Path, base: &Path) -> PathBuf {
 /// Mean of the values, `None` of an empty sequence.
 fn mean(vals: impl Iterator<Item = f64>) -> Option<f64> {
     let (sum, n) = vals.fold((0.0, 0usize), |(s, n), v| (s + v, n + 1));
-    (n > 0).then(|| sum / n as f64)
+    (n > 0).then_some(sum / n as f64)
 }
 
 fn fmt(v: Option<f64>, prec: usize) -> String {

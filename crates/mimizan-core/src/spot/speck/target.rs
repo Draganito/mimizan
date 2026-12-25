@@ -284,7 +284,7 @@ fn centroid(
         signed += v * w;
     }
     let sign = if signed == 0.0 { 0.0 } else { signed.signum() };
-    (total > 0.0 && (total >= 1e-10 || clip.is_none())).then(|| (x / total, y / total, sign))
+    (total > 0.0 && (total >= 1e-10 || clip.is_none())).then_some((x / total, y / total, sign))
 }
 
 fn error(changes: &[Change], at: Point) -> f64 {
