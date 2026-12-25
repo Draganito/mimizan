@@ -50,6 +50,7 @@ const BAR: Color32 = Color32::from_gray(60);
 #[derive(Clone, Copy)]
 pub enum Icon {
     FilmStrip,
+    ContactSheet,
     /// A quarter turn, clockwise.
     Turn,
     Crop,
@@ -250,6 +251,13 @@ fn paint_icon(painter: &Painter, at: Pos2, icon: Icon, ink: Color32) {
             line(&[(4.5, 2.5), (4.5, 11.5)]);
             line(&[(9.5, 2.5), (9.5, 11.5)]);
         }
+        Icon::ContactSheet => {
+            for x in [1.0, 8.5] {
+                for y in [1.0, 8.5] {
+                    line(&[(x, y), (x + 4.5, y), (x + 4.5, y + 4.5), (x, y + 4.5), (x, y)]);
+                }
+            }
+        }
         Icon::Turn => {
             line(&arc((7.0, 7.0), 4.5, 0.0, 312.0));
             line(&[(10.3, 1.4), (10.3, 3.9), (7.8, 3.9)]);
@@ -392,6 +400,7 @@ mod tests {
             // Every icon, in every look that carries one.
             for icon in [
                 Icon::FilmStrip,
+                Icon::ContactSheet,
                 Icon::Turn,
                 Icon::Crop,
                 Icon::Dodge,

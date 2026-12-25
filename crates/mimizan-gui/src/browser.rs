@@ -440,13 +440,13 @@ fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 
 /// `$XDG_CACHE_HOME/mimizan/thumbs`, `%LOCALAPPDATA%/mimizan/thumbs`, or
 /// `~/.cache/mimizan/thumbs`.
-fn cache_dir() -> Option<PathBuf> {
+pub(crate) fn cache_dir() -> Option<PathBuf> {
     Some(mimizan_core::home::cache_dir()?.join("thumbs"))
 }
 
 /// FNV-1a over path, size and modification time: a renamed or re-saved
 /// file gets a new picture.
-fn cache_key(path: &Path, size: u64, modified: SystemTime) -> String {
+pub(crate) fn cache_key(path: &Path, size: u64, modified: SystemTime) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     let mut feed = |bytes: &[u8]| {
         for b in bytes {

@@ -3,6 +3,9 @@
 //! Enlarger below). Nothing here changes pixels; it only chooses
 //! parameters and hands them to the workers.
 
+mod contact;
+mod sheet_index;
+
 use crate::browser::{self, ExportFormat, Folder, Persisted, Ruler, Sort, ThumbJob, ThumbState, Thumbs};
 use crate::brush::{self, Brush, Hit, Tool};
 use crate::cpu::{CpuMeter, CpuView};
@@ -1011,6 +1014,7 @@ pub struct App {
     /// when its listing is ready. Cloning it does not keep the window.
     ctx: egui::Context,
     folder: Option<Folder>,
+    contact: contact::Sheet,
     folder_generation: u64,
     /// The path last asked for. The bar names it while the listing is on
     /// its way, and an open in it does not ask again. It is not the folder
@@ -1502,6 +1506,7 @@ impl App {
             redevelop: None,
             ctx: cc.egui_ctx.clone(),
             folder: None,
+            contact: contact::Sheet::default(),
             folder_generation: 0,
             folder_asked: None,
             folder_stored: persisted.folder.clone(),
@@ -2054,6 +2059,7 @@ impl App {
                 self.last_wanted.clear();
                 self.listing_unsent = true;
                 self.folder_stored = Some(f.path.clone());
+                self.contact.new_listing(&f);
                 self.folder = Some(f);
                 self.persist();
                 if std::mem::take(&mut self.shared_recipe_owed) {
@@ -4865,7 +4871,13 @@ impl App {
         self.poll_peak();
         for r in self.thumbs.poll() {
             if let Some(f) = &mut self.folder {
+                let path = r.path.clone();
                 f.take_thumb(r);
+                if self.contact.open {
+                    if let Some(i) = f.index_of(&path) {
+                        self.contact.index.note_meta(&f.entries[i]);
+                    }
+                }
             }
         }
         for mut r in self.preview.poll() {
@@ -9033,6 +9045,9 @@ impl App {
         if b {
             self.toggle_strip();
         }
+        if ctx.input(|i| i.modifiers.is_none() && i.key_pressed(egui::Key::G)) {
+            self.contact.open = true;
+        }
         if left {
             self.open_neighbour(-1);
         }
@@ -9103,6 +9118,14 @@ impl App {
         let scanning = false;
         let mut menu_open = false;
         ui.horizontal(|ui| {
+            if !self.contact.open
+                && ui
+                    .add(Chip::action("Contact sheet").icon(Icon::ContactSheet).height(21.0))
+                    .on_hover_text("Browse, select and print several frames (G)")
+                    .clicked()
+            {
+                self.contact.open = true;
+            }
             #[cfg(target_os = "macos")]
             if ui.small_button("Open").on_hover_text("Choose a folder of negatives").clicked() {
                 choose = true;
@@ -9180,7 +9203,7 @@ impl App {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("×").on_hover_text("Hide the strip (B)").clicked() {
+                if !self.contact.open && ui.small_button("×").on_hover_text("Hide the strip (B)").clicked() {
                     self.toggle_strip();
                 }
                 let plate = self.plate_process();
@@ -9212,6 +9235,7 @@ impl App {
                     if let Some(f) = &mut self.folder {
                         f.resort(sort);
                     }
+                    self.contact.index.invalidate();
                     self.last_wanted.clear();
                     self.scroll_to_selected = true;
                     self.persist();
@@ -9732,6 +9756,11 @@ impl eframe::App for App {
         self.refresh_plate();
         self.handle_dialog(&ctx);
 
+        if self.contact.open {
+            self.contact_sheet(ui);
+            self.finish_frame(&ctx);
+            return;
+        }
         egui::Panel::top("toolbar").show(ui, |ui| {
             ui.add_space(2.0);
             self.toolbar(ui);
@@ -9795,12 +9824,18 @@ impl eframe::App for App {
             self.start_peak_tune(&ctx);
         }
         self.strip_keys(&ctx);
-        self.save_prompt(&ctx);
-        self.replace_prompt(&ctx);
-        self.unlock.show(&ctx);
+        self.finish_frame(&ctx);
+    }
+}
+
+impl App {
+    fn finish_frame(&mut self, ctx: &egui::Context) {
+        self.save_prompt(ctx);
+        self.replace_prompt(ctx);
+        self.unlock.show(ctx);
         // For the keys of the next frame.
-        self.typing = text_edit_focused(&ctx);
-        self.list_open = egui::Popup::is_any_open(&ctx);
+        self.typing = text_edit_focused(ctx);
+        self.list_open = egui::Popup::is_any_open(ctx);
         self.settle_xtrans(ctx.input(|i| i.pointer.any_down()));
         self.flush_settings(ctx.input(|i| i.pointer.any_down()));
     }
