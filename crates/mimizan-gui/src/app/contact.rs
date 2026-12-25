@@ -3,6 +3,7 @@
 mod batch;
 mod compare;
 mod grid;
+mod proofs;
 mod selection;
 
 use super::*;
@@ -32,6 +33,7 @@ pub(super) struct Sheet {
     filter: Filter,
     selection: Selection,
     columns: usize,
+    fitted_columns: usize,
     reverse: bool,
     by_rating: bool,
     reset_scroll: bool,
@@ -40,11 +42,14 @@ pub(super) struct Sheet {
     note: String,
     batch: batch::State,
     comparison: Option<compare::Comparison>,
+    pub prints: bool,
+    proofs: Option<proofs::Proofs>,
 }
 
 impl Sheet {
     pub fn new_listing(&mut self, f: &Folder) {
         self.index.invalidate();
+        self.proofs = None;
         if self.directory != f.path {
             self.directory = f.path.clone();
             self.selection.clear();
@@ -62,7 +67,7 @@ impl Sheet {
     fn header(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
             if ui
-                .add(Chip::toggle("Contact sheet", true).icon(Icon::ContactSheet))
+                .add(Chip::action("Darkroom").icon(Icon::ContactSheet))
                 .on_hover_text("Return to the darkroom (G)")
                 .clicked()
             {
@@ -136,6 +141,9 @@ impl Sheet {
             ui.toggle_value(&mut self.by_rating, "Top rated")
                 .on_hover_text("Sort by rating, then the strip's order");
             ui.toggle_value(&mut self.reverse, "Reverse").on_hover_text("Reverse the order of the sheet");
+            toolbar::sep(ui);
+            ui.toggle_value(&mut self.prints, "Print previews")
+                .on_hover_text("Develop visible frames using their recipes. Slower than strip thumbnails.");
         });
     }
 
@@ -287,8 +295,12 @@ impl Sheet {
                 self.selection.select_all(order, folder);
                 return;
             }
-            if i.zoom_delta() != 1.0 {
-                self.zoom(if i.zoom_delta() > 1.0 { -1 } else { 1 }, folder, order);
+            for event in &i.events {
+                if let egui::Event::MouseWheel { modifiers, delta, .. } = event {
+                    if modifiers.command && delta.y != 0.0 {
+                        self.zoom(if delta.y > 0.0 { -1 } else { 1 }, folder, order);
+                    }
+                }
             }
             if !i.modifiers.is_none() && !i.modifiers.shift_only() {
                 return;
@@ -385,7 +397,7 @@ impl App {
                     && !self.list_open
                     && !egui::Popup::is_any_open(&ctx)
                 {
-                    let cols = self.contact.columns.min((ui.available_width() / 106.) as usize).max(1);
+                    let cols = self.contact.fitted_columns.max(1);
                     self.contact.keys(&ctx, folder, &order, cols);
                 }
             } else if !self.keys_are_taken(&ctx)
@@ -409,22 +421,49 @@ impl App {
                 toolbar::note(ui,info).on_hover_text(info);
             });
         });
+        if !self.contact.prints || self.contact.running() || self.busy.is_some() || self.spots_unsettled() {
+            self.contact.proofs = None;
+        } else if self.contact.proofs.is_none() {
+            match proofs::Proofs::new(self, 480) {
+                Ok(proofs) => self.contact.proofs = Some(proofs),
+                Err(e) => {
+                    self.contact.prints = false;
+                    self.contact.note = format!("Cannot start previews: {e}");
+                }
+            }
+        }
+        // Snapshot a keyboard command before processing a later grid
+        // click in the same frame. In particular C must keep its source.
+        if !blocked && self.contact.action.is_some() {
+            self.act_on_selection(&order);
+            if !self.contact.open {
+                return;
+            }
+        }
         egui::CentralPanel::default().frame(egui::Frame::new().fill(FILM_HOLE).inner_margin(10)).show(
             ui,
             |ui| {
-                ui.add_enabled_ui(self.folder_list.is_none(), |ui| self.contact_grid(ui, &order));
+                ui.add_enabled_ui(self.folder_list.is_none() && !self.contact.modal(), |ui| {
+                    self.contact_grid(ui, &order)
+                });
             },
         );
         if blocked {
             self.batch_dialog(&ctx);
-        } else if let Some(action) = self.contact.action.take() {
+        } else if self.contact.action.is_some() {
+            self.act_on_selection(&order);
+        }
+    }
+
+    fn act_on_selection(&mut self, order: &[usize]) {
+        if let Some(action) = self.contact.action.take() {
             let paths = self
                 .folder
                 .as_ref()
                 .map(|f| {
                     self.contact
                         .selection
-                        .indices(&order, f)
+                        .indices(order, f)
                         .iter()
                         .map(|&i| f.entries[i].path.clone())
                         .collect::<Vec<_>>()
@@ -447,8 +486,9 @@ impl App {
         }
     }
 
-    fn leave_sheet(&mut self) {
+    pub(super) fn leave_sheet(&mut self) {
         self.contact.open = false;
+        self.contact.proofs = None;
         self.contact.index.invalidate();
         self.scroll_to_selected = true;
         self.ctx.request_repaint();

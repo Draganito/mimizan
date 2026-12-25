@@ -1,5 +1,6 @@
 //! A roll of horizontal strips. Only the rows touching the viewport have
 //! widgets or GPU textures. Hidden pictures follow the strip's cache policy.
+use super::proofs::Proof;
 use super::*;
 
 const GAP: f32 = 10.0;
@@ -74,6 +75,10 @@ impl App {
         let mut click = None;
         let mut asks = folder.asks;
         let mut keep = vec![false; folder.entries.len()];
+        let mut shown = std::collections::HashSet::new();
+        if let Some(proofs) = &mut sheet.proofs {
+            proofs.poll(ui.ctx());
+        }
         let mut area = egui::ScrollArea::vertical().id_salt("contact-grid").auto_shrink([false; 2]);
         if sheet.reset_scroll {
             area = area.vertical_scroll_offset(0.0);
@@ -83,6 +88,7 @@ impl App {
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         area.show_viewport(ui, |ui, view| {
             let grid = Grid::fit(ui.available_width(), sheet.columns);
+            sheet.fitted_columns = grid.cols;
             let rows = visible.len().div_ceil(grid.cols);
             let height = (rows as f32 * grid.pitch() - GAP).max(0.);
             let width = grid.tile.x * grid.cols as f32;
@@ -120,7 +126,7 @@ impl App {
                 let e = &mut folder.entries[i];
                 let rect = grid.frame(film.min, pos);
                 let dist = (rect.center().y - clip.center().y).abs();
-                if e.state == ThumbState::Pending && dist < reach * 2.5 {
+                if !sheet.prints && e.state == ThumbState::Pending && dist < reach * 2.5 {
                     wanted.push((dist, i));
                 }
                 keep[i] = true;
@@ -130,7 +136,19 @@ impl App {
                 }
                 let resp = ui.interact(rect, ui.id().with(&e.path), Sense::click());
                 let selected = sheet.selection.contains(&e.path);
-                let resp = paint_frame(ui, e, rect, resp, selected, self.strip_look, &mut bad);
+                let view = if let Some(proofs) = &mut sheet.proofs {
+                    shown.insert(e.path.clone());
+                    match proofs.get(&e.path) {
+                        Some(Proof::Ready(tex)) => FrameView::Proof(tex),
+                        Some(Proof::Failed(err)) => FrameView::Failed(err),
+                        None => FrameView::Waiting,
+                    }
+                } else if sheet.prints {
+                    FrameView::Waiting
+                } else {
+                    FrameView::Strip(self.strip_look.0, self.strip_look.1)
+                };
+                let resp = paint_frame(ui, e, rect, resp, selected, view, &mut bad);
                 let (picked, stars, edited) = sheet.annotations(e);
                 annotations(
                     ui.painter(),
@@ -145,6 +163,11 @@ impl App {
                 }
             }
         });
+        if let Some(proofs) = &mut sheet.proofs {
+            if proofs.tiles.len() > shown.len().max(48) {
+                proofs.tiles.retain(|p, _| shown.contains(p));
+            }
+        }
         for (e, keep) in folder.entries.iter_mut().zip(keep) {
             if !keep {
                 e.texture = None;

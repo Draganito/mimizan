@@ -4871,6 +4871,7 @@ impl App {
                 }
                 Event::Refused { job, message } => self.retry_refused(job, message),
                 Event::Failed(e) => {
+                    self.contact.failed_reload(&e);
                     self.log(format!("error: {e}"));
                     self.busy = None;
                     self.release_save_after_failure();
@@ -4924,7 +4925,9 @@ impl App {
                 // Not behind a question or the save dialog: the answer
                 // would then be about this file, and the export under the
                 // name offered for the one before.
-                self.contact.open = false;
+                if self.contact.open {
+                    self.leave_sheet();
+                }
                 self.open(p);
             }
         }
@@ -9232,7 +9235,15 @@ impl App {
                 } else {
                     "Show the frames as the film holds them (inverted), or as the print"
                 };
-                if ui.selectable_label(negative, "negative").on_hover_text(tip).clicked() {
+                if ui
+                    .add_enabled(
+                        !self.contact.open || !self.contact.prints,
+                        egui::Button::selectable(negative, "negative"),
+                    )
+                    .on_hover_text(tip)
+                    .on_disabled_hover_text("Turn off Print previews to invert strip thumbnails.")
+                    .clicked()
+                {
                     if plate {
                         self.strip_negative_plate = !negative;
                     } else {
@@ -9505,7 +9516,15 @@ impl App {
                 }
                 let e = &mut folder.entries[k - n_dirs];
                 let is_current = current.as_deref() == Some(e.path.as_path());
-                let resp = paint_frame(ui, e, rect, resp, is_current, (plate, negative), &mut bad_thumbs);
+                let resp = paint_frame(
+                    ui,
+                    e,
+                    rect,
+                    resp,
+                    is_current,
+                    FrameView::Strip(plate, negative),
+                    &mut bad_thumbs,
+                );
                 if resp.clicked() && idle && !is_current {
                     clicked = Some(e.path.clone());
                 }
@@ -9522,42 +9541,53 @@ impl App {
     }
 }
 
-/// Both the horizontal strip and the contact sheet use the same cached frame.
+enum FrameView<'a> {
+    Strip(bool, bool),
+    Proof(&'a TextureHandle),
+    Waiting,
+    Failed(&'a str),
+}
+
+/// Both views share the film and edge print. A developed proof never
+/// replaces the strip's cached thumbnail.
 fn paint_frame(
     ui: &egui::Ui,
     e: &mut browser::Entry,
     rect: Rect,
     resp: egui::Response,
     is_current: bool,
-    (plate, negative): (bool, bool),
+    view: FrameView<'_>,
     bad_thumbs: &mut Vec<String>,
 ) -> egui::Response {
     let tile_w = rect.width();
     let img_h = (rect.height() - 2.0 * PERF_H - EDGE_H).max(30.0);
-    if e.texture.is_none() {
-        let bad = e.thumb.as_ref().is_some_and(|t| {
-            let n = t.width.saturating_mul(t.height);
-            t.width == 0 || t.height == 0 || t.gray.len() != n || t.rgb.len() != 3 * n
-        });
-        if bad {
-            // Same failure as the 1:1 window: from_gray closes
-            // the process. Drop the buffer so the next frame
-            // does not try again.
-            bad_thumbs.push(e.name.clone());
-            e.thumb = None;
-            e.state = ThumbState::Failed;
-        } else if let Some(t) = &e.thumb {
-            let size = [t.width, t.height];
-            let img = match (plate, negative) {
-                (true, false) => ColorImage::from_rgb(size, &t.rgb),
-                (true, true) => {
-                    let inv: Vec<u8> = t.rgb.iter().map(|&v| 255 - v).collect();
-                    ColorImage::from_rgb(size, &inv)
-                }
-                (false, true) => ColorImage::from_gray_iter(size, t.gray.iter().map(|&g| 255 - g)),
-                (false, false) => ColorImage::from_gray(size, &t.gray),
-            };
-            e.texture = Some(ui.ctx().load_texture(format!("thumb-{}", e.name), img, TextureOptions::LINEAR));
+    if let FrameView::Strip(plate, negative) = view {
+        if e.texture.is_none() {
+            let bad = e.thumb.as_ref().is_some_and(|t| {
+                let n = t.width.saturating_mul(t.height);
+                t.width == 0 || t.height == 0 || t.gray.len() != n || t.rgb.len() != 3 * n
+            });
+            if bad {
+                // Same failure as the 1:1 window: from_gray closes
+                // the process. Drop the buffer so the next frame
+                // does not try again.
+                bad_thumbs.push(e.name.clone());
+                e.thumb = None;
+                e.state = ThumbState::Failed;
+            } else if let Some(t) = &e.thumb {
+                let size = [t.width, t.height];
+                let img = match (plate, negative) {
+                    (true, false) => ColorImage::from_rgb(size, &t.rgb),
+                    (true, true) => {
+                        let inv: Vec<u8> = t.rgb.iter().map(|&v| 255 - v).collect();
+                        ColorImage::from_rgb(size, &inv)
+                    }
+                    (false, true) => ColorImage::from_gray_iter(size, t.gray.iter().map(|&g| 255 - g)),
+                    (false, false) => ColorImage::from_gray(size, &t.gray),
+                };
+                e.texture =
+                    Some(ui.ctx().load_texture(format!("thumb-{}", e.name), img, TextureOptions::LINEAR));
+            }
         }
     }
     let painter = ui.painter();
@@ -9574,7 +9604,12 @@ fn paint_frame(
     if resp.hovered() && !is_current {
         painter.rect_filled(frame, 0.0, Color32::from_white_alpha(10));
     }
-    match &e.texture {
+    let texture = match view {
+        FrameView::Strip(..) => e.texture.as_ref(),
+        FrameView::Proof(proof) => Some(proof),
+        _ => None,
+    };
+    match texture {
         Some(tex) => {
             let [w, h] = tex.size();
             let scale = (img_rect.width() / w as f32).min(img_rect.height() / h as f32);
@@ -9583,8 +9618,9 @@ fn paint_frame(
             painter.image(tex.id(), r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
         }
         None => {
-            let (txt, col) = match e.state {
-                ThumbState::Failed => ("?", vis.warn_fg_color),
+            let (txt, col) = match view {
+                FrameView::Failed(_) => ("!", vis.warn_fg_color),
+                FrameView::Strip(..) if e.state == ThumbState::Failed => ("?", vis.warn_fg_color),
                 _ => ("…", vis.weak_text_color()),
             };
             painter.text(
@@ -9621,6 +9657,9 @@ fn paint_frame(
     );
     resp.on_hover_ui(|ui| {
         ui.label(RichText::new(&e.name).strong());
+        if let FrameView::Failed(message) = view {
+            ui.colored_label(ui.visuals().warn_fg_color, message);
+        }
         if let Some(m) = &e.meta {
             ui.label(format!("{} {}", m.make.trim(), m.model.trim()));
             let ex = m.exposure.summary();

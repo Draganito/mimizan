@@ -52,6 +52,12 @@ impl Sheet {
     pub(in crate::app) fn finish_reload(&mut self, path: &Path) -> bool {
         self.batch.reload.take().as_deref() == Some(path)
     }
+
+    pub(in crate::app) fn failed_reload(&mut self, message: &str) {
+        if let Some(path) = self.batch.reload.take() {
+            self.note = format!("Could not reopen {}: {message}", file_label(&path));
+        }
+    }
 }
 
 struct Running {
@@ -328,6 +334,7 @@ impl App {
             }
             Question::Report(_) => return Ok(()),
         };
+        self.contact.proofs = None;
         let cancel = Arc::new(AtomicBool::new(false));
         let flag = cancel.clone();
         let ctx = self.ctx.clone();
@@ -449,5 +456,47 @@ mod tests {
         let listing = [Path::new("roll/a.nef"), Path::new("roll/A.dng"), Path::new("roll/b.cr2")];
         assert!(unique_targets(listing.into_iter(), &["roll/a.nef".into()]).is_err());
         assert!(unique_targets(listing.into_iter(), &["roll/b.cr2".into()]).is_ok());
+    }
+
+    #[test]
+    fn interrupted_paste_and_conflicting_undo_keep_only_the_remaining_work() {
+        use mimizan_core::recipe::Recipe;
+        use std::fs;
+        let dir = crate::worker::Scratch::new(&std::env::temp_dir()).unwrap();
+        let paths = ["one.nef", "two.nef", "three.nef"].map(|name| dir.0.join(name));
+        for path in &paths {
+            fs::write(path, b"raw").unwrap();
+        }
+        let source = Source::from_recipe(&Recipe { place: 1.25, ..Recipe::on_paper() });
+        let job = Work::Paste {
+            paths: paths.to_vec(),
+            source: Box::new(source),
+            parts: Parts::default(),
+            panel: Panel::default(),
+        };
+        let cancel = AtomicBool::new(false);
+        let pasted = job
+            .run(&cancel, |i, _, _| {
+                if i == 1 {
+                    cancel.store(true, Ordering::Relaxed);
+                }
+            })
+            .unwrap();
+        assert_eq!(pasted.touched, &paths[..2]);
+        let [first, second, third] = paths.each_ref().map(|p| sidecar_of(p).unwrap());
+        assert!(!third.exists());
+        let original = fs::read(&second).unwrap();
+        fs::write(&second, b"external edit").unwrap();
+        cancel.store(false, Ordering::Relaxed);
+        let undo = Work::Undo(pasted.undo.unwrap()).run(&cancel, |_, _, _| {}).unwrap();
+        assert_eq!(undo.errors.len(), 1);
+        assert!(!first.exists());
+        assert_eq!(fs::read(&second).unwrap(), b"external edit");
+        let retry = undo.undo.unwrap();
+        assert_eq!(retry.len(), 1);
+        fs::write(&second, original).unwrap();
+        let done = Work::Undo(retry).run(&cancel, |_, _, _| {}).unwrap();
+        assert!(done.undo.unwrap().is_empty());
+        assert!(!second.exists());
     }
 }
