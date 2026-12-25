@@ -6,6 +6,7 @@ use mimizan_core::decode::Exposure;
 use mimizan_core::film::FilmKind;
 use mimizan_core::recipe::Recipe;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
@@ -188,6 +189,10 @@ impl SheetIndex {
     }
 
     pub fn invalidate(&mut self) {
+        // Also called on closing the sheet: wake any worker blocked on
+        // a full queue, even if there will be no more frames to poll it.
+        self.recipes = None;
+        self.metadata = None;
         self.invalid = true;
     }
 
@@ -323,10 +328,7 @@ impl SheetIndex {
     }
 
     fn relist(&mut self, folder: &Folder, ctx: &egui::Context, fresh: bool) {
-        let marks = settings()
-            .and_then(|dir| Marks::read(&marks_path(&dir, &folder.path), &folder.path))
-            .map_err(|e| tracing::warn!("contact sheet marks: {e}"))
-            .ok();
+        let mut marks = None;
         let mut previous: Vec<_> = self.rows.drain(..).map(Some).collect();
         let old_positions = std::mem::take(&mut self.positions);
         self.positions.reserve(folder.entries.len());
@@ -337,13 +339,31 @@ impl SheetIndex {
             if fresh || self.invalid || old.as_ref().is_none_or(|r| r.recipe.edited.is_none()) {
                 jobs.push((entry.path.clone(), ()));
             }
-            let row = old.unwrap_or_else(|| Row {
-                name: entry.name.to_lowercase(),
-                mark: marks.as_ref().map_or(Mark::default(), |m| m.get(&entry.path)),
-                recipe: Sidecar::default(),
-                metadata: entry.meta.as_ref().map(words),
-                matched: None,
-            });
+            let row = if let Some(mut row) = old {
+                // The strip may have delivered a full reading while the
+                // sheet was closed and not listening for thumbnails.
+                if self.invalid {
+                    if let Some(meta) = entry.meta.as_ref() {
+                        row.metadata = Some(words(meta));
+                        row.matched = None;
+                    }
+                }
+                row
+            } else {
+                let book = marks.get_or_insert_with(|| {
+                    settings()
+                        .and_then(|dir| Marks::read(&marks_path(&dir, &folder.path), &folder.path))
+                        .map_err(|e| tracing::warn!("contact sheet marks: {e}"))
+                        .ok()
+                });
+                Row {
+                    name: entry.name.to_lowercase(),
+                    mark: book.as_ref().map_or(Mark::default(), |m| m.get(&entry.path)),
+                    recipe: Sidecar::default(),
+                    metadata: entry.meta.as_ref().map(words),
+                    matched: None,
+                }
+            };
             self.positions.insert(entry.path.clone(), i);
             self.rows.push(row);
         }
@@ -417,14 +437,16 @@ fn poll<T>(scan: &mut Option<Scan<T>>, ctx: &egui::Context, mut take: impl FnMut
 fn words(meta: &Meta) -> String {
     let e = &meta.exposure;
     let summary = e.summary();
+    let captured = e.captured.as_deref().unwrap_or_default();
     format!(
-        "{} {} {} {} {} {}",
+        "{} {} {} {} {} {} {}",
         meta.make,
         meta.model,
         e.lens.as_deref().unwrap_or_default(),
-        e.captured.as_deref().unwrap_or_default(),
+        captured,
+        captured.replacen(':', "-", 2),
         summary,
-        summary.replace(' ', "")
+        summary.replace(' ', "").replace("f/", "f")
     )
     .to_lowercase()
 }
@@ -453,38 +475,40 @@ fn metadata(path: &Path, size: u64, modified: SystemTime, cache: Option<&Path>) 
 
 // raw_source would read the whole RAW, and a memory map can fault on a
 // removable card. Read only TIFF header tags; never follow pixel offsets,
-// maker notes, embedded previews or chains of next-directory pointers.
+// maker notes or chains of next-directory pointers.
 fn header(file: &mut File, meta: &mut Meta) -> io::Result<()> {
     let mut start = [0; 16];
     file.read_exact(&mut start)?;
-    file.rewind()?;
-    let mut bytes = Vec::new();
     if &start == b"FUJIFILMCCD-RAW " {
         // The RAF's JPEG starts at the big-endian offset in word 21.
         file.seek(SeekFrom::Start(84))?;
         let mut offset = [0; 4];
         file.read_exact(&mut offset)?;
         file.seek(SeekFrom::Start(u64::from(u32::from_be_bytes(offset))))?;
+        let mut bytes = Vec::with_capacity(64 << 10);
         file.take(64 << 10).read_to_end(&mut bytes)?;
         if let Some(at) = bytes.windows(6).position(|b| b == b"Exif\0\0") {
-            tags(&bytes[at + 6..], meta);
+            tags(&bytes[at + 6..], None, meta);
         }
     } else if &start[4..8] == b"ftyp" {
         // CR3: the camera and exposure are in two separate TIFF boxes.
+        let mut bytes = Vec::with_capacity(64 << 10);
         file.take(64 << 10).read_to_end(&mut bytes)?;
         for name in [b"CMT1", b"CMT2"] {
             if let Some(at) = bytes.windows(4).position(|b| b == name) {
-                tags(&bytes[at + 4..], meta);
+                tags(&bytes[at + 4..], None, meta);
             }
         }
     } else {
-        file.take(32 << 10).read_to_end(&mut bytes)?;
-        tags(&bytes, meta);
+        let mut bytes = Vec::with_capacity(8192);
+        bytes.extend(start);
+        file.take(8192 - 16).read_to_end(&mut bytes)?;
+        tags(&bytes, Some(file), meta);
     }
     Ok(())
 }
 
-fn tags(bytes: &[u8], meta: &mut Meta) -> Option<()> {
+fn tags(bytes: &[u8], mut file: Option<&mut File>, meta: &mut Meta) -> Option<()> {
     let le = match bytes.get(..2)? {
         b"II" => true,
         b"MM" => false,
@@ -505,13 +529,29 @@ fn tags(bytes: &[u8], meta: &mut Meta) -> Option<()> {
             u32::from_be_bytes(word)
         }
     };
+    // A DNG can put its directories *after* the pixels. Seek directly to
+    // them, with a hard cap on both the reads and their sizes.
+    let mut reads = 16;
+    let mut read = |at: usize, n: usize| {
+        if let Some(slice) = bytes.get(at..).and_then(|b| b.get(..n)) {
+            return Some(Cow::Borrowed(slice));
+        }
+        if reads == 0 || n > 8192 {
+            return None;
+        }
+        reads -= 1;
+        let f = file.as_mut()?;
+        f.seek(SeekFrom::Start(at as u64)).ok()?;
+        let mut buf = vec![0; n];
+        f.read_exact(&mut buf).ok()?;
+        Some(Cow::Owned(buf))
+    };
     let mut offset = long(bytes.get(4..8)?) as usize;
     for _ in 0..2 {
-        let dir = bytes.get(offset..)?;
-        let count = usize::from(short(dir.get(..2)?));
-        let entries = dir.get(2..2 + count * 12)?;
+        let count = usize::from(short(&read(offset, 2)?));
+        let entries = read(offset.checked_add(2)?, count * 12)?;
         offset = 0;
-        for field in entries.chunks_exact(12) {
+        for field in entries.as_chunks::<12>().0 {
             let tag = short(field);
             let kind = short(&field[2..]);
             let n = long(&field[4..]) as usize;
@@ -523,8 +563,8 @@ fn tags(bytes: &[u8], meta: &mut Meta) -> Option<()> {
                 (0x8827, 3, 1) => exposure.iso = Some(u32::from(short(value))),
                 (0x8827 | 0x8833, 4, 1) => exposure.iso = Some(long(value)),
                 (0x829a | 0x829d | 0x920a, 5, 1) => {
-                    let Some(pair) = bytes.get(at..).and_then(|b| b.get(..8)) else { continue };
-                    let (num, den) = (long(pair), long(&pair[4..]));
+                    let Some(pair) = read(at, 8) else { continue };
+                    let (num, den) = (long(&pair), long(&pair[4..]));
                     if den == 0 {
                         continue;
                     }
@@ -536,15 +576,9 @@ fn tags(bytes: &[u8], meta: &mut Meta) -> Option<()> {
                     }
                 }
                 (0x10f | 0x110 | 0x9003 | 0x9004 | 0xa434 | 0xc614, 2, 1..=512) => {
-                    let src = if n <= 4 {
-                        value
-                    } else if let Some(b) = bytes.get(at..) {
-                        b
-                    } else {
-                        continue;
-                    };
-                    let Some(s) = src.get(..n) else { continue };
-                    let text = String::from_utf8_lossy(s).trim_end_matches('\0').trim().to_string();
+                    let data = if n <= 4 { Some(Cow::Borrowed(&value[..n])) } else { read(at, n) };
+                    let Some(data) = data else { continue };
+                    let text = String::from_utf8_lossy(&data).trim_end_matches('\0').trim().to_string();
                     match tag {
                         0x10f => meta.make = text,
                         0x110 => meta.model = text,
@@ -651,6 +685,31 @@ mod tests {
     }
 
     #[test]
+    fn far_dng_directory_and_embedded_exif_use_their_own_offsets() {
+        let dir = Dir::new("headers");
+        let read = |name: &str, bytes: Vec<u8>| {
+            let raw = dir.0.join(name);
+            fs::write(&raw, &bytes).unwrap();
+            metadata(&raw, bytes.len() as u64, SystemTime::UNIX_EPOCH, None)
+        };
+        let mut dng = tiff();
+        dng[4..8].copy_from_slice(&32768u32.to_le_bytes());
+        let root = dng[8..50].to_vec();
+        dng.resize(32768, 0);
+        dng.extend(root);
+        assert!(read("far.dng", dng).contains("nikon d70"));
+        let mut raf = b"FUJIFILMCCD-RAW ".to_vec();
+        raf.resize(84, 0);
+        raf.extend(88u32.to_be_bytes());
+        raf.extend(b"\xff\xd8\xff\xe1\0\0Exif\0\0");
+        raf.extend(tiff());
+        assert!(read("embedded.raf", raf).contains("1/125"));
+        let mut cr3 = b"\0\0\0\x10ftypcrx \0\0\0\0CMT1".to_vec();
+        cr3.extend(tiff());
+        assert!(read("boxes.cr3", cr3).contains("f/5.6"));
+    }
+
+    #[test]
     fn search_uses_cached_json_alone_and_tolerates_truncated_headers() {
         let dir = Dir::new("cache");
         let path = dir.0.join("missing.raf");
@@ -672,11 +731,24 @@ mod tests {
         let text = metadata(&path, 42, modified, Some(&dir.0));
         assert!(text.contains("fuji x-t5 fujinon 2026:02:03"));
         assert!(!metadata(&path, 43, modified, Some(&dir.0)).contains("fuji"));
+        fs::write(&path, b"").unwrap();
+        let mut folder = Folder::scan(&dir.0, Sort::Name, 1).unwrap();
+        let mut index = SheetIndex::default();
+        let filter = Filter { query: "Fujinon 2026-02-03".into(), ..Default::default() };
+        finish(&mut index, &folder, &filter);
+        assert!(index.visible().is_empty());
+        folder.entries[0].meta = Some(meta.clone());
+        index.note_meta(&folder.entries[0]);
+        finish(&mut index, &folder, &filter);
+        assert_eq!(index.visible(), &[0]);
+        let rescanned = Folder::scan(&dir.0, Sort::Name, 2).unwrap();
+        finish(&mut index, &rescanned, &filter);
+        assert!(index.visible().is_empty());
         let bytes = tiff();
         for n in 0..bytes.len() {
-            tags(&bytes[..n], &mut meta);
+            tags(&bytes[..n], None, &mut meta);
         }
-        tags(b"MM\0\x2a\0\0\0\x08\0\x01\x88\x27\0\x03\0\0\0\x01\x03\x20\0\0", &mut meta);
+        tags(b"MM\0\x2a\0\0\0\x08\0\x01\x88\x27\0\x03\0\0\0\x01\x03\x20\0\0", None, &mut meta);
         assert_eq!(meta.exposure.iso, Some(800));
     }
 
