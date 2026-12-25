@@ -57,6 +57,10 @@ pub(super) struct Proofs {
 }
 
 impl Proofs {
+    pub fn developing(&self, path: &Path) -> bool {
+        self.current.as_deref() == Some(path)
+    }
+
     pub fn new(app: &App, edge: u32) -> std::io::Result<Self> {
         Ok(Self { worker: Worker::start(app, edge)?, current: None, tiles: HashMap::new() })
     }

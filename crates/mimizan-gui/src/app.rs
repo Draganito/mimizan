@@ -4253,6 +4253,7 @@ impl App {
             return;
         }
         // Nothing of this program's is left to free.
+        self.contact.failed_reload(&message);
         self.log(format!("error: {message}. Close other programs and open it again"));
         self.busy = None;
         self.release_save_after_failure();
@@ -9544,7 +9545,6 @@ impl App {
 enum FrameView<'a> {
     Strip(bool, bool),
     Proof(&'a TextureHandle),
-    Waiting,
     Failed(&'a str),
 }
 

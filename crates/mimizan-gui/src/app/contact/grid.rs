@@ -136,19 +136,42 @@ impl App {
                 }
                 let resp = ui.interact(rect, ui.id().with(&e.path), Sense::click());
                 let selected = sheet.selection.contains(&e.path);
+                let strip = FrameView::Strip(self.strip_look.0, self.strip_look.1);
+                let mut pending = sheet.prints;
                 let view = if let Some(proofs) = &mut sheet.proofs {
                     shown.insert(e.path.clone());
-                    match proofs.get(&e.path) {
+                    let proof = proofs.get(&e.path);
+                    pending = proof.is_none();
+                    match proof {
                         Some(Proof::Ready(tex)) => FrameView::Proof(tex),
                         Some(Proof::Failed(err)) => FrameView::Failed(err),
-                        None => FrameView::Waiting,
+                        None => strip,
                     }
-                } else if sheet.prints {
-                    FrameView::Waiting
                 } else {
-                    FrameView::Strip(self.strip_look.0, self.strip_look.1)
+                    strip
                 };
                 let resp = paint_frame(ui, e, rect, resp, selected, view, &mut bad);
+                // Keep the frame recognisable while the RAW develops,
+                // but never pass a camera thumbnail off as a proof.
+                if pending {
+                    let active = sheet.proofs.as_ref().is_some_and(|p| p.developing(&e.path));
+                    let mut image = rect.shrink2(Vec2::new(3., PERF_H + 3.));
+                    image.max.y -= EDGE_H;
+                    let painter = ui.painter();
+                    painter.rect_filled(image, 0., Color32::from_black_alpha(140));
+                    painter.rect_filled(
+                        Rect::from_center_size(image.center(), Vec2::new(92., 24.)),
+                        3.,
+                        FILM_BASE,
+                    );
+                    painter.text(
+                        image.center(),
+                        egui::Align2::CENTER_CENTER,
+                        if active { "Developing…" } else { "Queued" },
+                        egui::FontId::proportional(13.),
+                        if active { AMBER } else { Color32::LIGHT_GRAY },
+                    );
+                }
                 let (picked, stars, edited) = sheet.annotations(e);
                 annotations(
                     ui.painter(),
