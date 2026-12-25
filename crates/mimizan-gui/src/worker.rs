@@ -546,16 +546,16 @@ fn recipe_beside(path: &Path) -> Option<Recipe> {
 /// Which Bayer demosaic runs as the file opens. At most one is set.
 /// With none set, the file is the separation, the default bands.
 #[derive(Clone, Copy)]
-struct BayerDemosaic {
-    amaze: bool,
-    rcd: bool,
-    lmmse: bool,
-    dcb: bool,
-    dht: bool,
+pub(crate) struct BayerDemosaic {
+    pub amaze: bool,
+    pub rcd: bool,
+    pub lmmse: bool,
+    pub dcb: bool,
+    pub dht: bool,
 }
 
 impl BayerDemosaic {
-    const OFF: Self = Self { amaze: false, rcd: false, lmmse: false, dcb: false, dht: false };
+    pub const OFF: Self = Self { amaze: false, rcd: false, lmmse: false, dcb: false, dht: false };
 }
 
 /// Write `raf` out as `dng` in `reading`, then open that DNG.
@@ -641,6 +641,67 @@ fn write_xtrans(
         session.note = Some(note);
     }
     Ok(session)
+}
+
+/// A fresh staging directory for a print or an X-Trans conversion. Never
+/// reuse another run's `.part` or remove a user's existing files.
+pub(crate) struct Scratch(pub PathBuf);
+
+impl Scratch {
+    pub fn new(folder: &Path) -> std::io::Result<Self> {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        loop {
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let path = folder.join(format!(".mimizan-{}-{id}", std::process::id()));
+            let mut builder = std::fs::DirBuilder::new();
+            #[cfg(unix)]
+            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+            match builder.create(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Develop a batch frame without creating or replacing a DNG beside it.
+/// The caller already read the sidecar. Any conversion uses a temporary
+/// directory, with the original source named in the print.
+pub(crate) fn open_saved(
+    path: &Path,
+    develop: Develop,
+    cameras_dir: &Path,
+    bayer: BayerDemosaic,
+    reading: crate::fuji::Reading,
+    status: &dyn Fn(String),
+) -> Result<Session> {
+    use crate::fuji::{self, Place};
+    let panel = |p: &Path| Panel { own: Some((p.to_owned(), develop)), ..Panel::default() };
+    let raf = match fuji::place(path) {
+        Place::Ready(dng) if fuji::file_has(&dng, reading) => {
+            return open(&dng, &panel(&dng), cameras_dir, BayerDemosaic::OFF, reading, false, status);
+        }
+        Place::Ready(_) | Place::Needs(_) | Place::Taken(_) => Some(path.to_owned()),
+        Place::NotXtrans if fuji::dng_is_ours(path) && !fuji::file_has(path, reading) => {
+            fuji::raf_beside(path)
+        }
+        Place::NotXtrans => None,
+    };
+    if let Some(raf) = raf {
+        let staging = Scratch::new(&std::env::temp_dir())?;
+        let dng = staging.0.join("frame.dng");
+        let mut s = write_xtrans(&raf, &dng, &panel(&dng), cameras_dir, reading, false, status)?;
+        s.path = path.to_owned();
+        return Ok(s);
+    }
+    open(path, &panel(path), cameras_dir, bayer, reading, false, status)
 }
 
 fn open(
@@ -1122,13 +1183,43 @@ impl PeakMeasure {
 
 /// The file one export writes. `strips` is a sheet that does not fit in
 /// memory: the same samples, written one strip at a time.
-struct ExportFile<'a> {
-    file: FileOptions,
-    strips: bool,
-    path: &'a Path,
+pub(crate) struct ExportFile<'a> {
+    pub file: FileOptions,
+    pub strips: bool,
+    pub path: &'a Path,
 }
 
-fn export(
+/// A print for the screen or a contact sheet. The same mix and paper as
+/// an export, without a file, description, or intermediate JPEG.
+pub(crate) fn proof(
+    s: &Session,
+    weights: Weights,
+    plate: Option<&PlateView>,
+    recipe: Recipe,
+) -> Result<pr::PrintOutput> {
+    recipe.validate()?;
+    let mut params = PrintParams { recipe, ..Default::default() };
+    let mask = if params.sharpens() { Some(s.mask_plane()?) } else { None };
+    let source = |plane| PrintSource {
+        plane,
+        mask: mask.as_ref(),
+        orientation: s.negative.orientation,
+        name: s.path.display().to_string(),
+        description: None,
+    };
+    if let Some(plate) = plate {
+        let sep = s.separation().context("a plate needs a separation")?;
+        let planes = mix_plate(sep, &plate.weights);
+        let pi = PlateInfo::new(&plate.weights, plate.space, sep.lum.height);
+        params.lamps = plate.lamps;
+        Ok(pr::render_plate(planes.each_ref().map(source), &pi, &params))
+    } else {
+        let mixed = mixed_plane(s, &weights)?;
+        Ok(pr::render_planes(&source(picture_plane(s, &mixed)), &params))
+    }
+}
+
+pub(crate) fn export(
     s: &Session,
     weights: Weights,
     recipe: Recipe,
@@ -1187,7 +1278,7 @@ fn export(
 /// the same pass as the grey print plus its lamp, into one 16-bit RGB
 /// file with the primaries' profile. What `mimizan print` does to a plate
 /// file, without the file.
-fn export_plate(
+pub(crate) fn export_plate(
     s: &Session,
     weights: Weights,
     plate: &PlateView,

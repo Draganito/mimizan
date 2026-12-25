@@ -1,5 +1,7 @@
 //! The contact sheet is another view of the open folder, not a catalogue.
 //! No editor shortcut or click on a frame develops a file behind the sheet.
+mod batch;
+mod compare;
 mod grid;
 mod selection;
 
@@ -15,6 +17,11 @@ enum Action {
     Open,
     Pick,
     Rate(u8),
+    Copy,
+    Paste(bool),
+    Undo,
+    Export,
+    Compare,
 }
 
 #[derive(Default)]
@@ -31,6 +38,8 @@ pub(super) struct Sheet {
     reveal: Option<usize>,
     action: Option<Action>,
     note: String,
+    batch: batch::State,
+    comparison: Option<compare::Comparison>,
 }
 
 impl Sheet {
@@ -154,7 +163,7 @@ impl Sheet {
         order.iter().position(|&i| folder.entries[i].path == *path)
     }
 
-    fn controls(&mut self, ui: &mut egui::Ui, folder: &Folder, order: &[usize]) {
+    fn controls(&mut self, ui: &mut egui::Ui, folder: &Folder, order: &[usize], copied: Option<&Path>) {
         let n = self.selection.len();
         ui.horizontal_wrapped(|ui| {
             ui.label(
@@ -205,6 +214,50 @@ impl Sheet {
             {
                 self.action = Some(Action::Open);
             }
+            if ui
+                .add_enabled((2..=4).contains(&n), Chip::action("Compare"))
+                .on_hover_text("Compare 2–4 developed prints with linked zoom and pan")
+                .clicked()
+            {
+                self.action = Some(Action::Compare);
+            }
+            toolbar::sep(ui);
+            if ui
+                .add_enabled(n == 1, Chip::action("Copy look").key(Some("C")))
+                .on_hover_text("Copy from one saved recipe or the open frame")
+                .clicked()
+            {
+                self.action = Some(Action::Copy);
+            }
+            if ui
+                .add_enabled(n > 0 && copied.is_some(), Chip::action("Paste…").key(Some("V")))
+                .on_hover_text(copied.map_or_else(
+                    || "Copy a look first".to_string(),
+                    |p| {
+                        format!(
+                            "From {}. Shift+V to choose settings or synchronise a measured base.",
+                            file_label(p)
+                        )
+                    },
+                ))
+                .clicked()
+            {
+                self.action = Some(Action::Paste(false));
+            }
+            if ui
+                .add_enabled(self.batch.can_undo(), Chip::icon_only(Icon::Undo, "Undo paste"))
+                .on_hover_text("Undo the last batch paste (Ctrl / Cmd + Z)")
+                .clicked()
+            {
+                self.action = Some(Action::Undo);
+            }
+            if ui
+                .add_enabled(n > 0, Chip::keep("Export…"))
+                .on_hover_text("Save individual prints or a contact sheet")
+                .clicked()
+            {
+                self.action = Some(Action::Export);
+            }
             toolbar::sep(ui);
             if ui.add_enabled(self.columns < 12, Chip::action("−")).on_hover_text("Smaller frames").clicked()
             {
@@ -226,6 +279,10 @@ impl Sheet {
 
     fn keys(&mut self, ctx: &egui::Context, folder: &Folder, order: &[usize], cols: usize) {
         ctx.input(|i| {
+            if i.modifiers.command && i.key_pressed(Key::Z) && !i.modifiers.shift {
+                self.action = Some(Action::Undo);
+                return;
+            }
             if i.modifiers.command && i.key_pressed(Key::A) {
                 self.selection.select_all(order, folder);
                 return;
@@ -235,6 +292,9 @@ impl Sheet {
             }
             if !i.modifiers.is_none() && !i.modifiers.shift_only() {
                 return;
+            }
+            if i.key_pressed(Key::V) {
+                self.action = Some(Action::Paste(i.modifiers.shift));
             }
             for (key, delta) in [
                 (Key::ArrowLeft, -1),
@@ -259,6 +319,8 @@ impl Sheet {
                     self.action = Some(Action::Open);
                 } else if i.key_pressed(Key::P) {
                     self.action = Some(Action::Pick);
+                } else if i.key_pressed(Key::C) {
+                    self.action = Some(Action::Copy);
                 }
                 for (n, key) in
                     [Key::Num0, Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5].iter().enumerate()
@@ -295,6 +357,14 @@ impl Sheet {
 impl App {
     pub(super) fn contact_sheet(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        if self.contact.comparison.is_some() {
+            self.compare_prints(ui);
+            return;
+        }
+        let blocked = self.contact.modal();
+        if blocked {
+            ui.disable();
+        }
         if self.contact.columns == 0 {
             self.contact.columns = 6;
         }
@@ -306,7 +376,10 @@ impl App {
             self.strip_bar(ui);
             if let Some(folder) = &self.folder {
                 order = self.contact.order(folder, &ctx);
-                ui.add_enabled_ui(self.folder_list.is_none(), |ui| self.contact.controls(ui, folder, &order));
+                let copied = self.copied_look.as_ref().map(|(p, _)| p.as_path());
+                ui.add_enabled_ui(self.folder_list.is_none(), |ui| {
+                    self.contact.controls(ui, folder, &order, copied)
+                });
                 if self.folder_list.is_none()
                     && !self.keys_are_taken(&ctx)
                     && !self.list_open
@@ -342,7 +415,9 @@ impl App {
                 ui.add_enabled_ui(self.folder_list.is_none(), |ui| self.contact_grid(ui, &order));
             },
         );
-        if let Some(action) = self.contact.action.take() {
+        if blocked {
+            self.batch_dialog(&ctx);
+        } else if let Some(action) = self.contact.action.take() {
             let paths = self
                 .folder
                 .as_ref()
@@ -362,6 +437,11 @@ impl App {
                     self.open(paths[0].clone());
                 }
                 Action::Pick | Action::Rate(_) if !paths.is_empty() => self.contact.mark(paths, action),
+                Action::Copy | Action::Paste(_) | Action::Undo | Action::Export | Action::Compare => {
+                    if let Err(error) = self.sheet_command(action, paths) {
+                        self.contact.note = format!("{error:#}");
+                    }
+                }
                 _ => {}
             }
         }

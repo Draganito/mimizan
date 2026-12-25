@@ -4,12 +4,14 @@
 //! parameters and hands them to the workers.
 
 mod contact;
+mod sheet_export;
 mod sheet_index;
+mod sheet_look;
 
 use crate::browser::{self, ExportFormat, Folder, Persisted, Ruler, Sort, ThumbJob, ThumbState, Thumbs};
 use crate::brush::{self, Brush, Hit, Tool};
 use crate::cpu::{CpuMeter, CpuView};
-use crate::edit::{CopiedLook, Edit, History};
+use crate::edit::{Edit, History};
 use crate::filter_strip::{self, filter_ink, filter_short, filter_strip, Field};
 use crate::histogram::{histogram_widget, raw_histogram_widget};
 use crate::lamp_bar::{lamp_bar, Lamp};
@@ -1153,7 +1155,7 @@ pub struct App {
     history: History,
     /// The enlarger's look last taken with C. It is not written anywhere,
     /// and it is gone when the program closes.
-    copied_look: Option<CopiedLook>,
+    copied_look: Option<(PathBuf, sheet_look::Source)>,
     // Export section
     /// The sheet in the printer as the fields show it, centimetres. The
     /// recipe always has a sheet once a file is open; 1:1 is the sheet
@@ -3960,7 +3962,11 @@ impl App {
     }
 
     fn question_open(&self) -> bool {
-        self.pending_leave.is_some() || self.pending_replace.is_some() || self.dialog_up || self.unlock.open()
+        self.pending_leave.is_some()
+            || self.pending_replace.is_some()
+            || self.dialog_up
+            || self.unlock.open()
+            || self.contact.modal()
     }
 
     /// Start the export to `path`, which is settled.
@@ -4124,7 +4130,10 @@ impl App {
         // file it reads, which may be the DNG beside this one. Only the
         // edit's own file comes back as the panel has it; a file without
         // a development takes the bands last chosen.
-        let own = self.developed_path().map(|p| (p.to_path_buf(), self.develop_params()));
+        let own = self
+            .developed_path()
+            .filter(|p| !self.contact.reloading(p))
+            .map(|p| (p.to_path_buf(), self.develop_params()));
         self.heavy.send(Job::Open {
             path,
             panel: Panel { own, bands: self.bands_kept, film: self.film_kept },
@@ -4514,6 +4523,14 @@ impl App {
     /// answered. An unattended screenshot is never asked.
     fn guard_close(&mut self, ctx: &egui::Context) {
         let requested = ctx.input(|i| i.viewport().close_requested());
+        if self.contact.running() {
+            if requested {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.close_waits = true;
+                self.contact.cancel();
+            }
+            return;
+        }
         if self.screenshot_to.is_some() {
             return;
         }
@@ -4693,11 +4710,12 @@ impl App {
                         self.current_path = Some(opened);
                     }
                     let released = self.released.take();
-                    let fresh = opened_is_fresh(
-                        self.session.as_ref().map(|old| old.path.as_path()),
-                        released.as_ref().map(|r| r.path.as_path()),
-                        &s.path,
-                    );
+                    let fresh = self.contact.finish_reload(&s.path)
+                        || opened_is_fresh(
+                            self.session.as_ref().map(|old| old.path.as_path()),
+                            released.as_ref().map(|r| r.path.as_path()),
+                            &s.path,
+                        );
                     if fresh {
                         // Before the session and the edit are the new file's:
                         // the rings are measured against the old session's size.
@@ -4897,7 +4915,7 @@ impl App {
         }
         let dropped: Vec<PathBuf> =
             ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
-        if let Some(p) = dropped.into_iter().next() {
+        if let Some(p) = dropped.into_iter().next().filter(|_| !self.contact.modal()) {
             if p.is_dir() {
                 self.hold_grant(&p);
                 self.set_folder(&p);
@@ -4906,6 +4924,7 @@ impl App {
                 // Not behind a question or the save dialog: the answer
                 // would then be about this file, and the export under the
                 // name offered for the one before.
+                self.contact.open = false;
                 self.open(p);
             }
         }
@@ -9726,6 +9745,7 @@ impl eframe::App for App {
         self.poll_restore();
         self.start_redevelop();
         self.handle_events(ctx);
+        self.poll_contact();
         self.sync_spots(ctx);
         self.retire_session_grant();
         self.guard_close(ctx);
@@ -10446,8 +10466,11 @@ impl App {
     /// Remember the enlarger's look. The line in the toolbar says so. Nothing
     /// is written: the memory goes when the program closes.
     fn copy_look(&mut self) {
-        self.copied_look = Some(self.edit.copied_look());
-        self.log("Look copied.");
+        if let Some(path) = self.developed_path() {
+            let source = sheet_look::Source::from_recipe(&self.recipe_for_file());
+            self.copied_look = Some((path.to_owned(), source));
+            self.log("Look copied.");
+        }
     }
 
     /// Write the remembered look over the open picture's enlarger. The
@@ -10455,13 +10478,13 @@ impl App {
     /// undo takes the paste back. With nothing remembered, the toolbar
     /// says so and the picture stays.
     fn paste_look(&mut self) {
-        let Some(look) = self.copied_look.clone() else {
+        let Some((_, source)) = &self.copied_look else {
             self.log("No look copied.");
             return;
         };
         let mono = self.session.as_ref().is_some_and(|s| s.is_mono());
         let space = self.edit.plate.map(|p| p.space).unwrap_or(self.plate_last.space);
-        self.edit.take_copied_look(&look, mono, space);
+        self.edit.take_copied_look(&source.copied_look(), mono, space);
         self.log("Look pasted.");
     }
 
