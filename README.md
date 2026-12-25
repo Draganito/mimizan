@@ -4,7 +4,7 @@ I built this so you can develop natural-looking photographs with a digital camer
 
 The name comes from the beach where I had the idea. I’m an analog photographer, and I wrote it first for myself so I could switch to a digital camera and still keep the charm of the lens. I want the photographs to look analog and natural, and to stay real.
 
-![Mimizan Lab in the plate process: a cabin on the Swedish coast, a photograph by seume (CC0) from a Sony ILCE-6000. The colour print in the middle, the enlarger below with Monochrome and Plate in its title, and the film strip along the bottom.](docs/gui.jpg)
+![Mimizan Lab in Plate: heather in fog, a photograph by andabata (CC0) from a Canon EOS 7D. The colour print in the middle, the enlarger below with Camera, Standard and the five looks, and Print on the right.](docs/gui-darkroom.png)
 
 You open a RAW file, and I ask you one thing: Monochrome, or Plate. Plate is the colour print.
 
@@ -20,6 +20,8 @@ In Plate I included three taking filters with the enlarger. *Camera* is the manu
 
 If you still shoot film, you can develop your negatives here too. Photograph the negative on a light table and open that file. In the Negative panel, under Development, set *film negative* to *black-and-white* or *colour* and press Apply. I don’t invert it. The paper is exposed through your negative, as under the enlarger, and I measure it and give you a grade and a time to start from. A colour negative loses its orange mask with the balance on the clear film, and Plate prints it in colour. There is no mirror yet, so photograph the negative the right way round.
 
+![A black-and-white film negative printed in Mimizan Lab: a shelter, a Plustek OpticFilm 8100 scan (CC0). Development is set to film negative, the enlarger is Monochrome, and the film strip along the bottom shows the folder.](docs/gui-negative.png)
+
 With *Spotting*, make the ring a little wider than the speck and click, or draw it along a hair. Shift and the mouse wheel size the ring. On a film negative a small click looks for the speck inside the ring. It leaves a neighbouring repair alone, even when the rings overlap. Click the same centre again to work on it further. On a digital picture the brush follows the colour and texture around the mark. The next stroke can change an earlier repair only where you paint over it.
 
 Film spots saved in earlier versions keep their original treatment. Once you add new film spots, use 0.99.37 or later to open that recipe.
@@ -28,7 +30,9 @@ In Print you set the size, the dpi, a white border and a black film edge around 
 
 Your RAW file is never changed. What you set goes into a small file beside it, `<name>.recipe.json`, and the picture opens again as you left it. Every step can be taken back. C copies the enlarger’s look, the filter, the grade, the time and the two lamps, and V pastes it onto another picture. The film strip along the bottom shows the RAW files of a folder. *Help*, or F1, brings up a short guide, and the controls say what they do when the pointer rests on them.
 
-Press **G** or *Contact sheet* on the film strip to lay the whole folder out in rows. Press G again to return, or double-click a frame to develop it. At first you see the quick thumbnails from the strip. Turn on *Print previews* to develop the visible frames one at a time, using their recipes and the current edit of the open picture. Select two to four frames and press *Compare* to zoom and move the prints together.
+The folder can also be laid out as a contact sheet. Press **G** or *Contact sheet* on the film strip. Press G again to return, or double-click a frame to develop it. At first you see the quick thumbnails from the strip. Turn on *Print previews* to develop the visible frames one at a time, using their recipes and the current edit of the open picture. Select two to four frames and press *Compare* to zoom and move the prints together.
+
+![The contact sheet of a folder: fifteen frames with print previews, picks circled in red, stars under the pictures, and one frame selected.](docs/gui-contact-sheet.png)
 
 - Search by filename, camera, date or exposure. The amber dot means a recipe is saved. The film filters use the saved development, not a guess from the RAW. **P** circles a pick in red. **1–5** give stars, **0** clears them. These marks stay in Mimizan’s settings, separate from the recipes.
 - Shift-click for a range, Ctrl-click (Cmd-click on Mac) to add or remove a frame. Ctrl+A or Cmd+A selects only the current matches. A frame hidden by a filter leaves the selection.
