@@ -28,6 +28,13 @@ In Print you set the size, the dpi, a white border and a black film edge around 
 
 Your RAW file is never changed. What you set goes into a small file beside it, `<name>.recipe.json`, and the picture opens again as you left it. Every step can be taken back. C copies the enlarger’s look, the filter, the grade, the time and the two lamps, and V pastes it onto another picture. The film strip along the bottom shows the RAW files of a folder. *Help*, or F1, brings up a short guide, and the controls say what they do when the pointer rests on them.
 
+Press **G** or *Contact sheet* on the film strip to lay the whole folder out in rows. Press G again to return, or double-click a frame to develop it. At first you see the quick thumbnails from the strip. Turn on *Print previews* to develop the visible frames one at a time, using their recipes and the current edit of the open picture. Select two to four frames and press *Compare* to zoom and move the prints together.
+
+- Search by filename, camera, date or exposure. The amber dot means a recipe is saved. The film filters use the saved development, not a guess from the RAW. **P** circles a pick in red. **1–5** give stars, **0** clears them. These marks stay in Mimizan’s settings, separate from the recipes.
+- Shift-click for a range, Ctrl-click (Cmd-click on Mac) to add or remove a frame. Ctrl+A or Cmd+A selects only the current matches. A frame hidden by a filter leaves the selection.
+- Select a developed picture, press **C**, select the others and press **V**. The source is skipped, even with *Select all*. Confirm to write the recipes. Each picture keeps its crop, spots, dodging and burning. **Shift+V** lets you choose the settings, including a measured film base for the same film under the same scanning light. In the sheet, Ctrl+Z or Cmd+Z restores the last batch paste in this session, leaving files changed since then alone.
+- *Export* writes individual JPEGs or TIFFs, or a single JPEG contact sheet with filenames, in the order you see. Choose a subfolder and an optional prefix. Existing files are skipped.
+
 The common RAW formats open, among them NEF, CR2, CR3, ARW, RAF, RW2, ORF, PEF and DNG.
 
 On a Bayer file, I start by separating the sensor image into sharp luminance and soft colour components. It is the first app that does this, instead of guessing missing colours at every pixel like conventional software does.

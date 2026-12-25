@@ -48,8 +48,8 @@ pub const NOTES: [&str; 6] = [
     "When you leave a picture, the program asks whether to keep its settings. They go into a small \
      file beside the RAW. The RAW itself is never changed.",
     "A Fuji RAF takes a while the first time: it is converted into a DNG beside it.",
-    "Rest the pointer on any control and it says what it does.",
-    "*Help* or F1 brings this guide back.",
+    "G opens the *Contact sheet*. Filter, then {cmd}+A selects the matches. P marks picks, 1–5 rates them. Shift+V chooses what to paste. G takes you back.",
+    "Rest the pointer on a control to see what it does. *Help* or F1 brings this guide back.",
 ];
 
 /// Type sizes, points: the windows' own text is 12.5.
