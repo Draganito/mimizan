@@ -236,7 +236,9 @@ pub(super) fn apply(raw: &Path, source: &Source, parts: Parts, panel: &Panel) ->
     }
     let mut pasted = recipe.clone();
     source.paste(&mut pasted, parts)?;
-    if pasted == recipe {
+    // An unedited negative would be metered on open. Even the default
+    // paper times are an explicit choice when pasted onto that frame.
+    if pasted == recipe && (before.is_some() || !parts.tone) {
         return Ok(None);
     }
     let after = replace(&path, before.as_deref(), |temp| Ok(pasted.save(temp)?))?;
@@ -394,6 +396,18 @@ mod tests {
         let develop = Recipe::load(&path).unwrap().develop.unwrap();
         assert_eq!(develop.film, source().develop.unwrap().film);
         assert_eq!(develop.bands, panel.bands);
+    }
+
+    #[test]
+    fn default_paper_times_on_new_film_are_saved_instead_of_re_metered() {
+        let dir = Folder::new("default-paper");
+        let raw = dir.raw("frame.nef");
+        let panel = Panel { film: Some(FilmKind::BlackAndWhite), ..Default::default() };
+        let look = Source::from_recipe(&Recipe::on_paper());
+        let change = apply(&raw, &look, Parts::default(), &panel).unwrap().unwrap();
+        assert!(apply(&raw, &look, Parts::default(), &panel).unwrap().is_none());
+        change.undo().unwrap();
+        assert!(!sidecar_of(&raw).unwrap().exists());
     }
 
     #[test]
