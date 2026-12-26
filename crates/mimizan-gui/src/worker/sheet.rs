@@ -58,7 +58,9 @@ pub(crate) fn open(
     }
     ensure!(!cancel.load(Ordering::Relaxed), "cancelled");
     let (frame, (w, h)) = if cells {
-        xtrans_dng::open_cells(path).map_err(anyhow::Error::msg)?
+        // The full reader may still have a usable companion DNG.
+        let Ok(input) = xtrans_dng::open_cells(path) else { return Ok(None) };
+        input
     } else {
         let frame = pipeline::decode(path).with_context(|| format!("decoding {}", path.display()))?;
         let crop = if matches!(frame.kind, SensorKind::Bayer(_)) {
@@ -77,14 +79,14 @@ pub(crate) fn open(
     if (cells && long / 6 < edge) || (!cells && (bin < 2 || bin > w.min(h))) {
         return Ok(None);
     }
-    // Resolve the clear strip before averaging it into its neighbours.
-    // As in the darkroom, a blank frame without a usable base opens as a scene.
+    // Read the clear strip at the best available resolution (the original
+    // sensor crop or the X-Trans cells). If that fails, let the full
+    // developer decide whether the frame really should open as a scene.
     if let Some(mut film) = develop.film {
         let ingest = negative_params(&develop, None).ingest;
-        develop.film = film.resolve(&frame, &ingest).ok().map(|info| {
-            film.base = FilmBase::Measured(info.base);
-            film
-        });
+        let Ok(info) = film.resolve(&frame, &ingest) else { return Ok(None) };
+        film.base = FilmBase::Measured(info.base);
+        develop.film = Some(film);
     }
     let frame = if cells { frame } else { thumb::bin_for_print(frame, bin)? };
     ensure!(!cancel.load(Ordering::Relaxed), "cancelled");

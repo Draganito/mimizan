@@ -423,7 +423,14 @@ fn scale_proof(r: &mut Recipe, full: (usize, usize), small: (usize, usize)) {
         let c = c.sanitized(fw as u32, fh as u32);
         let x = |n: u32| (n as f64 * w as f64 / fw as f64).round() as u32;
         let y = |n: u32| (n as f64 * h as f64 / fh as f64).round() as u32;
-        let scaled = CropRect { x: x(c.x), y: y(c.y), w: x(c.w), h: y(c.h) };
+        let mut scaled = CropRect { x: x(c.x), y: y(c.y), w: x(c.w), h: y(c.h) };
+        // A single pixel of rounding can turn a square into a portrait
+        // and rotate a rectangular sheet. Preserve the crop's direction.
+        if scaled.w.cmp(&scaled.h) != c.w.cmp(&c.h) {
+            let side = scaled.w.min(scaled.h);
+            scaled.w = side.saturating_sub(u32::from(c.w < c.h));
+            scaled.h = side.saturating_sub(u32::from(c.h < c.w));
+        }
         r.crop = Some(scaled.sanitized(w as u32, h as u32));
     }
     if r.peak.applies() {
@@ -802,6 +809,27 @@ mod tests {
         assert!(!job.directory.exists());
         assert!(!worker::sidecar_of(&path).unwrap().exists());
         Ok(())
+    }
+
+    #[test]
+    fn rounding_a_square_or_nearly_square_crop_never_turns_the_paper() {
+        let mut r = Recipe::on_paper();
+        r.size = Some(sheet_px(374., 250., r.dpi));
+        for turns in 0..4 {
+            for width in 3002..=3004 {
+                r.quarter_turns = turns;
+                r.crop = Some(CropRect { x: 200, y: 500, w: width, h: 3003 });
+                let mut small = r.clone();
+                scale_proof(&mut small, (6000, 4001), (1000, 666));
+                let paper = |r: &Recipe, w, h| {
+                    let (orientation, recipe) = r.with_turns_applied(1, w, h);
+                    let p = PrintParams { recipe, ..Default::default() };
+                    let lay = print::layout(w, h, orientation, &p);
+                    (lay.out_w, lay.out_h)
+                };
+                assert_eq!(paper(&r, 6000, 4001), paper(&small, 1000, 666));
+            }
+        }
     }
 
     #[test]
