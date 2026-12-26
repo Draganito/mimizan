@@ -116,29 +116,29 @@ For comparison, the GitHub builds include AMaZE, RCD, LMMSE, DCB and DHT for Bay
 
 ### Debian and Ubuntu
 
-[mimizan_0.99.38-1_amd64.deb](https://github.com/Draganito/mimizan/releases/download/v0.99.38/mimizan_0.99.38-1_amd64.deb)
+[mimizan_0.99.39-1_amd64.deb](https://github.com/Draganito/mimizan/releases/download/v0.99.39/mimizan_0.99.39-1_amd64.deb)
 
 ```bash
-sudo apt install ./mimizan_0.99.38-1_amd64.deb
+sudo apt install ./mimizan_0.99.39-1_amd64.deb
 ```
 
 For Ubuntu 22.04 or later and Debian 12 or later (64-bit Intel and AMD).
 
 ### Other Linux, 64-bit Intel and AMD
 
-[mimizan-0.99.38-x86_64-linux.tar.gz](https://github.com/Draganito/mimizan/releases/download/v0.99.38/mimizan-0.99.38-x86_64-linux.tar.gz)
+[mimizan-0.99.39-x86_64-linux.tar.gz](https://github.com/Draganito/mimizan/releases/download/v0.99.39/mimizan-0.99.39-x86_64-linux.tar.gz)
 
 Unpack it and start `mimizan-gui`. Leave `cameras` and `look` next to the program.
 
 ### Windows, 64-bit Intel and AMD
 
-[mimizan-0.99.38-x86_64-windows.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.38/mimizan-0.99.38-x86_64-windows.zip)
+[mimizan-0.99.39-x86_64-windows.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.39/mimizan-0.99.39-x86_64-windows.zip)
 
 Windows 10 or later. Unzip it and start `mimizan-gui.exe`. Leave `cameras` and `look` next to the program. SmartScreen may ask for confirmation because the download is unsigned. A signed build is available in the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5).
 
 ### macOS, Apple silicon
 
-[mimizan-0.99.38-aarch64-macos.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.38/mimizan-0.99.38-aarch64-macos.zip)
+[mimizan-0.99.39-aarch64-macos.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.39/mimizan-0.99.39-aarch64-macos.zip)
 
 macOS 12 or later. Unzip the archive and open `Mimizan Lab.app`. The GitHub download is unsigned. If macOS blocks it, check that you downloaded the correct release before following [Apple’s instructions for opening an app from an unidentified developer](https://support.apple.com/guide/mac-help/mh40616/mac). If macOS reports the app as damaged, download a fresh copy or use the signed Mac App Store edition.
 
