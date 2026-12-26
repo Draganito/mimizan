@@ -5519,6 +5519,7 @@ mod spot_tests {
             // Spots on the upright negative, in its pixels: in the middle,
             // a path, and in the corners, where the preview's kernel ends.
             let at = |d: f64, path: &[(f64, f64)]| Spot {
+                adaptive: false,
                 ordered: false,
                 d: d.min(0.018 * unit) / unit,
                 points: path
@@ -5567,10 +5568,42 @@ mod spot_tests {
     }
 
     #[test]
+    fn adaptive_click_resize_and_undo_match_a_fresh_development() {
+        let (w, h) = (1200, 216);
+        let frame = dusty_frame(w, h, SensorKind::Bayer(BayerPhase::RGGB), 1);
+        let mut session = session_of(frame.clone());
+        let at = |x: f64, diameter: f64| {
+            let p = [(x + 0.5 - 600.) / 1200., (72.5 - 108.) / 1200.];
+            Spot::stroke(diameter / 1200., vec![p], false)
+        };
+        let original = planes(&session.negative, &session.preview);
+        let mut set = |spots: &[Spot]| {
+            let change = session.spot_change(spots).unwrap();
+            session.lay_spots(spots.to_vec(), change).unwrap();
+            assert!(session.spot_change(spots).unwrap().is_empty());
+            planes(&session.negative, &session.preview)
+        };
+        let list = [at(400., 24.), at(400.2, 24.), at(400., 15.5), at(408., 16.)];
+        let first = set(&list[..1]);
+        assert!(first != original);
+        assert!(first == set(&list[..2]));
+        let resized = set(&list[..3]);
+        for n in [3, 4] {
+            let want = developed(&frame, &list[2..n]);
+            let got = set(&list[..n]);
+            assert!(got == planes(&want, &preview_planes(&want).unwrap()));
+        }
+        assert!(resized == set(&list[..3]));
+        assert!(first == set(&list[..1]));
+        assert!(original == set(&[]));
+    }
+
+    #[test]
     fn ordered_film_preview_matches_reopening_and_undo() {
         use mimizan_core::film::{Film as NegativeFilm, FilmKind};
         let (w, h) = (1200, 216);
         let spot = |x: usize, d: f64| Spot {
+            adaptive: false,
             ordered: true,
             d: d / w as f64,
             points: vec![[(x as f64 + 0.5 - w as f64 / 2.) / w as f64, (72.5 - h as f64 / 2.) / w as f64]],
@@ -5625,6 +5658,7 @@ mod spot_tests {
         let frame = dusty_frame(w, h, SensorKind::Bayer(BayerPhase::RGGB), 1);
         let mut session = session_of(frame.clone());
         let at = |x: usize| Spot {
+            adaptive: false,
             ordered: false,
             d: 9. / w as f64,
             points: vec![[
@@ -5673,7 +5707,8 @@ mod spot_tests {
     #[test]
     fn a_spot_out_of_its_limits_is_not_laid() {
         let session = session_of(dusty_frame(320, 240, SensorKind::Mono, 1));
-        let wide = Spot { ordered: false, d: 2.0 * spot::DIAMETER_LIMIT, points: vec![[0.0, 0.0]] };
+        let wide =
+            Spot { adaptive: false, ordered: false, d: 2.0 * spot::DIAMETER_LIMIT, points: vec![[0.0, 0.0]] };
         assert!(session.spot_change(&[wide]).is_err());
     }
 }

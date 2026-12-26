@@ -4,7 +4,7 @@
 //! or six for a longer span where tangent errors matter more.
 //! Carry its cross-section along a cubic with the two measured tangents.
 
-use super::{Anchor, Colour, Image};
+use super::{Anchor, Colour, Detail, Image};
 
 mod band;
 
@@ -84,7 +84,7 @@ impl Profile {
 }
 
 impl Image {
-    pub(super) fn wires(&self, missing: &[usize], crossings: &mut Vec<Anchor>) {
+    pub(super) fn wires(&self, missing: &[usize], crossings: &mut Vec<Anchor>, detail: Detail) {
         let mut curves = vec![None; missing.len()];
         for transpose in [false, true] {
             let (w, h) = if transpose { (self.h, self.w) } else { (self.w, self.h) };
@@ -202,9 +202,11 @@ impl Image {
                     }
                 }
             }
-            self.soft_lines(missing, &mut curves, w, h, index, coords);
+            if detail == Detail::Texture {
+                self.soft_lines(missing, &mut curves, w, h, index, coords);
+            }
         }
-        if curves.iter().all(Option::is_none) {
+        if detail == Detail::Texture && curves.iter().all(Option::is_none) {
             band::bridge(self, missing, &mut curves);
         }
         crossings.retain(|a| curves[a.k].is_none());
@@ -372,7 +374,7 @@ mod tests {
             let mut image = damaged(colour, |x, y| base + contrast * (-(x - centre(y)).powi(2) / 5.).exp());
             let missing: Vec<_> = (0..image.mask.len()).filter(|&i| image.mask[i] != 0).collect();
             assert!(image.continuation(&missing).is_none());
-            image.solve(true).unwrap();
+            image.solve(true, Detail::Texture).unwrap();
             for y in -14..=14 {
                 let x = centre(y as f32).round() as i32;
                 let at = |x: i32| {
@@ -402,7 +404,7 @@ mod tests {
             let mut curves = vec![None; missing.len()];
             band::bridge(&image, &missing, &mut curves);
             assert!(curves.iter().any(Option::is_some));
-            image.solve(true).unwrap();
+            image.solve(true, Detail::Texture).unwrap();
             for x in -8..=8 {
                 let i = (48 + 4 - x) as usize * image.w + (52 + x) as usize;
                 assert!(image.values[i].0 < 0.4);
@@ -429,7 +431,7 @@ mod tests {
             });
             let missing: Vec<_> = (0..image.mask.len()).filter(|&i| image.mask[i] != 0).collect();
             let mut anchors = Vec::new();
-            image.wires(&missing, &mut anchors);
+            image.wires(&missing, &mut anchors, Detail::Texture);
             assert!(anchors.is_empty(), "joined unrelated ends in case {case}");
         }
     }

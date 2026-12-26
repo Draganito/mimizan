@@ -53,22 +53,30 @@ impl Source<'_> {
     }
 }
 
-fn changed(patch: &Patch, x: usize, y: usize) -> bool {
+pub(super) fn changed(patch: &Patch, x: usize, y: usize) -> bool {
     patch
         .region
         .index(x, y)
         .is_some_and(|k| patch.under.iter().zip(&patch.over).any(|(a, b)| a[k].to_bits() != b[k].to_bits()))
 }
 
-struct Click<'a> {
-    frame: &'a Frame,
-    painted: &'a Painted,
-    point: (i32, i32),
-    diameter: f64,
+pub(super) struct Click<'a> {
+    pub(super) frame: &'a Frame,
+    pub(super) painted: &'a Painted,
+    pub(super) point: (i32, i32),
+    pub(super) diameter: f64,
 }
 
 impl Click<'_> {
-    fn heal(&self, work: &mut Work, on: &[Patch], previous: &[&Patch], medium: Medium) -> Spotted {
+    /// `None` requests the density-only estimate used as a second
+    /// candidate by 28C, before the opaque-speck test was introduced.
+    pub(super) fn heal(
+        &self,
+        work: &mut Work,
+        on: &[Patch],
+        previous: &[&Patch],
+        medium: Option<Medium>,
+    ) -> Spotted {
         let (x, y) = self.point;
         // 48 for the analysis tile + the peak search, alternative centre
         // and final anchor. Keep the full frame's coordinate system.
@@ -79,7 +87,9 @@ impl Click<'_> {
             (0..work.planes()).map(|i| Work::original(work.film, &original, i, &area)).collect();
         let source = Source { width: work.w as i32, height: work.h as i32, area, planes: &planes };
         let fit = std::cell::LazyCell::new(|| target::propose(&source, x, y, self.diameter));
-        if let Some(mut mask) = self.opaque(&source, medium, || fit.as_deref()) {
+        if let Some((medium, mut mask)) =
+            medium.and_then(|m| self.opaque(&source, m, || fit.as_deref()).map(|mask| (m, mask)))
+        {
             // A neighbouring repair remains owned by its first click.
             for j in mask.rect.y0..mask.rect.y1 {
                 for i in mask.rect.x0..mask.rect.x1 {
@@ -268,10 +278,13 @@ pub(super) fn append(
         let laid = Laid::of(spot, frame);
         let Some(mut painted) = Painted::of(&laid.path, laid.r, frame.w, frame.h) else { continue };
         let d = 2. * laid.r;
+        let adaptive = super::lab28::Click::new(spot, frame, laid.r);
         // The window starts at 24 px. Fit that circle with the widest
         // calibrated model, never extrapolate. Allow for the round trip
         // through the normalised recipe unit at both ends of the range.
-        let point = frame.click(spot).filter(|_| spot.ordered && (4.5 - 1e-10..=24. + 1e-10).contains(&d));
+        let point = frame
+            .click(spot)
+            .filter(|_| (spot.ordered || spot.adaptive) && (4.5 - 1e-10..=24. + 1e-10).contains(&d));
         let bound = laid.bound.unwrap_or(painted.rect);
         let area = bound.grown(laid.reach.max(80), frame.w, frame.h);
         let mut under = Vec::new();
@@ -288,16 +301,22 @@ pub(super) fn append(
         let over: Vec<_> = change.on.iter().filter(|p| p.region.bound.meets(&area)).collect();
         previous.extend_from_slice(&over);
         let colour = medium == Medium::ColourFilm && film.planes.len() == 3;
-        let region = if point.is_some() || colour {
+        let region = if point.is_some() || colour || (spot.adaptive && spot.points.len() == 1) {
             painted.region()
         } else {
             Region::of(&laid.near).expect("painted stroke has a window")
         };
         let mut work = Work::new(film, under, over, region);
         let was = work.data.clone();
-        let did = if let Some(point) = point {
-            Click { frame, painted: &painted, point, diameter: d.clamp(4.5, 23.5) }
-                .heal(&mut work, on, &previous, medium)
+        let did = if let Some(click) = adaptive {
+            click.heal(&mut work, on, &previous, medium)
+        } else if let Some(point) = point {
+            Click { frame, painted: &painted, point, diameter: d.clamp(4.5, 23.5) }.heal(
+                &mut work,
+                on,
+                &previous,
+                Some(medium),
+            )
         } else if colour {
             digital::heal(&mut work, &painted, digital::padding(laid.r), medium)
         } else {

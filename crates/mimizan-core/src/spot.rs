@@ -1,6 +1,8 @@
 //! Spotting: local repairs before the mix.
 //!
-//! A camera picture uses the colour-aware, multiscale repair in `digital`.
+//! New single clicks in the calibrated range use `lab28` on the original
+//! image. For other sizes, paths and existing recipes:
+//! a camera picture uses the colour-aware, multiscale repair in `digital`.
 //! A photographed film negative uses `speck` for small clicks. Both film
 //! types use the digital texture search in optical density for opaque
 //! defects. It also handles paths and other diameters on colour film.
@@ -83,6 +85,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 mod digital;
+mod lab28;
 mod speck;
 
 /// The development, not the file extension or the current print, decides
@@ -191,9 +194,18 @@ pub struct Spot {
     /// single clicks. An absent flag preserves a previously spotted scan.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ordered: bool,
+    /// Use the 28C estimator where calibrated. Missing in older recipes:
+    /// never silently reinterpret an existing repair.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub adaptive: bool,
 }
 
 impl Spot {
+    /// A new stroke. Keep the recipe format for paths unchanged.
+    pub fn stroke(d: f64, points: Vec<[f64; 2]>, film: bool) -> Self {
+        Self { d, adaptive: points.len() == 1, points, ordered: film }
+    }
+
     pub fn validate(&self) -> Result<()> {
         if !self.d.is_finite() || self.d <= 0.0 || self.d > DIAMETER_LIMIT {
             return Err(Error::Invalid(format!("spot diameter {} not within 0..{DIAMETER_LIMIT}", self.d)));
@@ -907,7 +919,9 @@ impl Medium {
             // Grouped film recipes predate click ownership. A drag can
             // deliberately paint across an earlier repair, so a subsequent
             // click must still be able to touch up the stroke.
-            if let Some(pixel) = frame.click(spot).filter(|_| self == Self::Digital || spot.ordered) {
+            if let Some(pixel) =
+                frame.click(spot).filter(|_| self == Self::Digital || spot.ordered || spot.adaptive)
+            {
                 let index = edited.as_ref().map_or(i, Vec::len);
                 let first = *centres.entry(pixel).or_insert(index);
                 if first != index {
@@ -942,7 +956,9 @@ impl Medium {
         if self == Medium::Digital {
             return digital::change(film, on, spots, &frame);
         }
-        let split = spots.iter().position(|s| s.ordered).unwrap_or(spots.len());
+        // A new digital click can also be replayed after switching the
+        // development to film. It is never part of a legacy group.
+        let split = spots.iter().position(|s| s.ordered || s.adaptive).unwrap_or(spots.len());
         let mut change = Self::grouped(film, on, &spots[..split], frame);
         if split < spots.len() {
             speck::append(self, film, on, &spots[split..], &frame, &mut change);
@@ -2139,7 +2155,7 @@ mod tests {
         let unit = crate::burn::unit(w, h);
         let points =
             at.iter().map(|&(x, y)| [(x + 0.5 - w as f64 / 2.0) / unit, (y + 0.5 - h as f64 / 2.0) / unit]);
-        Spot { ordered: false, d: d / unit, points: points.collect() }
+        Spot { adaptive: false, ordered: false, d: d / unit, points: points.collect() }
     }
 
     #[test]
@@ -3102,7 +3118,12 @@ mod tests {
                             at
                         })
                         .collect();
-                    Spot { ordered: false, d: DIAMETER_LIMIT * (1.0 - rng.uniform()).max(1e-6), points }
+                    Spot {
+                        adaptive: false,
+                        ordered: false,
+                        d: DIAMETER_LIMIT * (1.0 - rng.uniform()).max(1e-6),
+                        points,
+                    }
                 })
                 .collect();
             validate(&spots).unwrap();
@@ -3288,20 +3309,20 @@ mod tests {
         let kept = Plane::from_vec(4, 3, (0..12).map(|i| 0.1 + 0.05 * f64::from(i)).collect());
         let mut all = kept.clone();
         let rows = [[-0.6, -0.25], [0.6, -0.25], [0.6, 0.0], [-0.6, 0.0], [-0.6, 0.25], [0.6, 0.25]];
-        let over = Spot { ordered: false, d: DIAMETER_LIMIT, points: rows.to_vec() };
+        let over = Spot { adaptive: false, ordered: false, d: DIAMETER_LIMIT, points: rows.to_vec() };
         over.validate().unwrap();
         assert_eq!(heal_plane(&mut all, &[over], 1).pixels, 0);
         assert_eq!(all, kept);
 
         // Off the frame.
         let mut off = film.clone();
-        let far = Spot { ordered: false, d: 0.01, points: vec![[1.5, 1.5]] };
+        let far = Spot { adaptive: false, ordered: false, d: 0.01, points: vec![[1.5, 1.5]] };
         far.validate().unwrap();
         assert_eq!(heal_plane(&mut off, &[far], 1), Spotted::default());
         assert_eq!(off, film);
         // No frame at all.
         let mut none = Plane::zeros(0, 0);
-        let spot = Spot { ordered: false, d: DIAMETER_LIMIT, points: vec![[0.0, 0.0]] };
+        let spot = Spot { adaptive: false, ordered: false, d: DIAMETER_LIMIT, points: vec![[0.0, 0.0]] };
         assert_eq!(heal_plane(&mut none, &[spot], 1), Spotted::default());
     }
 
@@ -3486,7 +3507,7 @@ mod tests {
 
     #[test]
     fn spots_within_their_limits() {
-        let ok = Spot { ordered: false, d: 0.004, points: vec![[0.1, -0.2]] };
+        let ok = Spot { adaptive: false, ordered: false, d: 0.004, points: vec![[0.1, -0.2]] };
         ok.validate().unwrap();
         // It reads from the file as it was written, and a key the reader
         // does not know is refused.

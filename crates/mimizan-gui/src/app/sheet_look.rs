@@ -315,7 +315,7 @@ mod tests {
                 film: Some(Film { kind: FilmKind::Colour, base: FilmBase::Auto }),
                 ..Default::default()
             }),
-            spots: vec![Spot { d: 0.005, points: vec![[0.2, 0.1]], ordered: true }],
+            spots: vec![Spot { adaptive: false, d: 0.005, points: vec![[0.2, 0.1]], ordered: true }],
             burns: vec![Stroke::Card {
                 x: 0.1,
                 y: 0.5,

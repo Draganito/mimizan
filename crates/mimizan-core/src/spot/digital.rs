@@ -51,7 +51,12 @@ pub(super) fn change(film: &Film, on: &[Patch], spots: &[Spot], frame: &Frame) -
         let over = fresh.iter().filter(nearby).collect();
         let mut work = Work::new(film, under, over, painted.region());
         let was = work.data.clone();
-        let did = heal(&mut work, &painted, pad, Medium::Digital);
+        let did = if let Some(click) = super::lab28::Click::new(spot, frame, radius) {
+            let previous: Vec<_> = on[..kept].iter().chain(&fresh).filter(nearby).collect();
+            click.heal(&mut work, on, &previous, Medium::Digital)
+        } else {
+            heal(&mut work, &painted, pad, Medium::Digital)
+        };
         fresh.push(Patch {
             medium: Medium::Digital,
             ordered: true,
@@ -69,6 +74,24 @@ pub(super) fn change(film: &Film, on: &[Patch], spots: &[Spot], frame: &Frame) -
 }
 
 pub(super) fn heal(work: &mut Work, painted: &Painted, pad: usize, medium: Medium) -> Spotted {
+    reconstruct(work, painted, pad, medium, Detail::Texture)
+}
+
+// 28C uses both estimates. The first has neither the soft line tracker
+// nor the texture donor, matching the original v0.99.38 gradient vote.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Detail {
+    Gradient,
+    Texture,
+}
+
+pub(super) fn reconstruct(
+    work: &mut Work,
+    painted: &Painted,
+    pad: usize,
+    medium: Medium,
+    detail: Detail,
+) -> Spotted {
     let mut did = Spotted::default();
     let bound = painted.rect;
     // Bound temporary storage even for a diagonal stroke across a full RAW.
@@ -112,7 +135,7 @@ pub(super) fn heal(work: &mut Work, painted: &Painted, pad: usize, medium: Mediu
                 continue;
             }
             let mut image = Image { w, h, mask, values };
-            if image.solve(true).is_some() {
+            if image.solve(true, detail).is_some() {
                 did.moved += 1;
             } else {
                 did.closed += 1;
@@ -480,7 +503,7 @@ impl Image {
         result
     }
 
-    fn solve(&mut self, full: bool) -> Option<Field> {
+    fn solve(&mut self, full: bool, detail: Detail) -> Option<Field> {
         let missing: Vec<_> = (0..self.mask.len()).filter(|&i| self.mask[i] != 0).collect();
         let mut field = Field::new(self);
         // Reduce until a patch can see across most of the damage. Preserve
@@ -499,7 +522,7 @@ impl Image {
         if continuation.is_none() && self.w.min(self.h) >= 32 && thick() {
             let mut small = self.reduced();
             if small.mask.contains(&0) {
-                parent = small.solve(false);
+                parent = small.solve(false, detail);
                 for &i in &missing {
                     self.values[i] = small.upsample(i % self.w, i / self.w);
                 }
@@ -524,7 +547,7 @@ impl Image {
                     crossings.push(Anchor { k, colour, weight: 2. * confidence });
                 }
             }
-            self.wires(&missing, &mut crossings);
+            self.wires(&missing, &mut crossings, detail);
             for a in &crossings {
                 self.values[missing[a.k]] = a.colour;
             }
@@ -597,7 +620,13 @@ impl Image {
                     field.matches[idx] = Some(search.best);
                 }
             }
-            field.vote(self, &missing, &crossings, full && pass == 2, continuation.is_none());
+            field.vote(
+                self,
+                &missing,
+                &crossings,
+                full && pass == 2,
+                detail == Detail::Texture && continuation.is_none(),
+            );
         }
         Some(field)
     }

@@ -50,6 +50,11 @@ criterion = "0.7"
 [patch.crates-io]
 winit = { git = "https://github.com/Draganito/winit", rev = "27870fbc228ac2efecb5a054142af33239dafcd9" }
 
+# The spotting convolutions rely on LLVM auto-vectorisation. Keep them
+# interactive in local GUI builds and tests as well as in release builds.
+[profile.dev.package.mimizan-core]
+opt-level = 2
+
 [profile.release]
 opt-level = 3
 lto = "thin"

@@ -3725,7 +3725,7 @@ impl App {
             let Some(session) = self.session.as_ref() else { return };
             let film = session.negative.info.film.as_ref();
             let spots = &mut self.edit.recipe.spots;
-            spots.push(Spot { d, points, ordered: film.is_some() });
+            spots.push(Spot::stroke(d, points, film.is_some()));
             // Resolve repeats before history, autosave or the background
             // worker sees them, including clicks made while it is busy.
             let medium = spot::Medium::for_negative(film);

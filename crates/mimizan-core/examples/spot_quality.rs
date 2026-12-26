@@ -126,7 +126,7 @@ struct Scores {
 
 fn measure(clean: &Separation, medium: Medium, colour: bool, defect: Defect) -> Scores {
     let r = defect.radius();
-    let spot = Spot { ordered: true, d: 2. * r / W as f64, points: vec![[0., 0.]] };
+    let spot = Spot::stroke(2. * r / W as f64, vec![[0., 0.]], true);
     spot.validate().unwrap();
     let mut bad = clean.clone();
     let mut damaged = vec![false; W * H];

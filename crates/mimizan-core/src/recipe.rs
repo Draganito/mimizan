@@ -1331,8 +1331,13 @@ mod tests {
         assert!(serde_json::from_str::<Recipe>(&json).unwrap().spots.is_empty());
         let spotted = Recipe {
             spots: vec![
-                Spot { ordered: false, d: 0.0031, points: vec![[0.1234567890123, -0.2]] },
-                Spot { ordered: false, d: 0.0015, points: vec![[-0.3, 0.1], [-0.25, 0.12], [-0.2, 0.11]] },
+                Spot { adaptive: false, ordered: false, d: 0.0031, points: vec![[0.1234567890123, -0.2]] },
+                Spot {
+                    adaptive: false,
+                    ordered: false,
+                    d: 0.0015,
+                    points: vec![[-0.3, 0.1], [-0.25, 0.12], [-0.2, 0.11]],
+                },
             ],
             quarter_turns: 1,
             ..Recipe::on_paper()
@@ -1343,7 +1348,12 @@ mod tests {
         assert_eq!(serde_json::from_str::<Recipe>(&json).unwrap(), spotted);
         assert_eq!(spotted.with_turns_applied(1, 100, 60).1.spots, spotted.spots);
         let wide = Recipe {
-            spots: vec![Spot { ordered: false, d: 2.0 * DIAMETER_LIMIT, points: vec![[0.0, 0.0]] }],
+            spots: vec![Spot {
+                adaptive: false,
+                ordered: false,
+                d: 2.0 * DIAMETER_LIMIT,
+                points: vec![[0.0, 0.0]],
+            }],
             ..plain
         };
         assert!(wide.validate().unwrap_err().to_string().contains("spot diameter"));
