@@ -1194,7 +1194,22 @@ sensor pixel again works on the current picture. If two corrections
 would claim the same sample, the first has it: reversing their order
 can give a different picture.
 
-**Paths and other diameters on film.** What was painted is replaced by film of the same frame, and the hand
+**Opaque dust on colour film.** A dense fleck can hide the grain entirely.
+For a small click on colour film the brush first compares the centre
+with a four-pixel ring outside the brush, in log transmission. A peak
+must be at least 0.35 away from the median and 0.15 beyond the 3rd or
+97th percentile on its side. It follows the connected mark of that sign
+out to the local noise level and includes a pixel of its shoulder, still
+within the brush. It requires at least four samples above half height.
+Other clicks retain the density fit above. A previous repair at a
+different centre is protected in both cases.
+
+For that opaque mark, and for paths and other diameters on colour film,
+the brush uses the patch search below. It compares all three layers in
+log transmission, expressed as luminance and two colour differences.
+The paper grade, lamps and chosen print process play no part in the search.
+
+**Paths and other diameters on black-and-white film.** What was painted is replaced by film of the same frame, and the hand
 does not choose it. The ring of film around the painted place is
 compared, as densities (the logarithm of the luminance, in which the
 grain of a film is of one size in its thin and its dense parts), with
@@ -1255,8 +1270,22 @@ their neighbours and search around the best one in shrinking steps
 (after Barnes et al., *PatchMatch*, 2009). The sequence is fixed.
 The cost allows a change in illumination and penalises loss of texture.
 The patches vote on the colour. At full size a screened Poisson solve
-fits the gradients of individual donors to those votes with the original
-rim held fixed. Where no whole patch fits, the estimate comes from the
+fits the gradients to those votes with the original rim held fixed.
+
+**Fine texture on digital pictures and colour film.** Averaging unrelated
+patches can give the right colour and still leave a visibly smooth disk.
+Where a single translation has not already matched the contour, the
+brush looks for one intact piece of texture. On a five-pixel collar
+it measures first and second differences in both directions, keeping
+luminance and colour separate. It compares those energies with the
+interior of each candidate and checks the colours against both the rim
+and the provisional repair. The whole translated footprint must be clear.
+For a close match, that one source supplies the gradients in all three
+planes. The ratio of the measured amplitudes adjusts the luminance and
+colour gradients separately, limited to 0.8–1.25. Without a close match
+the gradients come from individual patches as before.
+
+Where no whole patch fits, the estimate comes from the
 surrounding samples alone. Long strokes are solved in tiles with context
 on all sides.
 
@@ -1265,7 +1294,9 @@ the last stroke restores the samples underneath it. Removing a stroke in
 the middle replays the ones after it on the changed picture. Nearby digital
 spots saved by 0.99.36 may therefore look different on reopening: that
 version could solve them together. The stored points and diameters have
-not changed. `print` from a
+not changed. Reopening a digital or ordered colour-film recipe also
+recomputes the repair with the current texture search. Black-and-white
+film and the older grouped film recipes keep their previous method. `print` from a
 developed negative does not spot: the spots are the development's.
 
 The claim about the negative rests on §§2–4 and does not depend on
@@ -1552,12 +1583,12 @@ The means of the other eleven are not in this record.
   through the same mosaic DNG as libraw and RawTherapee. Enhance in
   Lightroom and Camera Raw was not.
 - On film, a small click can miss weak dust or mistake detail for dust.
-  For longer strokes, Spotting (§6.8) finds film whose surroundings agree with the ring
+  For longer strokes on black-and-white film, Spotting (§6.8) finds film whose surroundings agree with the ring
   around the dust. On an irregular texture that has no like place within
   reach, the film moved in is the nearest match and can be seen for what
   it is; a thin line that bends under the dust is continued straight or
   not at all; a fringe of colour wider than the brush stays. On a
-  digital picture, unique details such as letters cannot be recovered
+  digital picture or colour film, unique details such as letters cannot be recovered
   from their surroundings; tight curves may kink and texture may soften.
 - A photographed film negative (§6.7) is printed with two constants for
   the contrast of a colour negative's layers, found on four films. A film

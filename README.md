@@ -41,7 +41,9 @@ Whether you started with film or a digital photograph, you can crop, straighten,
 
 With *Spotting*, hold **Shift** and turn the mouse wheel to make the ring a little wider than the speck. Click once, or draw along a hair. On film, the brush finds the speck inside the ring and leaves neighbouring repairs alone, even when the rings overlap. Click the same centre again to work on it further. On a digital picture, the brush follows the surrounding colour and texture. A new stroke changes an earlier repair only where you paint over it.
 
-Film spots saved in earlier versions keep their original treatment. Once you add new film spots, use 0.99.37 or later to open that recipe.
+On digital photographs and colour negatives, the brush looks for a continuous piece of nearby texture that fits the repair. It can match the grain and colour, but it can’t recover unique detail hidden by the dust.
+
+Reopening a recipe recalculates the repairs, so digital and colour-film spots may look different with the new brush. Black-and-white negatives and film spots saved by 0.99.36 or earlier keep their original treatment. Once you add new film spots, use 0.99.37 or later to open that recipe.
 
 In *Print*, set the size and resolution, choose the width of the white border and black film edge, and decide whether to sharpen the print. Export an 8-bit or 16-bit TIFF for the lab, or a JPEG. Both formats include the ICC profile.
 
