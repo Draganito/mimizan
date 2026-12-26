@@ -94,3 +94,21 @@ d@analog.cafe (Dmitri Tcherbadji), [CC BY 4.0](https://creativecommons.org/licen
 Changes: cropping, retouching, difference views and enlargement. These are
 positive scans with a manual retouch as reference, not physically cleaned
 rescans. See `quellen_digital.csv` for the digital simulation sources.
+
+## Candidate selection: Lab 26
+
+The [follow-up experiment](lab26/mimizan_labor_26.zip) reuses the Lab 25
+inputs. Archive SHA-256:
+`4c68012bc877e33b026334769f7b07c9ea64454ace76cbe3d8b38666d0d3dd19`.
+Extract the two lab archives into different directories. Run
+`python3 pruefen.py /path/to/unpacked/lab25/proben.npz` from the extracted
+Lab 26 directory with NumPy and SciPy. This checks six methods per sample
+against the recorded scores, including repeatability and brush boundaries.
+
+On the same 345 locations from series 24 and 25, picking a repair by local
+texture strength switched away from 24B 31 times: seven improvements and
+24 regressions on marked pixels. Separating tone and detail reduced large
+regressions after a one-pixel offset from 16 to four in 1,380 trials, but
+increased median texture mismatch from 22.78% to 26.18%. This is an
+exploratory negative result, not independent validation or an app change.
+The FILM-R credit and licence above also apply to the Lab 26 comparison sheet.
