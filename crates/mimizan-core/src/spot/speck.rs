@@ -78,7 +78,8 @@ impl Click<'_> {
         let planes: Vec<_> =
             (0..work.planes()).map(|i| Work::original(work.film, &original, i, &area)).collect();
         let source = Source { width: work.w as i32, height: work.h as i32, area, planes: &planes };
-        if let Some(mut mask) = self.opaque(&source, medium) {
+        let fit = std::cell::LazyCell::new(|| target::propose(&source, x, y, self.diameter));
+        if let Some(mut mask) = self.opaque(&source, medium, || fit.as_deref()) {
             // A neighbouring repair remains owned by its first click.
             for j in mask.rect.y0..mask.rect.y1 {
                 for i in mask.rect.x0..mask.rect.x1 {
@@ -89,7 +90,7 @@ impl Click<'_> {
             }
             return digital::heal(work, &mask, digital::padding(self.diameter / 2.), medium);
         }
-        let Some(pixels) = target::propose(&source, x, y, self.diameter) else { return Spotted::default() };
+        let Some(pixels) = fit.as_ref() else { return Spotted::default() };
         let mut count = 0;
         for pixel in pixels {
             let (i, j) = (pixel.x as usize, pixel.y as usize);
@@ -113,7 +114,12 @@ impl Click<'_> {
     // clear film outside the brush, then grow only the connected peak at
     // the click. A weak shadow or an ambiguous contour is left to the
     // density fit, which can retain the actual grain under the shadow.
-    fn opaque(&self, source: &Source<'_>, medium: Medium) -> Option<Painted> {
+    fn opaque<'a>(
+        &self,
+        source: &Source<'_>,
+        medium: Medium,
+        fit: impl FnOnce() -> Option<&'a [Pixel]>,
+    ) -> Option<Painted> {
         let (cx, cy) = self.point;
         let r = self.diameter * 0.5;
         let density = |x: i32, y: i32| {
@@ -139,7 +145,10 @@ impl Click<'_> {
         // Both sides of a real edge may be present on the rim. In that
         // case test against its extreme instead of treating it as noise.
         let side = math::percentile(&ring, if peak > 0. { 97. } else { 3. });
-        if !peak.is_finite() || peak.abs() < 0.35 || peak.abs() < (side - base).abs() + 0.15 {
+        let silver_shadow = medium == Medium::Film && peak > 0.;
+        let strong = peak.abs() >= 0.35 && peak.abs() >= (side - base).abs() + 0.15;
+        let distinct = peak >= (4. * spread).max(0.15) && peak >= side - base + 0.06;
+        if !peak.is_finite() || !(strong || silver_shadow && distinct) {
             return None;
         }
         let mut mask = self.painted.clone();
@@ -156,20 +165,18 @@ impl Click<'_> {
                         && (peak + base - density(x, y)) * peak.signum() > 0.25)
             })
         });
-        if isolated {
+        if strong && isolated {
             mask.set(cx as usize, cy as usize, super::PENDING);
             return Some(mask);
         }
         // Silver grain can survive a surprisingly strong dust shadow.
-        // Only replace it under a dense plateau. A bright scratch where
-        // emulsion is missing is not a shadow.
-        let silver_shadow = medium == Medium::Film && peak > 0.;
-        if silver_shadow && peak < 1.3 {
-            return None;
-        }
+        // Only replace it under a dense plateau or if the fit leaves
+        // a visible core. Missing emulsion is not a shadow.
         let mut stack = vec![(cx, cy)];
         let mut core = 0;
         let mut plateau = 0;
+        let limit = (4. * spread).max(0.04);
+        let mut left = 0;
         let threshold = (1.8 * spread).clamp(0.035, 0.4 * peak.abs());
         while let Some((x, y)) = stack.pop() {
             let (i, j) = (x as usize, y as usize);
@@ -181,12 +188,32 @@ impl Click<'_> {
                 continue;
             }
             core += usize::from(v > 0.5 * peak.abs());
+            left += usize::from(v > (0.5 * peak.abs()).max(limit));
             plateau += usize::from(v > 0.85 * peak.abs());
             mask.set(i, j, super::PENDING);
             stack.extend([(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]);
         }
-        if core < 4 || (silver_shadow && plateau * 3 < core) {
+        if core < 4 {
             return None;
+        }
+        if silver_shadow && !(strong && peak >= 1.3 && plateau * 3 >= core) {
+            // A rounded or irregular shadow can leave a conspicuous white
+            // core even after fitting. Check the proposed samples before
+            // writing any of them. Keep a successful fit (and its grain).
+            if !distinct {
+                return None;
+            }
+            for p in fit()? {
+                if mask.at(p.x as usize, p.y as usize) != CLEAR
+                    && density(p.x, p.y) - base > (0.5 * peak).max(limit)
+                    && -p.value[0].max(super::FLOOR).ln() <= base + limit
+                {
+                    left -= 1;
+                }
+            }
+            if left < 4 || left * 8 < core {
+                return None;
+            }
         }
         // Include the partially covered pixel at the shoulder of the dust.
         let rect = mask.rect;

@@ -1,10 +1,11 @@
 //! Spotting: local repairs before the mix.
 //!
 //! A camera picture uses the colour-aware, multiscale repair in `digital`.
-//! A photographed film negative uses `speck` for small clicks. Colour film
-//! uses the same texture search as digital in optical density for opaque
-//! defects and strokes. Silver film and legacy groups retain the original
-//! grain-preserving method below.
+//! A photographed film negative uses `speck` for small clicks. Both film
+//! types use the digital texture search in optical density for opaque
+//! defects. It also handles paths and other diameters on colour film.
+//! On silver film those strokes and legacy film groups use the original
+//! donor and seam below.
 //! Both use the same brush geometry and reversible patches. On a digital
 //! picture each stroke sees the result of the preceding ones. It can
 //! replace an earlier repair only where the brush paints over it.
@@ -21,7 +22,7 @@
 //! * A small film click fits a local change in density on the original
 //!   scan. A new centre cannot write an earlier correction. Repeated
 //!   clicks on one pixel edit one repair; they never compound the fit.
-//! * For paths and other diameters, what was painted is replaced by
+//! * For paths and other diameters on silver film, what was painted is replaced by
 //!   film from nearby. The film is not
 //!   chosen by the hand: the ring around the painted place is compared
 //!   with the ring around every place within reach, and the one whose
@@ -2297,6 +2298,32 @@ mod tests {
             let ratio = graininess(&masked, &clean, &core);
             assert!((0.8..1.25).contains(&ratio), "{medium:?}: grain {ratio}");
             assert!(error(&masked, &clean, &core) < 1.5);
+        }
+    }
+
+    #[test]
+    fn a_rounded_dust_shadow_does_not_leave_a_white_core_in_fine_grain() {
+        let (w, h) = (1200, 111);
+        let spot = Spot { ordered: true, ..brush(w, h, 24., &[(600., 55.)]) };
+        let mut scan = film(w, h, 117, |_, _| -1.);
+        let mut clean = scan.clone();
+        for (i, value) in scan.data.iter_mut().enumerate() {
+            let distance = (i % w) as f64 - 600.;
+            let r = distance.hypot((i / w) as f64 - 55.);
+            clean.data[i] = (-1. + (value.ln() + 1.) / 3.).exp();
+            *value = clean.data[i] * (-1.1 * (-(r / 7.2).powf(2.6)).exp()).exp();
+        }
+        let original = scan.clone();
+        Medium::Film.heal_plane(&mut scan, &[spot], 1);
+        let core = within(w, h, 600., 55., 5.);
+        let bias = core.iter().map(|&i| (scan.data[i] / clean.data[i]).ln()).sum::<f64>() / core.len() as f64;
+        assert!(bias.abs() < 0.025, "density bias {bias}");
+        let ratio = graininess(&scan, &clean, &core);
+        assert!((0.65..1.45).contains(&ratio), "grain {ratio}");
+        for (i, value) in scan.data.iter().enumerate() {
+            if ((i % w) as f64 - 600.).hypot((i / w) as f64 - 55.) > 12. {
+                assert_eq!(*value, original.data[i]);
+            }
         }
     }
 
