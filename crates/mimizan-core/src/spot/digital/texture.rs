@@ -1,0 +1,128 @@
+//! Pick a single, intact source for fine detail. Patch votes give a good
+//! estimate of colour and shape, but their average is a poor estimate of
+//! grain: the phases of unrelated high frequencies cancel out.
+
+use super::{Colour, Image, Rect};
+use crate::spot::thinned;
+
+// Energy at two scales, split by direction and by luminance/chrominance.
+// Comparing the components separately keeps a sharp monochrome edge from
+// qualifying as a source for a patch of softer, coloured texture.
+#[derive(Default)]
+struct Detail([f32; 6]);
+
+impl Detail {
+    fn measure(image: &Image, samples: &[usize], offset: isize) -> Self {
+        let mut energy = Self::default();
+        for &i in samples {
+            let j = i.wrapping_add_signed(offset);
+            let c = image.values[j];
+            for (k, step) in [1, image.w].into_iter().enumerate() {
+                let a = image.values[j - step];
+                let b = image.values[j + step];
+                let fine = c - (a + b) * 0.5;
+                let coarse = (a - b) * 0.5;
+                energy.0[k] += fine.0 * fine.0;
+                energy.0[k + 2] += coarse.0 * coarse.0;
+                energy.0[4] += fine.1 * fine.1 + fine.2 * fine.2;
+                energy.0[5] += coarse.1 * coarse.1 + coarse.2 * coarse.2;
+            }
+        }
+        Self(energy.0.map(|x| (x / samples.len() as f32).sqrt()))
+    }
+
+    fn distance(&self, other: &Self) -> f32 {
+        self.0.iter().zip(other.0).map(|(a, b)| (a - b).powi(2)).sum()
+    }
+}
+
+impl Image {
+    pub(super) fn texture_source(&self, missing: &[usize]) -> Option<isize> {
+        if missing.len() < 12 {
+            return None;
+        }
+        let (w, h) = (self.w, self.h);
+        let mut bounds = Rect { x0: w, y0: h, x1: 0, y1: 0 };
+        for &i in missing {
+            let (x, y) = (i % w, i / w);
+            bounds.x0 = bounds.x0.min(x);
+            bounds.y0 = bounds.y0.min(y);
+            bounds.x1 = bounds.x1.max(x + 1);
+            bounds.y1 = bounds.y1.max(y + 1);
+        }
+        // The gradient stencil must fit at every translated sample.
+        let outer = bounds.grown(5, w, h);
+        if outer.x0 == 0
+            || outer.y0 == 0
+            || outer.x1 == w
+            || outer.y1 == h
+            || (outer.w() * 2 > w && outer.h() * 2 > h)
+        {
+            return None;
+        }
+
+        let mut rim = Vec::new();
+        for y in outer.y0..outer.y1 {
+            for x in outer.x0..outer.x1 {
+                let i = y * w + x;
+                if [i, i - 1, i + 1, i - w, i + w].iter().all(|&j| self.mask[j] == 0)
+                    && (y.saturating_sub(5)..=(y + 5).min(h - 1)).any(|b| {
+                        self.mask[b * w + x.saturating_sub(5)..=b * w + (x + 5).min(w - 1)].contains(&1)
+                    })
+                {
+                    rim.push(i);
+                }
+            }
+        }
+        if rim.len() < 16 {
+            return None;
+        }
+        let target = Detail::measure(self, &rim, 0);
+        let power = target.distance(&Detail::default());
+        if power < 1e-11 {
+            return None;
+        }
+
+        let rim = thinned(rim, 64);
+        let inside = thinned(missing.to_vec(), 64);
+        let mut best = None;
+        let mut limit = 12. * power;
+        let mut try_at = |x: usize, y: usize| {
+            let from = Rect { x0: x, y0: y, x1: x + outer.w(), y1: y + outer.h() };
+            if from.meets(&bounds) {
+                return;
+            }
+            let offset = (y * w + x) as isize - (outer.y0 * w + outer.x0) as isize;
+            // Allow a smooth shift in exposure or tint, not a different
+            // contour. Check the inside against the current reconstruction
+            // too, so the middle cannot import a new feature unseen on the rim.
+            let mut sum = Colour::default();
+            let mut error = 0.;
+            let n = (rim.len() + inside.len()) as f32;
+            for &i in rim.iter().chain(&inside) {
+                let delta = self.values[i] - self.values[i.wrapping_add_signed(offset)];
+                sum = sum + delta;
+                error += delta.norm();
+            }
+            let cost = error / n - 0.85 * (sum * (1. / n)).norm();
+            if cost >= limit {
+                return;
+            }
+            let detail = Detail::measure(self, &inside, offset);
+            let cost = cost + 14. * target.distance(&detail);
+            if cost < limit {
+                limit = cost;
+                best = Some(offset);
+            }
+        };
+        // Bound the search even on large RAWs. Fine texture need not be
+        // in pixel-perfect register; the edge solver already handles that.
+        let step = (w.max(h) / 80).max(1);
+        for y in (0..=h - outer.h()).step_by(step) {
+            for x in (0..=w - outer.w()).step_by(step) {
+                try_at(x, y);
+            }
+        }
+        best
+    }
+}

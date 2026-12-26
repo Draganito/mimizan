@@ -4,8 +4,8 @@
 //! only a deliberate return to the same pixel works on the live result.
 
 use super::{
-    heal_step, Change, Film, Frame, Laid, Medium, Painted, Patch, Rect, Region, Spot, Spotted, Step, Work,
-    CLEAR,
+    digital, heal_step, Change, Film, Frame, Laid, Medium, Painted, Patch, Rect, Region, Spot, Spotted, Step,
+    Work, CLEAR,
 };
 
 mod contour;
@@ -75,7 +75,7 @@ struct Click<'a> {
 }
 
 impl Click<'_> {
-    fn heal(&self, work: &mut Work, on: &[Patch], previous: &[&Patch]) -> Spotted {
+    fn heal(&self, work: &mut Work, on: &[Patch], previous: &[&Patch], colour: bool) -> Spotted {
         let (x, y) = self.point;
         // 48 for the analysis tile + the peak search, alternative centre
         // and final anchor. Keep the full frame's coordinate system.
@@ -94,6 +94,19 @@ impl Click<'_> {
                 })
                 .collect();
         let source = Source { width: work.w as i32, height: work.h as i32, area, planes: &planes };
+        if colour {
+            if let Some(mut mask) = self.opaque(&source) {
+                // A neighbouring repair remains owned by its first click.
+                for j in mask.rect.y0..mask.rect.y1 {
+                    for i in mask.rect.x0..mask.rect.x1 {
+                        if previous.iter().any(|p| !same(p) && changed(p, i, j)) {
+                            mask.set(i, j, CLEAR);
+                        }
+                    }
+                }
+                return digital::heal(work, &mask, digital::padding(self.diameter / 2.), Medium::ColourFilm);
+            }
+        }
         let Some(pixels) = target::propose(&source, x, y, self.diameter) else { return Spotted::default() };
         let mut count = 0;
         for pixel in pixels {
@@ -113,12 +126,79 @@ impl Click<'_> {
         }
         Spotted { moved: usize::from(count > 0), closed: 0, pixels: count }
     }
+
+    // An opaque speck hides the grain itself. Estimate the background on
+    // clear film outside the brush, then grow only the connected peak at
+    // the click. A weak shadow or an ambiguous contour is left to the
+    // density fit, which can retain the actual grain under the shadow.
+    fn opaque(&self, source: &Source<'_>) -> Option<Painted> {
+        let (cx, cy) = self.point;
+        let r = self.diameter * 0.5;
+        let tile = source.tile(cx, cy);
+        let density = |i: usize| -tile[0][i].max(super::FLOOR).ln();
+        let mut ring = Vec::new();
+        for i in 0..96 * 96 {
+            let d = (i as f64 % 96. - 48.).hypot((i / 96) as f64 - 48.);
+            if d > r && d <= r + 4. {
+                ring.push(density(i));
+            }
+        }
+        let base = math::median(&ring);
+        let spread = math::robust(&ring);
+        let peak = density(48 * 96 + 48) - base;
+        if peak.abs() < (5. * spread).max(0.35) {
+            return None;
+        }
+        let mut mask = self.painted.clone();
+        mask.state.fill(CLEAR);
+        let mut stack = vec![(cx, cy)];
+        let mut core = 0;
+        let threshold = (1.8 * spread).max(0.035);
+        while let Some((x, y)) = stack.pop() {
+            let (i, j) = (x as usize, y as usize);
+            if self.painted.at(i, j) == CLEAR || mask.at(i, j) != CLEAR {
+                continue;
+            }
+            let v = (density(((y - cy + 48) * 96 + x - cx + 48) as usize) - base) * peak.signum();
+            if v < threshold {
+                continue;
+            }
+            core += usize::from(v > 0.5 * peak.abs());
+            mask.set(i, j, super::PENDING);
+            stack.extend([(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]);
+        }
+        if core < 4 {
+            return None;
+        }
+        // Include the partially covered pixel at the shoulder of the dust.
+        let rect = mask.rect;
+        let core = mask.clone();
+        for y in rect.y0..rect.y1 {
+            for x in rect.x0..rect.x1 {
+                if self.painted.at(x, y) != CLEAR
+                    && core.at(x, y) == CLEAR
+                    && (y.saturating_sub(1)..=y + 1)
+                        .any(|b| (x.saturating_sub(1)..=x + 1).any(|a| core.at(a, b) != CLEAR))
+                {
+                    mask.set(x, y, super::PENDING);
+                }
+            }
+        }
+        Some(mask)
+    }
 }
 
 /// `change` already contains the edits to the legacy grouped prefix and
 /// removes the entire previous ordered suffix. If that prefix is intact,
 /// keep the common strokes too: no refitting while the user keeps painting.
-pub(super) fn append(film: &Film, on: &[Patch], spots: &[Spot], frame: &Frame, change: &mut Change) {
+pub(super) fn append(
+    medium: Medium,
+    film: &Film,
+    on: &[Patch],
+    spots: &[Spot],
+    frame: &Frame,
+    change: &mut Change,
+) {
     let first = on.iter().position(|p| p.ordered).unwrap_or(on.len());
     let reuse = change.on.is_empty() && change.off.first().is_none_or(|&i| i >= first);
     let mut keep = first;
@@ -130,7 +210,7 @@ pub(super) fn append(film: &Film, on: &[Patch], spots: &[Spot], frame: &Frame, c
         if reuse
             && change.on.is_empty()
             && on.get(keep).is_some_and(|p| {
-                p.medium == Medium::Film
+                p.medium == medium
                     && p.frame == frame.key()
                     && p.under.len() == film.planes.len()
                     && p.spots == std::slice::from_ref(spot)
@@ -162,7 +242,8 @@ pub(super) fn append(film: &Film, on: &[Patch], spots: &[Spot], frame: &Frame, c
         }
         let over: Vec<_> = change.on.iter().filter(|p| p.region.bound.meets(&area)).collect();
         previous.extend_from_slice(&over);
-        let region = if point.is_some() {
+        let colour = medium == Medium::ColourFilm && film.planes.len() == 3;
+        let region = if point.is_some() || colour {
             painted.region()
         } else {
             Region::of(&laid.near).expect("painted stroke has a window")
@@ -171,7 +252,9 @@ pub(super) fn append(film: &Film, on: &[Patch], spots: &[Spot], frame: &Frame, c
         let was = work.data.clone();
         let did = if let Some(point) = point {
             Click { frame, painted: &painted, point, diameter: d.clamp(4.5, 23.5) }
-                .heal(&mut work, on, &previous)
+                .heal(&mut work, on, &previous, colour)
+        } else if colour {
+            digital::heal(&mut work, &painted, digital::padding(laid.r), medium)
         } else {
             // Scratches and broad marks still use the original film donor
             // and seam. A seam must not spill into a previous correction.
@@ -205,7 +288,7 @@ pub(super) fn append(film: &Film, on: &[Patch], spots: &[Spot], frame: &Frame, c
             did
         };
         change.on.push(Patch {
-            medium: Medium::Film,
+            medium,
             ordered: true,
             frame: frame.key(),
             spots: vec![spot.clone()],

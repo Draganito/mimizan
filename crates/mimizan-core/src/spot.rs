@@ -1,9 +1,10 @@
 //! Spotting: local repairs before the mix.
 //!
 //! A camera picture uses the colour-aware, multiscale repair in `digital`.
-//! A photographed film negative uses `speck` for small clicks and the
-//! grain-preserving method below for strokes and other sizes. Older film
-//! recipes retain their original group solver.
+//! A photographed film negative uses `speck` for small clicks. Colour film
+//! uses the same texture search as digital in optical density for opaque
+//! defects and strokes. Silver film and legacy groups retain the original
+//! grain-preserving method below.
 //! Both use the same brush geometry and reversible patches. On a digital
 //! picture each stroke sees the result of the preceding ones. It can
 //! replace an earlier repair only where the brush paints over it.
@@ -86,15 +87,16 @@ mod speck;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Medium {
     Film,
+    ColourFilm,
     Digital,
 }
 
 impl Medium {
     pub fn for_negative(film: Option<&crate::film::FilmInfo>) -> Self {
-        if film.is_some() {
-            Self::Film
-        } else {
-            Self::Digital
+        match film.map(|f| f.kind) {
+            None => Self::Digital,
+            Some(crate::film::FilmKind::BlackAndWhite) => Self::Film,
+            Some(crate::film::FilmKind::Colour) => Self::ColourFilm,
         }
     }
 }
@@ -890,7 +892,7 @@ impl Medium {
         let split = spots.iter().position(|s| s.ordered).unwrap_or(spots.len());
         let mut change = Self::grouped(film, on, &spots[..split], frame);
         if split < spots.len() {
-            speck::append(film, on, &spots[split..], &frame, &mut change);
+            speck::append(self, film, on, &spots[split..], &frame, &mut change);
         }
         change
     }
@@ -2172,6 +2174,66 @@ mod tests {
         let spot = Spot { ordered: true, ..brush(w, 1, 15., &[(1199., 0.)]) };
         assert_eq!(heal_plane(&mut flat, &[spot], 1).pixels, 0);
         assert!(flat.data.iter().all(|&v| v == 0.5));
+    }
+
+    #[test]
+    fn colour_repairs_preserve_channel_texture_inside_the_brush() {
+        // Test the interior separately: a high-contrast rim can otherwise
+        // compensate for a smooth centre in an aggregate sharpness score.
+        let (w, h) = (193, 181);
+        let mut rng = Rng::new(740);
+        let mut plane = |bias, scale| {
+            let data = grain(&mut rng, w, h).iter().map(|v| bias + v * scale).collect();
+            Plane::from_vec(w, h, data)
+        };
+        let original = Separation {
+            lum: plane(0.38, 0.18),
+            c1: plane(-0.04, 0.07),
+            c2: plane(0.015, 0.05),
+            mask_max: Plane::zeros(1, 1),
+            rounds: 0,
+            phase: crate::cfa::BayerPhase::RGGB,
+        };
+        for medium in [Medium::Digital, Medium::ColourFilm] {
+            for (d, length) in [(18., 0.), (36., 0.), (12., 22.)] {
+                let path = [(96. - length, 90.), (96. + length, 90.)];
+                let mut spot = brush(w, h, d, &path[..if length == 0. { 1 } else { 2 }]);
+                spot.ordered = medium == Medium::ColourFilm;
+                let dist = |i: usize| {
+                    let dx = ((i % w) as f64 - 96.).abs();
+                    (dx - length).max(0.).hypot((i / w) as f64 - 90.)
+                };
+                let mut s = original.clone();
+                for i in 0..w * h {
+                    if dist(i) < 0.5 * d - 1. {
+                        s.lum.data[i] *= 0.09;
+                        s.c1.data[i] *= 0.09;
+                        s.c2.data[i] *= 0.09;
+                    }
+                }
+                medium.heal_separation(&mut s, &[spot], 1);
+                let inside: Vec<_> = (0..w * h).filter(|&i| dist(i) < d * 0.5 - 2.).collect();
+                let roughness = |p: &Plane| {
+                    let sum: f64 = inside
+                        .iter()
+                        .map(|&i| (p.data[i] - p.data[i + 1]).powi(2) + (p.data[i] - p.data[i + w]).powi(2))
+                        .sum();
+                    sum.sqrt()
+                };
+                for (name, got, clean) in
+                    [("L", &s.lum, &original.lum), ("C1", &s.c1, &original.c1), ("C2", &s.c2, &original.c2)]
+                {
+                    let ratio = roughness(got) / roughness(clean);
+                    assert!((0.75..1.30).contains(&ratio), "{medium:?} {d} {name}: {ratio}");
+                    for i in 0..w * h {
+                        if dist(i) > d * 0.5 {
+                            assert_eq!(got.data[i], clean.data[i]);
+                        }
+                    }
+                }
+                assert!(inside.iter().all(|&i| (s.lum.data[i] - 0.38).abs() < 0.07));
+            }
+        }
     }
 
     #[test]

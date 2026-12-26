@@ -1,4 +1,5 @@
-//! Repair a camera image. A stroke is one missing region, not a succession
+//! Repair a camera image or a masked defect on colour film.
+//! A stroke is one missing region, not a succession
 //! of clones. A pyramid carries structure across it. At each scale, competing
 //! translations of small patches vote on the missing samples (PatchMatch,
 //! Barnes et al. 2009). At full size the votes also supply gradients: averaging
@@ -10,12 +11,17 @@
 
 use super::{Change, Film, Frame, Medium, Painted, Patch, Rect, Spot, Spotted, Work, FLOOR};
 
+mod texture;
 mod wires;
 
 const TILE: usize = 384;
 const R: usize = 3;
 const SIDE: usize = 2 * R + 1;
 const STRIDE: usize = 2;
+
+pub(super) fn padding(radius: f64) -> usize {
+    (6.0 * radius).ceil().clamp(24.0, 192.0) as usize
+}
 
 /// Keep the common prefix on the image. Appending a stroke never solves
 /// an earlier one, and undoing the last stroke needs no solve at all.
@@ -38,14 +44,14 @@ pub(super) fn change(film: &Film, on: &[Patch], spots: &[Spot], frame: &Frame) -
         }
         let (radius, path) = frame.brush(spot);
         let Some(painted) = Painted::of(&path, radius, frame.w, frame.h) else { continue };
-        let pad = (6.0 * radius).ceil().clamp(24.0, 192.0) as usize;
+        let pad = padding(radius);
         let area = painted.rect.grown(pad, frame.w, frame.h);
         let nearby = |p: &&Patch| p.region.bound.meets(&area);
         let under = on[kept..].iter().filter(nearby).collect();
         let over = fresh.iter().filter(nearby).collect();
         let mut work = Work::new(film, under, over, painted.region());
         let was = work.data.clone();
-        let did = heal(&mut work, &painted, pad);
+        let did = heal(&mut work, &painted, pad, Medium::Digital);
         fresh.push(Patch {
             medium: Medium::Digital,
             ordered: true,
@@ -62,7 +68,7 @@ pub(super) fn change(film: &Film, on: &[Patch], spots: &[Spot], frame: &Frame) -
     Change { off: (kept..on.len()).collect(), on: fresh }
 }
 
-fn heal(work: &mut Work, painted: &Painted, pad: usize) -> Spotted {
+pub(super) fn heal(work: &mut Work, painted: &Painted, pad: usize, medium: Medium) -> Spotted {
     let mut did = Spotted::default();
     let bound = painted.rect;
     // Bound temporary storage even for a diagonal stroke across a full RAW.
@@ -100,20 +106,25 @@ fn heal(work: &mut Work, painted: &Painted, pad: usize) -> Spotted {
                     range[p].0 = range[p].0.min(v[p]);
                     range[p].1 = range[p].1.max(v[p]);
                 }
-                values[i] = Colour::encode(v);
+                values[i] =
+                    if medium == Medium::ColourFilm { Colour::from_film(v) } else { Colour::encode(v) };
             }
             if range[0].0 > range[0].1 {
                 continue;
             }
             let mut image = Image { w, h, mask, values };
-            if image.solve(true).is_some() {
+            if image.solve(true, planes.len() == 3).is_some() {
                 did.moved += 1;
             } else {
                 did.closed += 1;
             }
             did.pixels += write.len();
             for i in write {
-                let v = image.values[i].decode();
+                let v = if medium == Medium::ColourFilm {
+                    image.values[i].to_film()
+                } else {
+                    image.values[i].decode()
+                };
                 for p in 0..planes.len() {
                     work.set(p, area.x0 + i % w, area.y0 + i / w, v[p].clamp(range[p].0, range[p].1));
                 }
@@ -130,6 +141,23 @@ fn heal(work: &mut Work, painted: &Painted, pad: usize) -> Spotted {
 struct Colour(f32, f32, f32);
 
 impl Colour {
+    // Work in optical density on film: the same grain in the highlights
+    // and shadows should have the same weight. Use opponent coordinates
+    // as on digital, with luminance first for the line and edge guides.
+    fn from_film([l, a, b]: [f64; 3]) -> Self {
+        let [r, g, b] = [l - a + 2. * b, l + a, l - a - 2. * b].map(|v| v.max(FLOOR).ln() as f32 * 0.25);
+        let y = (r + 2. * g + b) * 0.25;
+        Self(y, g - y, (r - b) * (0.5 * std::f32::consts::FRAC_1_SQRT_2))
+    }
+
+    fn to_film(self) -> [f64; 3] {
+        let Self(y, u, v) = self;
+        let v = std::f32::consts::SQRT_2 * v;
+        let [r, g, b] = [y - u + v, y + u, y - u - v].map(|v| (4. * f64::from(v)).exp());
+        let l = (r + 2. * g + b) * 0.25;
+        [l, g - l, (r - b) * 0.25]
+    }
+
     fn encode([l, a, b]: [f64; 3]) -> Self {
         let y = (l.abs().min(1e9) + FLOOR).sqrt();
         let chroma = |x: f64| (x / y).clamp(-2. * y, 2. * y) as f32;
@@ -447,7 +475,7 @@ impl Image {
         result
     }
 
-    fn solve(&mut self, full: bool) -> Option<Field> {
+    fn solve(&mut self, full: bool, colour: bool) -> Option<Field> {
         let missing: Vec<_> = (0..self.mask.len()).filter(|&i| self.mask[i] != 0).collect();
         let mut field = Field::new(self);
         // Reduce until a patch can see across most of the damage. Preserve
@@ -466,7 +494,7 @@ impl Image {
         if continuation.is_none() && self.w.min(self.h) >= 32 && thick() {
             let mut small = self.reduced();
             if small.mask.contains(&0) {
-                parent = small.solve(false);
+                parent = small.solve(false, colour);
                 for &i in &missing {
                     self.values[i] = small.upsample(i % self.w, i / self.w);
                 }
@@ -564,7 +592,7 @@ impl Image {
                     field.matches[idx] = Some(search.best);
                 }
             }
-            field.vote(self, &missing, &crossings, full && pass == 2);
+            field.vote(self, &missing, &crossings, full && pass == 2, colour);
         }
         Some(field)
     }
@@ -669,7 +697,7 @@ impl Field {
         Self { width, matches, active }
     }
 
-    fn vote(&self, image: &mut Image, missing: &[usize], crossings: &[Anchor], detail: bool) {
+    fn vote(&self, image: &mut Image, missing: &[usize], crossings: &[Anchor], detail: bool, colour: bool) {
         let (w, h) = (image.w, image.h);
         let mut votes = vec![Vote::default(); w * h];
         for &idx in &self.active {
@@ -708,6 +736,15 @@ impl Field {
         }
         if !detail {
             return;
+        }
+        if colour {
+            if let Some(offset) = image.texture_source(missing) {
+                // One field of gradients, not a mosaic of unrelated samples.
+                // The colour votes and the fixed boundary still set the tone.
+                for &i in missing {
+                    votes[i].offset = offset;
+                }
+            }
         }
         // Screened Poisson reconstruction. Keep the voted large-scale
         // colour, but take gradients from individual matching patches,
