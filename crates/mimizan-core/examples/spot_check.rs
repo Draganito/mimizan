@@ -163,7 +163,7 @@ fn stability(files: impl Iterator<Item = std::ffi::OsString>) {
             ] {
                 let point = |dy: i32| [f64::from(x) / 361., f64::from(y + dy) / 361.];
                 let points = if half == 0 { vec![point(0)] } else { vec![point(-half), point(half)] };
-                list.push(Spot { adaptive: false, ordered: false, d: 2. * r / 361., points });
+                list.push(Spot::stroke(2. * r / 361., points, false));
                 let before = live.clone();
                 let delta = Medium::Digital.change(&Film::of_separation(&live), &patches, &list, 1);
                 lay(&mut FilmMut::of_separation(&mut live), &mut patches, delta);
@@ -229,7 +229,7 @@ fn main() {
             }
             // Keep the pixel centres right on the circumference inside even
             // after the round trip through normalised coordinates.
-            let spot = Spot { adaptive: false, ordered: true, d: (2. * r as f64 + 0.0001) / unit, points };
+            let spot = Spot::stroke((2. * r as f64 + 0.0001) / unit, points, true);
             let mut region = Vec::new();
             for b in y - 48..y + 48 {
                 for a in x - 48..x + 48 {
