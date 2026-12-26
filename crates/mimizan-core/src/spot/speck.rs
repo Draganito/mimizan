@@ -134,32 +134,43 @@ impl Click<'_> {
     fn opaque(&self, source: &Source<'_>) -> Option<Painted> {
         let (cx, cy) = self.point;
         let r = self.diameter * 0.5;
-        let tile = source.tile(cx, cy);
-        let density = |i: usize| -tile[0][i].max(super::FLOOR).ln();
+        let density = |x: i32, y: i32| {
+            let i = (y as usize - source.area.y0) * source.area.w() + x as usize - source.area.x0;
+            -source.planes[0][i].max(super::FLOOR).ln()
+        };
         let mut ring = Vec::new();
-        for i in 0..96 * 96 {
-            let d = (i as f64 % 96. - 48.).hypot((i / 96) as f64 - 48.);
-            if d > r && d <= r + 4. {
-                ring.push(density(i));
+        let reach = r.ceil() as i32 + 4;
+        for y in (cy - reach).max(0)..=(cy + reach).min(source.height - 1) {
+            for x in (cx - reach).max(0)..=(cx + reach).min(source.width - 1) {
+                let d = f64::from(x - cx).hypot(f64::from(y - cy));
+                if d > r && d <= r + 4. {
+                    ring.push(density(x, y));
+                }
             }
+        }
+        if ring.len() < 16 || !ring.iter().all(|v| v.is_finite()) {
+            return None;
         }
         let base = math::median(&ring);
         let spread = math::robust(&ring);
-        let peak = density(48 * 96 + 48) - base;
-        if peak.abs() < (5. * spread).max(0.35) {
+        let peak = density(cx, cy) - base;
+        // Both sides of a real edge may be present on the rim. In that
+        // case test against its extreme instead of treating it as noise.
+        let side = math::percentile(&ring, if peak > 0. { 97. } else { 3. });
+        if !peak.is_finite() || peak.abs() < 0.35 || peak.abs() < (side - base).abs() + 0.15 {
             return None;
         }
         let mut mask = self.painted.clone();
         mask.state.fill(CLEAR);
         let mut stack = vec![(cx, cy)];
         let mut core = 0;
-        let threshold = (1.8 * spread).max(0.035);
+        let threshold = (1.8 * spread).clamp(0.035, 0.4 * peak.abs());
         while let Some((x, y)) = stack.pop() {
             let (i, j) = (x as usize, y as usize);
             if self.painted.at(i, j) == CLEAR || mask.at(i, j) != CLEAR {
                 continue;
             }
-            let v = (density(((y - cy + 48) * 96 + x - cx + 48) as usize) - base) * peak.signum();
+            let v = (density(x, y) - base) * peak.signum();
             if v < threshold {
                 continue;
             }

@@ -11,6 +11,20 @@ use crate::spot::thinned;
 #[derive(Default)]
 struct Detail([f32; 6]);
 
+pub(super) struct Source {
+    offset: isize,
+    luma: f32,
+    chroma: f32,
+}
+
+impl Source {
+    pub(super) fn gradient(&self, image: &Image, i: usize, j: usize) -> Colour {
+        let at = |k: usize| image.values[k.wrapping_add_signed(self.offset)];
+        let Colour(l, a, b) = at(i) - at(j);
+        Colour(l * self.luma, a * self.chroma, b * self.chroma)
+    }
+}
+
 impl Detail {
     fn measure(image: &Image, samples: &[usize], offset: isize) -> Self {
         let mut energy = Self::default();
@@ -37,7 +51,7 @@ impl Detail {
 }
 
 impl Image {
-    pub(super) fn texture_source(&self, missing: &[usize]) -> Option<isize> {
+    pub(super) fn texture_source(&self, missing: &[usize]) -> Option<Source> {
         if missing.len() < 12 {
             return None;
         }
@@ -52,25 +66,22 @@ impl Image {
         }
         // The gradient stencil must fit at every translated sample.
         let outer = bounds.grown(5, w, h);
-        if outer.x0 == 0
-            || outer.y0 == 0
-            || outer.x1 == w
-            || outer.y1 == h
-            || (outer.w() * 2 > w && outer.h() * 2 > h)
-        {
+        if outer.x0 == 0 || outer.y0 == 0 || outer.x1 == w || outer.y1 == h {
             return None;
         }
 
         let mut rim = Vec::new();
+        let mut footprint = Vec::new();
         for y in outer.y0..outer.y1 {
             for x in outer.x0..outer.x1 {
                 let i = y * w + x;
-                if [i, i - 1, i + 1, i - w, i + w].iter().all(|&j| self.mask[j] == 0)
-                    && (y.saturating_sub(5)..=(y + 5).min(h - 1)).any(|b| {
-                        self.mask[b * w + x.saturating_sub(5)..=b * w + (x + 5).min(w - 1)].contains(&1)
-                    })
+                if (y.saturating_sub(5)..=(y + 5).min(h - 1))
+                    .any(|b| self.mask[b * w + x.saturating_sub(5)..=b * w + (x + 5).min(w - 1)].contains(&1))
                 {
-                    rim.push(i);
+                    footprint.push(i);
+                    if [i, i - 1, i + 1, i - w, i + w].iter().all(|&j| self.mask[j] == 0) {
+                        rim.push(i);
+                    }
                 }
             }
         }
@@ -86,12 +97,9 @@ impl Image {
         let rim = thinned(rim, 64);
         let inside = thinned(missing.to_vec(), 64);
         let mut best = None;
-        let mut limit = 12. * power;
+        let mut limit = 6. * power;
         let mut try_at = |x: usize, y: usize| {
             let from = Rect { x0: x, y0: y, x1: x + outer.w(), y1: y + outer.h() };
-            if from.meets(&bounds) {
-                return;
-            }
             let offset = (y * w + x) as isize - (outer.y0 * w + outer.x0) as isize;
             // Allow a smooth shift in exposure or tint, not a different
             // contour. Check the inside against the current reconstruction
@@ -110,7 +118,13 @@ impl Image {
             }
             let detail = Detail::measure(self, &inside, offset);
             let cost = cost + 14. * target.distance(&detail);
-            if cost < limit {
+            // Two diagonal strokes can be clear of each other even though
+            // their rectangles overlap. Check every donor pixel, not only
+            // the sparse samples used to score the candidate.
+            if cost < limit
+                && (!from.meets(&bounds)
+                    || footprint.iter().all(|&i| self.mask[i.wrapping_add_signed(offset)] == 0))
+            {
                 limit = cost;
                 best = Some(offset);
             }
@@ -123,6 +137,14 @@ impl Image {
                 try_at(x, y);
             }
         }
-        best
+        let offset = best?;
+        // Match the full patch, not just the sparse search grid. Limit the
+        // correction so a contour on the rim cannot amplify smooth noise.
+        let actual = Detail::measure(self, missing, offset);
+        let gain = |r: std::ops::Range<usize>| {
+            let norm = |d: &Detail| d.0[r.clone()].iter().map(|x| x * x).sum::<f32>().sqrt();
+            ((norm(&target) + 1e-6) / (norm(&actual) + 1e-6)).clamp(0.8, 1.25)
+        };
+        Some(Source { offset, luma: gain(0..4), chroma: gain(4..6) })
     }
 }

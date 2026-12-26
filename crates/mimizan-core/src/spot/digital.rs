@@ -592,7 +592,7 @@ impl Image {
                     field.matches[idx] = Some(search.best);
                 }
             }
-            field.vote(self, &missing, &crossings, full && pass == 2, colour);
+            field.vote(self, &missing, &crossings, full && pass == 2, colour && continuation.is_none());
         }
         Some(field)
     }
@@ -737,15 +737,7 @@ impl Field {
         if !detail {
             return;
         }
-        if colour {
-            if let Some(offset) = image.texture_source(missing) {
-                // One field of gradients, not a mosaic of unrelated samples.
-                // The colour votes and the fixed boundary still set the tone.
-                for &i in missing {
-                    votes[i].offset = offset;
-                }
-            }
-        }
+        let source = if colour { image.texture_source(missing) } else { None };
         // Screened Poisson reconstruction. Keep the voted large-scale
         // colour, but take gradients from individual matching patches,
         // symmetrically on each edge. The untouched rim is fixed.
@@ -755,7 +747,9 @@ impl Field {
                 .into_iter()
                 .filter_map(|(ok, j)| ok.then_some(j))
         };
-        let mut screen = vec![0.12; missing.len()];
+        // Coherent gradients need less anchoring to the smoother patch
+        // votes. Keep the geometric constraints on lines in either case.
+        let mut screen = vec![if source.is_some() { 0.035 } else { 0.12 }; missing.len()];
         for a in crossings {
             screen[a.k] += a.weight;
         }
@@ -766,6 +760,11 @@ impl Field {
                 let mut b = image.values[i] * weight;
                 let mut n = weight;
                 for j in neighbours(i) {
+                    if let Some(src) = &source {
+                        b = b + src.gradient(image, i, j);
+                        n += 1.;
+                        continue;
+                    }
                     let gradient = |o: isize| {
                         image.values[i.wrapping_add_signed(o)] - image.values[j.wrapping_add_signed(o)]
                     };
