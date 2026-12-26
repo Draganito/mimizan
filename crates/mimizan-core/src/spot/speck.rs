@@ -1,7 +1,6 @@
 //! A compact mark on a photographed negative, in transmission before the
 //! mix. Fit its extent independently of the hand, but never extend the
-//! write mask beyond the hand. A normal click reads the unspotted scan;
-//! only a deliberate return to the same pixel works on the live result.
+//! write mask beyond the hand. The fit always reads the unspotted scan.
 
 use super::{
     digital, heal_step, Change, Film, Frame, Laid, Medium, Painted, Patch, Rect, Region, Spot, Spotted, Step,
@@ -54,12 +53,6 @@ impl Source<'_> {
     }
 }
 
-fn center(frame: &Frame, spot: &Spot) -> Option<(i32, i32)> {
-    let &[[x, y]] = spot.points.as_slice() else { return None };
-    let (x, y) = frame.to_px.apply(x, y);
-    (x >= 0. && x < frame.w as f64 && y >= 0. && y < frame.h as f64).then_some((x as i32, y as i32))
-}
-
 fn changed(patch: &Patch, x: usize, y: usize) -> bool {
     patch
         .region
@@ -80,19 +73,10 @@ impl Click<'_> {
         // 48 for the analysis tile + the peak search, alternative centre
         // and final anchor. Keep the full frame's coordinate system.
         let area = self.painted.rect.grown(80, work.w, work.h);
-        let same = |p: &Patch| p.spots.len() == 1 && center(self.frame, &p.spots[0]) == Some(self.point);
-        let revisit = previous.iter().any(|p| same(p));
+        let same = |p: &Patch| p.spots.len() == 1 && self.frame.click(&p.spots[0]) == Some(self.point);
         let original: Vec<_> = on.iter().filter(|p| p.region.bound.meets(&area)).collect();
         let planes: Vec<_> =
-            (0..work.planes())
-                .map(|i| {
-                    if revisit {
-                        work.read(i, &area)
-                    } else {
-                        Work::original(work.film, &original, i, &area)
-                    }
-                })
-                .collect();
+            (0..work.planes()).map(|i| Work::original(work.film, &original, i, &area)).collect();
         let source = Source { width: work.w as i32, height: work.h as i32, area, planes: &planes };
         if colour {
             if let Some(mut mask) = self.opaque(&source) {
@@ -237,7 +221,7 @@ pub(super) fn append(
         // The window starts at 24 px. Fit that circle with the widest
         // calibrated model, never extrapolate. Allow for the round trip
         // through the normalised recipe unit at both ends of the range.
-        let point = center(frame, spot).filter(|_| spot.ordered && (4.5 - 1e-10..=24. + 1e-10).contains(&d));
+        let point = frame.click(spot).filter(|_| spot.ordered && (4.5 - 1e-10..=24. + 1e-10).contains(&d));
         let bound = laid.bound.unwrap_or(painted.rect);
         let area = bound.grown(laid.reach.max(80), frame.w, frame.h);
         let mut under = Vec::new();

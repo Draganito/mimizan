@@ -3722,8 +3722,18 @@ impl App {
             }
             let back = (4 - self.rotation() % 4) % 4;
             let points = path.into_iter().map(|p| turned_point(p, back)).collect();
-            let ordered = self.session.as_ref().is_some_and(|s| s.negative.info.film.is_some());
-            self.edit.recipe.spots.push(Spot { d, points, ordered });
+            let Some(session) = self.session.as_ref() else { return };
+            let film = session.negative.info.film.as_ref();
+            let spots = &mut self.edit.recipe.spots;
+            spots.push(Spot { d, points, ordered: film.is_some() });
+            // Resolve repeats before history, autosave or the background
+            // worker sees them, including clicks made while it is busy.
+            let medium = spot::Medium::for_negative(film);
+            if let std::borrow::Cow::Owned(list) =
+                medium.distinct_clicks(spots, session.size(), session.negative.orientation)
+            {
+                *spots = list;
+            }
         }
     }
 

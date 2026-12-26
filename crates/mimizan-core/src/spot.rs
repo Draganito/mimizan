@@ -19,8 +19,8 @@
 //!   diameter and its path, on the upright negative in the normalised
 //!   coordinates the dodges and burns are told in ([`crate::burn`]).
 //! * A small film click fits a local change in density on the original
-//!   scan. A new centre cannot write an earlier correction. Only a click
-//!   on that same pixel can work again on its live result.
+//!   scan. A new centre cannot write an earlier correction. Repeated
+//!   clicks on one pixel edit one repair; they never compound the fit.
 //! * For paths and other diameters, what was painted is replaced by
 //!   film from nearby. The film is not
 //!   chosen by the hand: the ring around the painted place is compared
@@ -77,6 +77,8 @@ use crate::resize::PixelRect;
 use crate::separate::Separation;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
 mod digital;
@@ -632,6 +634,12 @@ impl Frame {
         (self.w, self.h, self.orientation)
     }
 
+    fn click(&self, spot: &Spot) -> Option<(i32, i32)> {
+        let &[[x, y]] = spot.points.as_slice() else { return None };
+        let (x, y) = self.to_px.apply(x, y);
+        (x >= 0. && x < self.w as f64 && y >= 0. && y < self.h as f64).then_some((x as i32, y as i32))
+    }
+
     fn brush(&self, spot: &Spot) -> (f64, Vec<(f64, f64)>) {
         let r = (0.5 * spot.d * self.unit).max(0.5 * NARROWEST);
         let path = spot.points.iter().map(|&[x, y]| self.to_px.apply(x, y)).collect();
@@ -876,6 +884,48 @@ pub fn change(film: &Film, on: &[Patch], spots: &[Spot], orientation: u16) -> Ch
 }
 
 impl Medium {
+    /// One click per sensor pixel, independent of the zoom or display rotation.
+    /// Used both as the hand sets the brush down and for saved recipes. A
+    /// resize replaces the original click in place: its old footprint comes
+    /// off before the new one is calculated. Keep exact subpixel placement
+    /// on a repeat, so pointer jitter cannot change the mask at the rim.
+    pub fn distinct_clicks(
+        self,
+        spots: &[Spot],
+        (w, h): (usize, usize),
+        orientation: u16,
+    ) -> Cow<'_, [Spot]> {
+        let Some(frame) = Frame::of(w, h, orientation) else { return Cow::Borrowed(spots) };
+        self.distinct(spots, &frame)
+    }
+
+    fn distinct<'a>(self, spots: &'a [Spot], frame: &Frame) -> Cow<'a, [Spot]> {
+        let mut centres = HashMap::new();
+        let mut edited: Option<Vec<Spot>> = None;
+        for (i, spot) in spots.iter().enumerate() {
+            // Grouped film recipes predate click ownership. A drag can
+            // deliberately paint across an earlier repair, so a subsequent
+            // click must still be able to touch up the stroke.
+            if let Some(pixel) = frame.click(spot).filter(|_| self == Self::Digital || spot.ordered) {
+                let index = edited.as_ref().map_or(i, Vec::len);
+                let first = *centres.entry(pixel).or_insert(index);
+                if first != index {
+                    let list = edited.get_or_insert_with(|| spots[..i].to_vec());
+                    if list[first].d != spot.d {
+                        list[first] = spot.clone();
+                    }
+                    continue;
+                }
+            } else if spot.points.len() > 1 {
+                centres.clear();
+            }
+            if let Some(list) = &mut edited {
+                list.push(spot.clone());
+            }
+        }
+        edited.map_or(Cow::Borrowed(spots), Cow::Owned)
+    }
+
     /// Plan a full development or an incremental brush edit using the same solver.
     pub fn change(self, film: &Film, on: &[Patch], spots: &[Spot], orientation: u16) -> Change {
         let all_off = || Change { off: (0..on.len()).collect(), on: Vec::new() };
@@ -886,6 +936,8 @@ impl Medium {
         if spots.is_empty() {
             return all_off();
         }
+        let distinct = self.distinct(spots, &frame);
+        let spots = distinct.as_ref();
         if self == Medium::Digital {
             return digital::change(film, on, spots, &frame);
         }
@@ -2131,6 +2183,78 @@ mod tests {
         assert_eq!(mixed.at(560, 84), saved.at(560, 84));
         assert!(edit(&[legacy], 1, 0) == saved);
         assert!(edit(&[], 1, 0) == scan);
+    }
+
+    #[test]
+    fn a_hundred_clicks_are_one_repair_and_resizing_restarts_from_the_scan() {
+        let (w, h) = (1500, 109);
+        let mut scan = film(w, h, 301, |x, _| -1. + x * 0.0001);
+        dust(&mut scan, 750., 54., 3.);
+        for (medium, rgb) in [
+            (Medium::Film, false),
+            (Medium::Film, true),
+            (Medium::ColourFilm, true),
+            (Medium::Digital, true),
+            (Medium::Digital, false),
+        ] {
+            let chroma = || if rgb { Plane::zeros(w, h) } else { Plane::zeros(1, 1) };
+            let original = Separation {
+                lum: scan.clone(),
+                c1: chroma(),
+                c2: chroma(),
+                mask_max: Plane::zeros(1, 1),
+                rounds: 0,
+                phase: crate::cfa::BayerPhase::RGGB,
+            };
+            let mut live = original.clone();
+            let mut on = Vec::new();
+            let click = |d, offset| Spot {
+                ordered: medium != Medium::Digital,
+                ..brush(w, h, d, &[(750. + offset, 54.)])
+            };
+            let mut spots = vec![click(19., 0.)];
+            let mut edit = |list: &[Spot], differs: bool| {
+                let plan = medium.change(&Film::of_separation(&live), &on, list, 1);
+                assert_eq!(!plan.is_empty(), differs, "{medium:?}, {} clicks", list.len());
+                lay(&mut FilmMut::of_separation(&mut live), &mut on, plan);
+                assert_eq!(on.len(), usize::from(!list.is_empty()));
+                live.lum.clone()
+            };
+            let first = edit(&spots, true);
+            assert!(first != scan);
+            for i in 1..100 {
+                spots.push(click(19., if i % 2 == 0 { -0.3 } else { 0.2 }));
+                assert!(edit(&spots, false) == first);
+            }
+            let mut replay = original.clone();
+            medium.heal_separation(&mut replay, &spots, 1);
+            assert!(replay.lum == first);
+            for diameter in [29., 12.] {
+                let resize = click(diameter, 0.);
+                let mut fresh = original.clone();
+                medium.heal_separation(&mut fresh, std::slice::from_ref(&resize), 1);
+                spots.push(resize);
+                assert!(edit(&spots, true) == fresh.lum);
+            }
+            assert!(edit(&spots[..1], true) == first);
+            assert!(edit(&[], true) == scan);
+        }
+    }
+
+    #[test]
+    fn repeated_centres_survive_orientation_neighbours_and_legacy_film() {
+        for orientation in 1..=8 {
+            let (w, h) = if orientation < 5 { (1200, 123) } else { (123, 1200) };
+            let at = |x| Spot { ordered: true, ..brush(w, h, 14., &[(x, 47.)]) };
+            let a = at(60.);
+            let b = at(61.);
+            let legacy = Spot { ordered: false, ..a.clone() };
+            let list = [legacy.clone(), legacy, a.clone(), b, at(59.7), a];
+            let distinct = Medium::Film.distinct_clicks(&list, (1200, 123), orientation);
+            assert_eq!(distinct.as_ref(), &list[..4]);
+            let digital = Medium::Digital.distinct_clicks(&list[2..], (1200, 123), orientation);
+            assert_eq!(digital.as_ref(), &list[2..4]);
+        }
     }
 
     #[test]
