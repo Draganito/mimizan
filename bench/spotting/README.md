@@ -1,9 +1,33 @@
 # Spotting: light lost through dust
 
-Research checkpoint, separate from the Rust brush and the shipping application.
+Historical research checkpoints for the spotting brush.
 The question is whether the original texture is still visible under a speck.
 If so, correcting the light loss may do less harm than moving neighbouring
 texture into the picture.
+
+## Native 28C brush
+
+The [Rust implementation](../../crates/mimizan-core/src/spot/lab28.rs) is
+used for new single clicks with a radius of 7–21 sensor pixels. The earlier
+experiments below are snapshots, not runtime components. From the repo root:
+
+```sh
+cargo test --release --locked -p mimizan-core --lib spot::lab28
+cargo run --release --locked -p mimizan-core --example spot_quality
+```
+
+The tests include fixed network outputs, transmission fits, contour alignment,
+the final grain pass, and full repairs on four generated inputs. They also
+check recipe round trips, unchanged samples outside the brush, repeated
+clicks and undo. `spot_quality` measures the whole brush, including sizes
+outside the model range. It compares against synthetic undamaged samples,
+not against competing tools.
+
+The four frozen models are stored next to `lab28/net.rs`. `net/export.py`
+documents the original checkpoint hashes and conversion to little-endian
+weights. It requires the separate research checkpoints and Python tooling
+only to regenerate the files. The application and the tests use the
+embedded data directly. `reference.bin` contains test outputs only.
 
 ## Run the small checks
 
@@ -86,7 +110,7 @@ median error on marked pixels rose from 8.993 to 9.401. Across 730
 locations, 25B had 36 regressions over five levels against v0.99.38,
 versus 25 for 24B. Values are RMS in 0–255 sRGB levels. The additional
 870 simulated marks cover colour negatives, silver film, and digital
-colour and monochrome. No candidate is approved for the shipping brush.
+colour and monochrome. None of these Lab 25 candidates shipped as the brush.
 
 Photographic samples and comparison sheets: Daniela Ivanova, [FILM-R
 (2023)](https://doi.org/10.6084/m9.figshare.21803304.v2), scans by

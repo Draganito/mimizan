@@ -39,13 +39,15 @@ For a colour negative, Mimizan balances on the clear film to remove the orange m
 
 Whether you started with film or a digital photograph, you can crop, straighten, dodge and burn, and spot dust off the print. I do all of that in the darkroom too.
 
-With *Spotting*, hold **Shift** and turn the mouse wheel to make the ring a little wider than the speck, including its fringe. Click once, or draw along a hair. For small clicks on film, the brush finds the speck inside the ring and protects neighbouring repairs even where the rings overlap.
+With *Spotting*, hold **Shift** and turn the mouse wheel to make the ring a little wider than the speck, including its fringe. Click once, or draw along a hair.
+
+New clicks from **14 to 42 pixels across** (including the default 24) use the 28C brush on film and digital photographs, in colour and black and white. It estimates the defect from the original, matches the surrounding texture and protects neighbouring repairs. It only writes inside the ring. Drawn strokes and other sizes use the existing tools. Everything runs locally.
 
 Clicking the same pixel again does not build up a correction. To change the size, adjust the ring and click the same pixel: the new size replaces the old one. Drawing a stroke starts a new sequence of clicks. Hold **Alt** and click a repair to remove it.
 
 The brush looks for nearby texture and follows lines visible on both sides of the repair. It can match grain and colour, but it can’t recover unique detail hidden by the dust.
 
-Reopening a recipe recalculates the repairs, so spots may look different with the new brush. Film spots saved by 0.99.36 or earlier keep their original treatment. Once you add new film spots, use 0.99.37 or later to open that recipe.
+Existing recipes do not switch to 28C when you reopen them. To redo an old spot with the new brush, remove it and click again. Once you save a new click, open that recipe with a version that supports 28C. Older versions, including 0.99.38, cannot read the new click marker.
 
 In *Print*, set the size and resolution, choose the width of the white border and black film edge, and decide whether to sharpen the print. Export an 8-bit or 16-bit TIFF for the lab, or a JPEG. Both formats include the ICC profile.
 

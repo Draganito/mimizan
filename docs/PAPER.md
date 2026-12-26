@@ -1171,11 +1171,40 @@ the recipe; in the window, the *Spotting* brush). A spot is the brush set
 down once or drawn along a path: a diameter, at most 0.02 of the long
 side, and points on the upright negative in the coordinates of the
 strokes (§6.6). No frame is searched for dust: a place is spotted because it was
-painted. The development chooses the method. A photographed film
-negative (§6.7) has the grain of a film; a digital picture has a
-different brush behind the same ring. Neither changes the raw file.
+painted. The development chooses the medium. Neither film nor digital
+spotting changes the raw file.
 
-**A single speck on film.** For one click 4.5 to 24 sensor pixels
+**Adaptive single clicks (28C).** New single clicks carry `adaptive: true`.
+With a diameter of 14–42 sensor pixels the same estimator handles digital
+colour, digital monochrome and both kinds of film. Paths, other sizes and
+spots without the marker use the conventional methods below. An older
+reader that rejects unknown fields cannot open the new marker.
+
+The estimates use a 257 × 257 window of the original, reflected at the
+image edges. A common scale includes negative values and highlight
+headroom. Only the model inputs and intermediate estimates are expressed
+in 16-bit sRGB. No print curve or inversion enters the calculation.
+Two conventional reconstructions supply candidate colour and gradients.
+A transmission fit tests whether the grain under a shadow can be kept.
+Otherwise a residual estimate is checked against local contrast and
+its agreement across eight views. A learned blend combines those
+estimates with the original and two local repairs.
+
+Two contour estimators locate compact defects and narrow scratches.
+If the strongest plausible centre is slightly displaced, the brush
+computes a second repair there. Tone and fine detail are combined
+separately, accounting for the covariance of the two grain patterns.
+Elongated residuals can take texture from a nearby patch. A fine line
+in the subject can still be mistaken for a defect. A click is not a
+guarantee of improvement.
+
+The radius used for inference is rounded to the nearest pixel. Writes
+are limited to its intersection with the actual painted circle and skip
+pixels changed by earlier repairs. Only the resulting differences are
+applied to the original linear samples. The four fixed networks run
+locally in Rust; neither a network service nor a Python runtime is used.
+
+**Conventional single speck on film.** For one click 4.5 to 24 sensor pixels
 across, the ring limits the repair; it is not the outline of the dust.
 The widest fit is 23.5 pixels across, also for the default 24-pixel ring.
 The brush looks for a nearby peak of either sign in optical density at
