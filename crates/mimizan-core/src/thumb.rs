@@ -17,6 +17,9 @@ use crate::plate::{PlateSpace, PlateWeights};
 use crate::print::orient;
 use rayon::prelude::*;
 
+mod cells;
+pub use cells::bin_for_print;
+
 /// 8-bit, gamma 2.2, upright (the file's orientation applied): the grey
 /// mix and, interleaved R G B, the plate.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -222,6 +225,60 @@ mod tests {
             exposure: Exposure::default(),
             data: RawData::Integer(data),
         }
+    }
+
+    #[test]
+    fn print_bins_keep_camera_channels_for_all_phases_and_an_odd_crop() {
+        for phase in BayerPhase::ALL {
+            let black = [8., 16., 24., 32.];
+            let white = [408., 816., 1232.];
+            let levels = [0.25, 0.5, 0.75];
+            let mut f = frame(
+                19,
+                15,
+                |x, y| {
+                    let c = phase.color_at(x, y) as usize;
+                    let b = black[(y % 2) * 2 + x % 2];
+                    if x < 2 || y < 2 {
+                        0
+                    } else {
+                        (b + (white[c] - b) * levels[c]) as u16
+                    }
+                },
+                6,
+            );
+            f.kind = SensorKind::Bayer(phase);
+            f.black_tile = black;
+            f.white_rgb = white;
+            f.wb_as_shot = Some([2., 1., 1.5]);
+            f.crop = Rect { x: 1, y: 1, w: 18, h: 14 };
+            let small = bin_for_print(f, 4).unwrap();
+            assert_eq!((small.width, small.height, small.orientation), (4, 3, 6));
+            assert_eq!(small.kind, SensorKind::Rgb);
+            assert_eq!(small.wb_as_shot, Some([2., 1., 1.5]));
+            for y in 0..small.height {
+                for x in 0..small.width {
+                    assert_eq!(small.rgb_at(x, y), levels);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn print_bins_keep_edge_samples_and_unclipped_linear_values() {
+        let mut f = frame(5, 5, |x, y| if x == 4 && y == 4 { 4195 } else { 100 }, 8);
+        f.kind = SensorKind::Mono;
+        let mono = bin_for_print(f.clone(), 2).unwrap();
+        assert_eq!(mono.kind, SensorKind::Mono);
+        assert!((mono.data.get(3) - 1. / 9.).abs() < 1e-7);
+        f.kind = SensorKind::Rgb;
+        f.black_tile = [1., 2., 3., 2.];
+        f.white_rgb = [5., 10., 19.];
+        f.data = RawData::Float([0., 6., 23.].repeat(25));
+        assert_eq!(bin_for_print(f.clone(), 2).unwrap().rgb_at(1, 1), [-0.25, 0.5, 1.25]);
+        assert!(bin_for_print(f.clone(), 3).is_err());
+        f.crop.x = 1;
+        assert!(bin_for_print(f, 2).is_err());
     }
 
     #[test]

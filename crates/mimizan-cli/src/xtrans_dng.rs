@@ -81,6 +81,12 @@ pub fn open_small(path: &Path) -> Result<(RawFrame, (usize, usize)), String> {
         let size = (frame.crop.w, frame.crop.h);
         return Ok((frame, size));
     }
+    open_cells(path)
+}
+
+/// A known X-Trans RAF or mosaic DNG. RAF files do not have the DNG
+/// repeat tag tested by `is_mosaic`. No intermediate DNG is written.
+pub fn open_cells(path: &Path) -> Result<(RawFrame, (usize, usize)), String> {
     let source = decode::raw_source(path).map_err(|e| e.to_string())?;
     let (img, exposure, exif_orientation) =
         decode::guarded(|| read_image(&source)).map_err(|e| e.to_string())?;
