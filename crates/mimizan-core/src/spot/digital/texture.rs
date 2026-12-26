@@ -15,6 +15,7 @@ pub(super) struct Source {
     offset: isize,
     luma: f32,
     chroma: f32,
+    pub(super) screen: f32,
 }
 
 impl Source {
@@ -56,14 +57,7 @@ impl Image {
             return None;
         }
         let (w, h) = (self.w, self.h);
-        let mut bounds = Rect { x0: w, y0: h, x1: 0, y1: 0 };
-        for &i in missing {
-            let (x, y) = (i % w, i / w);
-            bounds.x0 = bounds.x0.min(x);
-            bounds.y0 = bounds.y0.min(y);
-            bounds.x1 = bounds.x1.max(x + 1);
-            bounds.y1 = bounds.y1.max(y + 1);
-        }
+        let bounds = self.bounds(missing);
         // The gradient stencil must fit at every translated sample.
         let outer = bounds.grown(5, w, h);
         if outer.x0 == 0 || outer.y0 == 0 || outer.x1 == w || outer.y1 == h {
@@ -88,6 +82,25 @@ impl Image {
         if rim.len() < 16 {
             return None;
         }
+        // A few large gradients in an otherwise smooth collar are a
+        // contour, not grain. Transferring the energy of that contour into
+        // the centre would break the line the patch solver just continued.
+        let mut magnitude = 0.;
+        let mut energy = 0.;
+        let mut mean = Colour::default();
+        for &i in &rim {
+            let v = self.values[i];
+            let g = (v - self.values[i - 1]).norm() + (v - self.values[i - w]).norm();
+            magnitude += g.sqrt();
+            energy += g;
+            mean = mean + v;
+        }
+        let n = rim.len() as f32;
+        if magnitude * magnitude < 0.55 * n * energy {
+            return None;
+        }
+        let mean = mean * (1. / n);
+        let variance = rim.iter().map(|&i| (self.values[i] - mean).norm()).sum::<f32>();
         let target = Detail::measure(self, &rim, 0);
         let power = target.distance(&Detail::default());
         if power < 1e-11 {
@@ -145,6 +158,10 @@ impl Image {
             let norm = |d: &Detail| d.0[r.clone()].iter().map(|x| x * x).sum::<f32>().sqrt();
             ((norm(&target) + 1e-6) / (norm(&actual) + 1e-6)).clamp(0.8, 1.25)
         };
-        Some(Source { offset, luma: gain(0..4), chroma: gain(4..6) })
+        // Strong changes over several pixels need a closer tie to the
+        // predicted shapes; retain the donor's fine detail above that scale.
+        let contrast = variance / energy.max(1e-12);
+        let screen = 0.035 + 0.4 * ((contrast - 2.) / 6.).clamp(0., 1.);
+        Some(Source { offset, luma: gain(0..4), chroma: gain(4..6), screen })
     }
 }

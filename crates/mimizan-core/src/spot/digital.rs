@@ -352,11 +352,7 @@ impl Image {
         best
     }
 
-    /// One line can be thinner than a pixel on the coarsest grid. If a
-    /// single translation agrees on *both* sides of the hole at full
-    /// resolution, let it compete with the upsampled guesses. Check the
-    /// complete rim before accepting a sparse match (periodic textures).
-    fn continuation(&self, missing: &[usize]) -> Option<(i32, i32)> {
+    fn bounds(&self, missing: &[usize]) -> Rect {
         let (w, h) = (self.w, self.h);
         let mut bound = Rect { x0: w, y0: h, x1: 0, y1: 0 };
         for &i in missing {
@@ -366,6 +362,16 @@ impl Image {
             bound.y0 = bound.y0.min(y);
             bound.y1 = bound.y1.max(y + 1);
         }
+        bound
+    }
+
+    /// One line can be thinner than a pixel on the coarsest grid. If a
+    /// single translation agrees on *both* sides of the hole at full
+    /// resolution, let it compete with the upsampled guesses. Check the
+    /// complete rim before accepting a sparse match (periodic textures).
+    fn continuation(&self, missing: &[usize]) -> Option<(i32, i32)> {
+        let (w, h) = (self.w, self.h);
+        let bound = self.bounds(missing);
         let outer = bound.grown(R, w, h);
         if outer.w() >= w / 2 && outer.h() >= h / 2 {
             return None;
@@ -747,9 +753,8 @@ impl Field {
                 .into_iter()
                 .filter_map(|(ok, j)| ok.then_some(j))
         };
-        // Coherent gradients need less anchoring to the smoother patch
-        // votes. Keep the geometric constraints on lines in either case.
-        let mut screen = vec![if source.is_some() { 0.035 } else { 0.12 }; missing.len()];
+        // Keep the geometric constraints on lines in either case.
+        let mut screen = vec![source.as_ref().map_or(0.12, |s| s.screen); missing.len()];
         for a in crossings {
             screen[a.k] += a.weight;
         }
@@ -760,9 +765,9 @@ impl Field {
                 let mut b = image.values[i] * weight;
                 let mut n = weight;
                 for j in neighbours(i) {
+                    n += 1.;
                     if let Some(src) = &source {
                         b = b + src.gradient(image, i, j);
-                        n += 1.;
                         continue;
                     }
                     let gradient = |o: isize| {
@@ -774,7 +779,6 @@ impl Field {
                     } else {
                         g
                     };
-                    n += 1.;
                 }
                 (b, 1. / n)
             })
