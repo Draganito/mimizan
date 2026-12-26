@@ -768,6 +768,139 @@ mod tests {
         Ok(())
     }
 
+    fn mean_difference(a: &RgbImage, b: &RgbImage) -> f64 {
+        assert_eq!(a.dimensions(), b.dimensions());
+        a.iter().zip(b.iter()).map(|(x, y)| f64::from(x.abs_diff(*y))).sum::<f64>() / a.len() as f64
+    }
+
+    #[test]
+    fn small_prints_use_cells_but_comparison_and_individual_files_do_not() -> Result<()> {
+        let dir = Scratch::new(&std::env::temp_dir())?;
+        let mut job = batch(&dir.0, Kind::Contact);
+        let path = job.paths[0].clone();
+        let cancel = AtomicBool::new(false);
+        for sensor in ["bayer", "xtrans"] {
+            let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join(format!("../../docs/{sensor}/pixel/raw/kodim01.dng"));
+            fs::copy(sample, &path)?;
+            let renderer = &mut job.renderer;
+            let target = Target::Sheet(96);
+            let small = renderer.prepare(&path, target, &cancel)?;
+            assert!(small.session.is_channels());
+            let full = renderer.prepare(&path, Target::Compare, &cancel)?;
+            assert!(full.session.width >= 3 * small.session.width);
+            let file = Target::File(Kind::Jpeg, Some(96));
+            assert_eq!(renderer.prepare(&path, file, &cancel)?.session.size(), full.session.size());
+            let proof = renderer.preview(&path, target, &cancel)?;
+            let reference = renderer.preview(&path, file, &cancel)?;
+            let delta = mean_difference(&proof, &reference);
+            assert!(delta < 10., "{sensor} mean error {delta}");
+        }
+        assert!(job.renderer.preview(&path, Target::Sheet(0), &cancel).is_err());
+        cancel.store(true, Ordering::Relaxed);
+        assert!(job.renderer.preview(&path, Target::Sheet(96), &cancel).is_err());
+        assert!(!job.directory.exists());
+        assert!(!worker::sidecar_of(&path).unwrap().exists());
+        Ok(())
+    }
+
+    #[test]
+    fn reduced_colour_film_keeps_the_full_base_geometry_and_local_edits() -> Result<()> {
+        use mimizan_core::burn::{Light, Stroke};
+        use mimizan_core::recipe::PlateRecipe;
+        let dir = Scratch::new(&std::env::temp_dir())?;
+        let mut job = batch(&dir.0, Kind::Contact);
+        let path = job.paths[0].clone();
+        fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/bayer/pixel/raw/kodim01.dng"),
+            &path,
+        )?;
+        let sidecar = worker::sidecar_of(&path).unwrap();
+        let cancel = AtomicBool::new(false);
+        let mut recipe = Recipe::on_paper();
+        recipe.develop = Some(Develop {
+            film: Some(film::Film { kind: FilmKind::Colour, ..Default::default() }),
+            ..Default::default()
+        });
+        recipe.plate = Some(PlateRecipe {
+            space: PlateSpace::Srgb,
+            filters: PlateFilters::Channels,
+            lamps: [0.3, -0.25],
+        });
+        recipe.angle = 3.;
+        recipe.quarter_turns = 1;
+        recipe.border_mm = 2.;
+        recipe.black_mm = 0.5;
+        recipe.crop = Some(CropRect { x: 61, y: 81, w: 512, h: 256 });
+        recipe.burns.push(Stroke::Card {
+            x: 0.,
+            y: 0.,
+            angle: 0.,
+            travel: 0.1,
+            feather: 0.1,
+            stops: 1.,
+            light: Light::Both,
+        });
+        recipe.save(&sidecar)?;
+        let renderer = &mut job.renderer;
+        let target = Target::Sheet(100);
+        let file = Target::File(Kind::Jpeg, Some(100));
+        let small = renderer.prepare(&path, target, &cancel)?;
+        let full = renderer.prepare(&path, file, &cancel)?;
+        assert_eq!(small.session.width * 2, full.session.width);
+        assert_eq!(
+            small.session.negative.info.film.unwrap().base,
+            full.session.negative.info.film.unwrap().base
+        );
+        assert_eq!(small.edit.recipe.crop.unwrap().w, 256);
+        assert_eq!(small.edit.recipe.burns, recipe.burns);
+        assert_eq!(small.edit.lamps, [0.3, -0.25]);
+        let a = renderer.preview(&path, target, &cancel)?;
+        let b = renderer.preview(&path, file, &cancel)?;
+        assert_eq!(a.height(), 100);
+        let delta = mean_difference(&a, &b);
+        assert!(delta < 10., "mean error {delta}");
+
+        let mut edited = recipe.clone();
+        edited.place += 1.;
+        renderer.current = Some((path.clone(), edited.clone()));
+        assert_ne!(a, renderer.preview(&path, target, &cancel)?);
+        edited.spots.push(mimizan_core::spot::Spot::stroke(0.018, vec![[0., 0.]], true));
+        renderer.current = Some((path.clone(), edited));
+        assert_eq!(renderer.preview(&path, target, &cancel)?, renderer.preview(&path, file, &cancel)?);
+        assert_eq!(Recipe::load(&sidecar)?, recipe);
+        Ok(())
+    }
+
+    /// Run with MIMIZAN_PROOF_SAMPLES set to a platform search-path list
+    /// of real RAWs. The reference is the old, full development at the
+    /// exact same output size, without an intermediate JPEG.
+    #[test]
+    #[ignore = "requires local photographic samples"]
+    fn compare_sheet_paths() -> Result<()> {
+        let samples = std::env::var_os("MIMIZAN_PROOF_SAMPLES").context("set MIMIZAN_PROOF_SAMPLES")?;
+        let cancel = AtomicBool::new(false);
+        let renderer = batch(Path::new("."), Kind::Contact).renderer;
+        for path in std::env::split_paths(&samples) {
+            for edge in [480, 374] {
+                let timed = |target| -> Result<_> {
+                    let now = std::time::Instant::now();
+                    let rgb = renderer.preview(&path, target, &cancel)?;
+                    Ok((rgb, now.elapsed().as_secs_f64()))
+                };
+                let (small, fast) = timed(Target::Sheet(edge))?;
+                let (full, slow) = timed(Target::File(Kind::Jpeg, Some(edge)))?;
+                let error = mean_difference(&small, &full);
+                eprintln!(
+                    "{} {edge}px: {slow:.3}s -> {fast:.3}s, {:.1}x, MAE {error:.2}",
+                    path.display(),
+                    slow / fast
+                );
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn a_bad_recipe_does_not_stop_the_roll_or_print_the_wrong_picture() -> Result<()> {
         let dir = Scratch::new(&std::env::temp_dir())?;
