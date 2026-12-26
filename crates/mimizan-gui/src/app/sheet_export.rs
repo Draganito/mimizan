@@ -29,6 +29,15 @@ pub(super) enum Kind {
     Contact,
 }
 
+/// The linked comparison also draws screen textures, but needs the
+/// selected full-resolution development for zooming.
+#[derive(Clone, Copy)]
+pub(super) enum Target {
+    Sheet(u32),
+    Compare,
+    File(Kind, Option<u32>),
+}
+
 impl Kind {
     fn extension(self) -> &'static str {
         match self {
@@ -178,7 +187,7 @@ impl Batch {
             let name = source.file_name().unwrap_or_default().to_string_lossy();
             progress(i, total, name.to_string());
             let result = if let Some(sheet) = &mut sheet {
-                self.renderer.preview(source, sheet.edge(), cancel).map(|print| {
+                self.renderer.preview(source, Target::Sheet(sheet.edge()), cancel).map(|print| {
                     sheet.add(i, &print);
                     true
                 })
@@ -220,7 +229,7 @@ impl Batch {
             return Ok(false);
         }
         let kind = self.options.kind;
-        let prepared = self.renderer.prepare(source, kind, self.options.long_edge, cancel)?;
+        let prepared = self.renderer.prepare(source, Target::File(kind, self.options.long_edge), cancel)?;
         let Prepared { session, edit, plate, strips } = prepared;
         let scratch = Scratch::new(&self.directory)?;
         let print = scratch.0.join(format!("print.{}", kind.extension()));
@@ -255,11 +264,9 @@ impl Renderer {
         }
     }
 
-    pub(super) fn preview(&self, path: &Path, long_edge: u32, cancel: &AtomicBool) -> Result<RgbImage> {
-        ensure!(long_edge > 0, "choose a positive long edge");
+    pub(super) fn preview(&self, path: &Path, target: Target, cancel: &AtomicBool) -> Result<RgbImage> {
         let out = guarded(|| {
-            let Prepared { session, edit, plate, .. } =
-                self.prepare(path, Kind::Contact, Some(long_edge), cancel)?;
+            let Prepared { session, edit, plate, .. } = self.prepare(path, target, cancel)?;
             worker::proof(&session, edit.weights, plate.as_ref(), edit.recipe)
         })?;
         ensure!(!cancel.load(Ordering::Relaxed), "cancelled");
@@ -293,8 +300,15 @@ impl Renderer {
         Ok(rgb)
     }
 
-    fn prepare(&self, path: &Path, kind: Kind, edge: Option<u32>, cancel: &AtomicBool) -> Result<Prepared> {
+    fn prepare(&self, path: &Path, target: Target, cancel: &AtomicBool) -> Result<Prepared> {
         ensure!(!cancel.load(Ordering::Relaxed), "cancelled");
+        let edge = match target {
+            Target::Sheet(n) => Some(n),
+            Target::Compare => Some(2400),
+            Target::File(_, n) => n,
+        };
+        ensure!(edge != Some(0), "choose a positive long edge");
+        let tiff = matches!(target, Target::File(Kind::Tiff, _));
         let sidecar = worker::sidecar_of(path).context("missing file name")?;
         let current = self.current.as_ref().filter(|(p, _)| p == path || crate::fuji::stands_in(p, path));
         let saved = if let Some((_, recipe)) = current {
@@ -312,7 +326,19 @@ impl Renderer {
                 .unwrap_or_else(|| worker::develop_for_open(&self.panel, path, || None)),
         };
         let status = |line: String| tracing::debug!("{line}");
-        let mut s = worker::open_saved(path, develop, &self.cameras, self.bayer, self.reading, &status)?;
+        let reduced = match target {
+            Target::Sheet(n) => worker::sheet::open(path, &self.cameras, develop, saved.as_ref(), n, cancel)?,
+            _ => None,
+        };
+        let (mut s, original) = match reduced {
+            Some(small) => (small.session, small.original),
+            None => {
+                ensure!(!cancel.load(Ordering::Relaxed), "cancelled");
+                let s = worker::open_saved(path, develop, &self.cameras, self.bayer, self.reading, &status)?;
+                let original = s.upright_size();
+                (s, original)
+            }
+        };
         ensure!(!cancel.load(Ordering::Relaxed), "cancelled");
         let mut edit = Edit::new(s.default_weights());
         if let Some(recipe) = saved {
@@ -343,28 +369,34 @@ impl Renderer {
         } else {
             None
         };
-        let (w, h) = s.upright_size();
-        let (turn, recipe) = edit.recipe.with_turns_applied(1, w, h);
-        let (w, h) = if turn >= 5 { (h, w) } else { (w, h) };
+        // Set the paper and borders from the real print, not the proxy.
+        let (ow, oh) = original;
+        let (turn, recipe) = edit.recipe.with_turns_applied(1, ow, oh);
+        let (ow, oh) = if turn >= 5 { (oh, ow) } else { (ow, oh) };
         let mut params = PrintParams { recipe, ..Default::default() };
-        fit_sheet(&mut params, w, h, edge);
+        fit_sheet(&mut params, ow, oh, edge);
         edit.recipe.size = params.recipe.size;
         edit.recipe.border_mm = params.recipe.border_mm;
         edit.recipe.black_mm = params.recipe.black_mm;
+        let (w, h) = s.upright_size();
+        if original != (w, h) {
+            scale_proof(&mut edit.recipe, original, (w, h));
+            params.recipe = edit.recipe.with_turns_applied(1, w, h).1;
+        }
+        let (w, h) = if turn >= 5 { (h, w) } else { (w, h) };
         let need = if plate.is_some() {
             print::plate_memory_estimate(w, h, 1, &params)
         } else {
             grey_export_memory(w, h, &params, !s.is_mono())
         };
         let room = Room::read();
-        let strips =
-            kind == Kind::Tiff && (edit.recipe.sheet_needs_strips() || !worker::memory_fits(need, room.free));
+        let strips = tiff && (edit.recipe.sheet_needs_strips() || !worker::memory_fits(need, room.free));
         if strips {
             // Even a strip writer holds the mixed planes of the negative.
             let plane = (w as u64).saturating_mul(h as u64).saturating_mul(8);
             let mixes = if plate.is_some() { 3 } else { u64::from(!s.is_mono()) };
             ensure!(room.holds(plane.saturating_mul(mixes)), "not enough memory to mix the negative");
-        } else if kind != Kind::Tiff {
+        } else if !tiff {
             let lay = print::layout(w, h, 1, &params);
             ensure!(print::jpeg_holds(lay.out_w, lay.out_h), "print too large for JPEG");
             edit.recipe.validate()?;
@@ -376,6 +408,30 @@ impl Renderer {
         }
         ensure!(!cancel.load(Ordering::Relaxed), "cancelled");
         Ok(Prepared { session: s, edit, plate, strips })
+    }
+}
+
+/// Crop coordinates are in the straightened, upright frame *before*
+/// quarter turns. Burns already use fractions of the long side.
+fn scale_proof(r: &mut Recipe, full: (usize, usize), small: (usize, usize)) {
+    use mimizan_core::recipe::{CropRect, PEAK_RADIUS_MIN};
+    use mimizan_core::straighten::frame_size;
+
+    if let Some(c) = r.crop {
+        let (fw, fh) = frame_size(full.0, full.1, r.angle);
+        let (w, h) = frame_size(small.0, small.1, r.angle);
+        let c = c.sanitized(fw as u32, fh as u32);
+        let x = |n: u32| (n as f64 * w as f64 / fw as f64).round() as u32;
+        let y = |n: u32| (n as f64 * h as f64 / fh as f64).round() as u32;
+        let scaled = CropRect { x: x(c.x), y: y(c.y), w: x(c.w), h: y(c.h) };
+        r.crop = Some(scaled.sanitized(w as u32, h as u32));
+    }
+    if r.peak.applies() {
+        let ratio = small.0.max(small.1) as f64 / full.0.max(full.1) as f64;
+        r.peak.radius *= ratio;
+        if r.peak.radius < PEAK_RADIUS_MIN {
+            r.peak = Default::default();
+        }
     }
 }
 
@@ -689,7 +745,7 @@ mod tests {
         recipe.develop = Some(Develop { film: Some(film::Film::default()), ..Default::default() });
         recipe.save(&sidecar)?;
         let cancel = AtomicBool::new(false);
-        let proof = job.renderer.preview(&dng, 120, &cancel)?;
+        let proof = job.renderer.preview(&dng, Target::Sheet(120), &cancel)?;
         assert!(!job.directory.exists());
         let report = job.run(&cancel, |_, _, _| {})?;
         assert_eq!(report.written, 1, "{:?}", report.errors);

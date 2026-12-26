@@ -143,7 +143,7 @@ impl Sheet {
             ui.toggle_value(&mut self.reverse, "Reverse").on_hover_text("Reverse the order of the sheet");
             toolbar::sep(ui);
             ui.toggle_value(&mut self.prints, "Print previews")
-                .on_hover_text("Develop visible frames using their recipes. Slower than strip thumbnails.");
+                .on_hover_text("Show visible prints with their edits. Small prints use grouped sensor samples when possible.");
         });
     }
 
@@ -424,7 +424,7 @@ impl App {
         if !self.contact.prints || self.contact.running() || self.busy.is_some() || self.spots_unsettled() {
             self.contact.proofs = None;
         } else if self.contact.proofs.is_none() {
-            match proofs::Proofs::new(self, 480) {
+            match proofs::Proofs::new(self, sheet_export::Target::Sheet(480)) {
                 Ok(proofs) => self.contact.proofs = Some(proofs),
                 Err(e) => {
                     self.contact.prints = false;

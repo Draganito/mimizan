@@ -16,7 +16,7 @@ impl App {
         self.contact.proofs = None;
         self.contact.comparison = Some(Comparison {
             frames: paths,
-            proofs: Proofs::new(self, 2400)?,
+            proofs: Proofs::new(self, sheet_export::Target::Compare)?,
             zoom: 1.,
             offset: Vec2::ZERO,
         });

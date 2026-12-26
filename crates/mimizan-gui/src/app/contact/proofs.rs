@@ -24,7 +24,7 @@ impl Drop for Worker {
 }
 
 impl Worker {
-    fn start(app: &App, edge: u32) -> std::io::Result<Self> {
+    fn start(app: &App, target: sheet_export::Target) -> std::io::Result<Self> {
         let renderer = sheet_export::Renderer::new(app);
         let ctx = app.ctx.clone();
         let (request, paths) = mpsc::sync_channel::<PathBuf>(1);
@@ -37,7 +37,7 @@ impl Worker {
                     break;
                 }
                 let image = renderer
-                    .preview(&path, edge, &flag)
+                    .preview(&path, target, &flag)
                     .map(|rgb| ColorImage::from_rgb([rgb.width() as usize, rgb.height() as usize], &rgb))
                     .map_err(|e| format!("{e:#}"));
                 if tx.send(image).is_err() {
@@ -61,8 +61,8 @@ impl Proofs {
         self.current.as_deref() == Some(path)
     }
 
-    pub fn new(app: &App, edge: u32) -> std::io::Result<Self> {
-        Ok(Self { worker: Worker::start(app, edge)?, current: None, tiles: HashMap::new() })
+    pub fn new(app: &App, target: sheet_export::Target) -> std::io::Result<Self> {
+        Ok(Self { worker: Worker::start(app, target)?, current: None, tiles: HashMap::new() })
     }
 
     pub fn poll(&mut self, ctx: &egui::Context) {

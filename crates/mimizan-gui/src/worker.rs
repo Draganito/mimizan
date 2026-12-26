@@ -48,6 +48,8 @@ use std::thread;
 use std::time::Instant;
 use tracing::info;
 
+pub(crate) mod sheet;
+
 /// What the Development panel has for a file that opens
 /// ([`develop_for_open`]).
 #[derive(Clone, Debug, Default)]
@@ -796,16 +798,7 @@ fn open(
     let (frame, made) = bayer_demosaic(path, frame, bayer, &mut open_note, status)?;
     let frame = Arc::new(frame);
 
-    // The camera file only supplies suggested weights and the USM amount;
-    // a corrupt one must not keep the picture from opening.
-    let camera_file_path = CameraFile::find(cameras_dir, &frame.clean_make, &frame.clean_model);
-    let camera_file = camera_file_path.as_ref().and_then(|p| match CameraFile::load(p) {
-        Ok(c) => Some(c),
-        Err(e) => {
-            tracing::warn!("camera file {} ignored: {e}", p.display());
-            None
-        }
-    });
+    let (camera_file, camera_file_path) = camera_for(cameras_dir, &frame);
     let develop = develop_for_open(panel, path, || recipe_beside(path));
     // A Bayer file separates with the Dubois mask and the bands its
     // development names. A demosaic that ran has three channels already,
@@ -838,6 +831,19 @@ fn open(
     session.from_dcb = made.dcb;
     session.from_dht = made.dht;
     Ok(session)
+}
+
+// A corrupt camera file must not keep a picture from opening.
+fn camera_for(dir: &Path, frame: &mimizan_core::decode::RawFrame) -> (Option<CameraFile>, Option<PathBuf>) {
+    let path = CameraFile::find(dir, &frame.clean_make, &frame.clean_model);
+    let camera = path.as_ref().and_then(|p| match CameraFile::load(p) {
+        Ok(c) => Some(c),
+        Err(e) => {
+            tracing::warn!("camera file {} ignored: {e}", p.display());
+            None
+        }
+    });
+    (camera, path)
 }
 
 /// AMaZE, RCD, LMMSE, DCB or DHT, when that checkbox is on: the three
