@@ -55,7 +55,9 @@ In *Print*, set the size and resolution, choose the width of the white border an
 
 Press **G** or choose *Contact sheet* on the film strip to see the whole folder. Double-click a frame to develop it, or press **G** again to return to the darkroom.
 
-At first you see the quick thumbnails from the strip. Turn on *Print previews* to see how the photographs will print. Mimizan develops the visible frames one at a time, using their saved recipes and your current edits for the open picture.
+At first you see the quick thumbnails from the strip. Turn on *Print previews* to see small prints of the visible frames, one at a time. Mimizan uses their saved recipes and your current edits for the open picture. The switch changes only the screen, not the export.
+
+For these previews and the JPEG contact sheet, Mimizan groups sensor samples by colour before making the print, when there is enough resolution. This saves developing every pixel of the roll. The small prints can differ slightly in colour and fine detail from a full development. A tight crop, a small original or a picture with spotting uses the full development when needed. Use *Compare* to inspect detail: it and individual JPEG and TIFF exports still use the selected development method.
 
 ![The contact sheet of a folder: fifteen frames with print previews, picks circled in red, stars under the pictures, and one frame selected.](docs/gui-contact-sheet.png)
 
@@ -63,7 +65,7 @@ At first you see the quick thumbnails from the strip. Turn on *Print previews* t
 - **Mark.** Press **P** to circle a pick in red, **1–5** to give stars and **0** to clear them. Mimizan keeps these marks in its settings, separate from the recipes.
 - **Select.** Shift-click for a range, or Ctrl-click (Cmd-click on Mac) to add or remove a frame. **Ctrl+A** or **Cmd+A** selects only the current matches. Filtering a frame out also removes it from the selection.
 - **Compare.** Select two to four frames and choose *Compare* to zoom and move the prints together.
-- **Export.** Save individual JPEGs or TIFFs, or a single JPEG contact sheet with filenames, in the order you see. Choose a subfolder and an optional prefix. Existing files are skipped.
+- **Export.** Save the selection as individual JPEGs or TIFFs, or choose *Contact sheet · JPEG* for one sheet with filenames, in the order you see. The sheet is 2480 pixels wide at 300 dpi. With six frames across, each print fits in 374 × 374 pixels. Choose a subfolder and an optional prefix. Existing files are skipped.
 
 ### Printing a whole roll
 
