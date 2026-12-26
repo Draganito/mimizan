@@ -6,6 +6,8 @@
 
 use super::{Anchor, Colour, Image};
 
+mod band;
+
 #[derive(Clone, Copy)]
 struct Ridge {
     x: f32,
@@ -202,10 +204,13 @@ impl Image {
             }
             self.soft_lines(missing, &mut curves, w, h, index, coords);
         }
+        if curves.iter().all(Option::is_none) {
+            band::bridge(self, missing, &mut curves);
+        }
         crossings.retain(|a| curves[a.k].is_none());
         for (k, curve) in curves.into_iter().enumerate() {
             if let Some((_, colour)) = curve {
-                // At least six measured sections, versus two for a straight crossing.
+                // A tracked line has stronger support than a two-point crossing.
                 crossings.push(Anchor { k, colour, weight: 6. });
             }
         }
@@ -380,6 +385,28 @@ mod tests {
                 for shoulder in [x - 5, x + 5] {
                     assert!((at(shoulder) - base).norm() < 0.01);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_tapered_diagonal_can_be_traced_without_a_sharp_peak() {
+        for transpose in [false, true] {
+            let mut image = damaged(transpose, |x, y| {
+                let t = (x - y) * std::f32::consts::FRAC_1_SQRT_2;
+                let d = (x + y) * std::f32::consts::FRAC_1_SQRT_2 - 3.;
+                let width = 2.5 + 0.036 * t;
+                Colour(0.65, 0., 0.) - Colour(0.38, 0.04, 0.) * (width + 0.75 - d.abs()).clamp(0., 1.)
+            });
+            let missing: Vec<_> = (0..image.mask.len()).filter(|&i| image.mask[i] != 0).collect();
+            let mut curves = vec![None; missing.len()];
+            band::bridge(&image, &missing, &mut curves);
+            assert!(curves.iter().any(Option::is_some));
+            image.solve(true).unwrap();
+            for x in -8..=8 {
+                let i = (48 + 4 - x) as usize * image.w + (52 + x) as usize;
+                assert!(image.values[i].0 < 0.4);
+                assert!(image.values[i + 9].0 > 0.54);
             }
         }
     }
