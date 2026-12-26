@@ -47,3 +47,50 @@ photographs. Digital colour and monochrome versions share the same captures.
 The fixtures here are synthetic checks, not the full photographic corpus.
 The results do not establish that grain, edges or the most difficult repairs
 are always better. Neither experimental method is enabled in Mimizan.
+
+## Image-anchored repairs: Lab 25
+
+The [frozen research checkpoint](lab25/) includes the original
+[experiment](lab25/mimizan_labor_25.zip) and [blind comparison](lab25/mimizan_25_blindtest.zip).
+These are the exact archives used to report the experiment, not release
+assets. Neither the models nor the Python dependencies are used by Mimizan.
+For the blind test, open the three PNGs at native size (400% crops) and
+record your choices before looking at the answer key.
+
+From `bench/spotting`, check both archives with just Python 3:
+
+```sh
+python3 lab25/checkpoint.py
+```
+
+For a CPU replay, use a separate Python environment. Install the versions
+in the archived `requirements.txt` (NumPy 2.5.5, SciPy 1.18.1, PyTorch
+2.16.0), then run:
+
+```sh
+python3 lab25/checkpoint.py --replay
+```
+
+The replay reconstructs both 25A and 25B on 14 selected 16-bit RGB crops.
+It checks the target, unchanged pixels outside the brush, error against
+the manual retouch, and saved output (tolerance 3/65535 per channel).
+The two Rust inputs are recorded, not rebuilt. The archive also preserves
+the selection, model weights, measurements, feedback test, comparison
+sheets, and notes in `LIESMICH.txt`. `methodik/` records the original lab
+procedures; it depends on external corpora and tools. This is **not** a
+copy of the training data or a full rerun of the photographic benchmark.
+
+On 165 new locations from 15 previously used scans, moving the click by
+one pixel reduced median change from 3.086 (24B) to 0.427 (25B), but the
+median error on marked pixels rose from 8.993 to 9.401. Across 730
+locations, 25B had 36 regressions over five levels against v0.99.38,
+versus 25 for 24B. Values are RMS in 0–255 sRGB levels. The additional
+870 simulated marks cover colour negatives, silver film, and digital
+colour and monochrome. No candidate is approved for the shipping brush.
+
+Photographic samples and comparison sheets: Daniela Ivanova, [FILM-R
+(2023)](https://doi.org/10.6084/m9.figshare.21803304.v2), scans by
+d@analog.cafe (Dmitri Tcherbadji), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Changes: cropping, retouching, difference views and enlargement. These are
+positive scans with a manual retouch as reference, not physically cleaned
+rescans. See `quellen_digital.csv` for the digital simulation sources.
