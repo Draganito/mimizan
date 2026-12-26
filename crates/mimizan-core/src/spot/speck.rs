@@ -139,15 +139,34 @@ impl Click<'_> {
         // Both sides of a real edge may be present on the rim. In that
         // case test against its extreme instead of treating it as noise.
         let side = math::percentile(&ring, if peak > 0. { 97. } else { 3. });
-        // Silver grain can survive a surprisingly strong density change.
-        // Only replace it when a dense, flat-topped obstruction hides it.
-        let silver = medium == Medium::Film;
-        let minimum = if silver { 1.3 } else { 0.35 };
-        if !peak.is_finite() || peak.abs() < minimum || peak.abs() < (side - base).abs() + 0.15 {
+        if !peak.is_finite() || peak.abs() < 0.35 || peak.abs() < (side - base).abs() + 0.15 {
             return None;
         }
         let mut mask = self.painted.clone();
         mask.state.fill(CLEAR);
+        // An isolated bad scan sample has no shoulder. Confirm the jump
+        // in every direction and leave even the immediate neighbours alone.
+        let isolated = (cy - 1..=cy + 1).all(|y| {
+            (cx - 1..=cx + 1).all(|x| {
+                (x, y) == (cx, cy)
+                    || (x >= 0
+                        && y >= 0
+                        && x < source.width
+                        && y < source.height
+                        && (peak + base - density(x, y)) * peak.signum() > 0.25)
+            })
+        });
+        if isolated {
+            mask.set(cx as usize, cy as usize, super::PENDING);
+            return Some(mask);
+        }
+        // Silver grain can survive a surprisingly strong dust shadow.
+        // Only replace it under a dense plateau. A bright scratch where
+        // emulsion is missing is not a shadow.
+        let silver_shadow = medium == Medium::Film && peak > 0.;
+        if silver_shadow && peak < 1.3 {
+            return None;
+        }
         let mut stack = vec![(cx, cy)];
         let mut core = 0;
         let mut plateau = 0;
@@ -166,7 +185,7 @@ impl Click<'_> {
             mask.set(i, j, super::PENDING);
             stack.extend([(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]);
         }
-        if core < 4 || (silver && plateau * 3 < core) {
+        if core < 4 || (silver_shadow && plateau * 3 < core) {
             return None;
         }
         // Include the partially covered pixel at the shoulder of the dust.

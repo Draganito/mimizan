@@ -2258,6 +2258,49 @@ mod tests {
     }
 
     #[test]
+    fn single_bad_scan_sample_does_not_cost_the_grain_around_it() {
+        let (w, h) = (1200, 97);
+        let clean = film(w, h, 304, |_, _| -1.);
+        let spot = Spot { ordered: true, ..brush(w, h, 15., &[(600., 48.)]) };
+        for medium in [Medium::Film, Medium::ColourFilm] {
+            for bad in [0., 1.] {
+                let mut s = Separation {
+                    lum: clean.clone(),
+                    c1: Plane::zeros(w, h),
+                    c2: Plane::zeros(w, h),
+                    mask_max: Plane::zeros(1, 1),
+                    rounds: 0,
+                    phase: crate::cfa::BayerPhase::RGGB,
+                };
+                s.lum.set(600, 48, bad);
+                let did = medium.heal_separation(&mut s, std::slice::from_ref(&spot), 1);
+                assert_eq!(did.pixels, 1);
+                assert!((s.lum.at(600, 48) - clean.at(600, 48)).abs() < 0.05);
+                s.lum.set(600, 48, clean.at(600, 48));
+                assert!(s.lum == clean);
+            }
+        }
+    }
+
+    #[test]
+    fn dense_obstructions_preserve_monochrome_texture_without_a_visible_disk() {
+        let (w, h) = (1200, 144);
+        let clean = film(w, h, 730, |x, _| -1. + x * 0.0001);
+        let spot = Spot { ordered: true, ..brush(w, h, 22., &[(600., 72.)]) };
+        let core = within(w, h, 600., 72., 8.);
+        for medium in [Medium::Digital, Medium::Film] {
+            let mut masked = clean.clone();
+            for &i in &core {
+                masked.data[i] *= 0.04;
+            }
+            medium.heal_plane(&mut masked, std::slice::from_ref(&spot), 1);
+            let ratio = graininess(&masked, &clean, &core);
+            assert!((0.8..1.25).contains(&ratio), "{medium:?}: grain {ratio}");
+            assert!(error(&masked, &clean, &core) < 1.5);
+        }
+    }
+
+    #[test]
     fn default_film_click_uses_the_widest_fit_but_drags_keep_the_donor() {
         let (w, h) = (1200, 134);
         let mut scan = film(w, h, 66, |_, _| -1.);
