@@ -2237,7 +2237,44 @@ mod tests {
     }
 
     #[test]
-    fn digital_follows_an_edge_in_colour_alone() {
+    fn colour_film_clicks_follow_the_dust_not_the_circle() {
+        let (w, h) = (1000, 120);
+        let mut scan = film(w, h, 501, |_, _| -1.);
+        dust(&mut scan, 492., 60., 3.);
+        dust(&mut scan, 501., 60., 3.);
+        let mut s = Separation {
+            lum: scan.clone(),
+            c1: Plane::zeros(w, h),
+            c2: Plane::zeros(w, h),
+            mask_max: Plane::zeros(1, 1),
+            rounds: 0,
+            phase: crate::cfa::BayerPhase::RGGB,
+        };
+        let click = |x| Spot { ordered: true, ..brush(w, h, 20., &[(x, 60.)]) };
+        let spots = [click(492.), click(501.)];
+        let mut patches = Vec::new();
+        let mut edit = |n| {
+            let plan = Medium::ColourFilm.change(&Film::of_separation(&s), &patches, &spots[..n], 1);
+            lay(&mut FilmMut::of_separation(&mut s), &mut patches, plan);
+            s.lum.clone()
+        };
+        let first = edit(1);
+        assert!(first.at(492, 60) > 0.25);
+        assert_eq!(first.at(501, 60), scan.at(501, 60));
+        let both = edit(2);
+        assert!(both.at(501, 60) > 0.25);
+        for (i, &v) in first.data.iter().enumerate() {
+            if scan.data[i] != v {
+                assert_eq!(v, both.data[i]);
+            }
+        }
+        assert!(edit(1) == first);
+        assert!(edit(0) == scan);
+        assert!(edit(2) == both);
+    }
+
+    #[test]
+    fn brush_follows_an_edge_in_colour_alone() {
         let (w, h) = (181, 160);
         let at = within(w, h, 90., 80., 10.);
         for slope in [0., 0.4, -0.75] {
@@ -2250,18 +2287,21 @@ mod tests {
                 rounds: 0,
                 phase: crate::cfa::BayerPhase::RGGB,
             };
-            let mut s = clean.clone();
-            for &i in &at {
-                s.lum.data[i] = 1.;
-                s.c2.data[i] = 0.;
+            for medium in [Medium::Digital, Medium::ColourFilm] {
+                let mut s = clean.clone();
+                for &i in &at {
+                    s.lum.data[i] = 1.;
+                    s.c2.data[i] = 0.;
+                }
+                let mut spot = brush(w, h, 20., &[(90., 80.)]);
+                spot.ordered = medium == Medium::ColourFilm;
+                let did = medium.heal_separation(&mut s, &[spot], 1);
+                assert_eq!(did.pixels, at.len());
+                assert_eq!(s.lum, clean.lum);
+                let error = s.c2.data.iter().zip(&clean.c2.data).map(|(a, b)| (a - b).abs()).sum::<f64>()
+                    / at.len() as f64;
+                assert!(error < 0.018, "{medium:?} slope {slope}: colour MAE {error}");
             }
-            let spot = brush(w, h, 20., &[(90., 80.)]);
-            let did = Medium::Digital.heal_separation(&mut s, &[spot], 1);
-            assert_eq!(did.pixels, at.len());
-            assert_eq!(s.lum, clean.lum);
-            let error = s.c2.data.iter().zip(&clean.c2.data).map(|(a, b)| (a - b).abs()).sum::<f64>()
-                / at.len() as f64;
-            assert!(error < 0.018, "slope {slope}: colour MAE {error}");
         }
     }
 
