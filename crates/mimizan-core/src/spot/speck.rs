@@ -68,7 +68,7 @@ struct Click<'a> {
 }
 
 impl Click<'_> {
-    fn heal(&self, work: &mut Work, on: &[Patch], previous: &[&Patch], colour: bool) -> Spotted {
+    fn heal(&self, work: &mut Work, on: &[Patch], previous: &[&Patch], medium: Medium) -> Spotted {
         let (x, y) = self.point;
         // 48 for the analysis tile + the peak search, alternative centre
         // and final anchor. Keep the full frame's coordinate system.
@@ -78,18 +78,16 @@ impl Click<'_> {
         let planes: Vec<_> =
             (0..work.planes()).map(|i| Work::original(work.film, &original, i, &area)).collect();
         let source = Source { width: work.w as i32, height: work.h as i32, area, planes: &planes };
-        if colour {
-            if let Some(mut mask) = self.opaque(&source) {
-                // A neighbouring repair remains owned by its first click.
-                for j in mask.rect.y0..mask.rect.y1 {
-                    for i in mask.rect.x0..mask.rect.x1 {
-                        if previous.iter().any(|p| !same(p) && changed(p, i, j)) {
-                            mask.set(i, j, CLEAR);
-                        }
+        if let Some(mut mask) = self.opaque(&source, medium) {
+            // A neighbouring repair remains owned by its first click.
+            for j in mask.rect.y0..mask.rect.y1 {
+                for i in mask.rect.x0..mask.rect.x1 {
+                    if previous.iter().any(|p| !same(p) && changed(p, i, j)) {
+                        mask.set(i, j, CLEAR);
                     }
                 }
-                return digital::heal(work, &mask, digital::padding(self.diameter / 2.), Medium::ColourFilm);
             }
+            return digital::heal(work, &mask, digital::padding(self.diameter / 2.), medium);
         }
         let Some(pixels) = target::propose(&source, x, y, self.diameter) else { return Spotted::default() };
         let mut count = 0;
@@ -115,7 +113,7 @@ impl Click<'_> {
     // clear film outside the brush, then grow only the connected peak at
     // the click. A weak shadow or an ambiguous contour is left to the
     // density fit, which can retain the actual grain under the shadow.
-    fn opaque(&self, source: &Source<'_>) -> Option<Painted> {
+    fn opaque(&self, source: &Source<'_>, medium: Medium) -> Option<Painted> {
         let (cx, cy) = self.point;
         let r = self.diameter * 0.5;
         let density = |x: i32, y: i32| {
@@ -141,13 +139,18 @@ impl Click<'_> {
         // Both sides of a real edge may be present on the rim. In that
         // case test against its extreme instead of treating it as noise.
         let side = math::percentile(&ring, if peak > 0. { 97. } else { 3. });
-        if !peak.is_finite() || peak.abs() < 0.35 || peak.abs() < (side - base).abs() + 0.15 {
+        // Silver grain can survive a surprisingly strong density change.
+        // Only replace it when a dense, flat-topped obstruction hides it.
+        let silver = medium == Medium::Film;
+        let minimum = if silver { 1.3 } else { 0.35 };
+        if !peak.is_finite() || peak.abs() < minimum || peak.abs() < (side - base).abs() + 0.15 {
             return None;
         }
         let mut mask = self.painted.clone();
         mask.state.fill(CLEAR);
         let mut stack = vec![(cx, cy)];
         let mut core = 0;
+        let mut plateau = 0;
         let threshold = (1.8 * spread).clamp(0.035, 0.4 * peak.abs());
         while let Some((x, y)) = stack.pop() {
             let (i, j) = (x as usize, y as usize);
@@ -159,10 +162,11 @@ impl Click<'_> {
                 continue;
             }
             core += usize::from(v > 0.5 * peak.abs());
+            plateau += usize::from(v > 0.85 * peak.abs());
             mask.set(i, j, super::PENDING);
             stack.extend([(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]);
         }
-        if core < 4 {
+        if core < 4 || (silver && plateau * 3 < core) {
             return None;
         }
         // Include the partially covered pixel at the shoulder of the dust.
@@ -247,7 +251,7 @@ pub(super) fn append(
         let was = work.data.clone();
         let did = if let Some(point) = point {
             Click { frame, painted: &painted, point, diameter: d.clamp(4.5, 23.5) }
-                .heal(&mut work, on, &previous, colour)
+                .heal(&mut work, on, &previous, medium)
         } else if colour {
             digital::heal(&mut work, &painted, digital::padding(laid.r), medium)
         } else {

@@ -1,4 +1,4 @@
-//! Repair a camera image or a masked defect on colour film.
+//! Repair a camera image or a masked defect on film.
 //! A stroke is one missing region, not a succession
 //! of clones. A pyramid carries structure across it. At each scale, competing
 //! translations of small patches vote on the missing samples (PatchMatch,
@@ -106,24 +106,23 @@ pub(super) fn heal(work: &mut Work, painted: &Painted, pad: usize, medium: Mediu
                     range[p].0 = range[p].0.min(v[p]);
                     range[p].1 = range[p].1.max(v[p]);
                 }
-                values[i] =
-                    if medium == Medium::ColourFilm { Colour::from_film(v) } else { Colour::encode(v) };
+                values[i] = if medium == Medium::Digital { Colour::encode(v) } else { Colour::from_film(v) };
             }
             if range[0].0 > range[0].1 {
                 continue;
             }
             let mut image = Image { w, h, mask, values };
-            if image.solve(true, planes.len() == 3).is_some() {
+            if image.solve(true).is_some() {
                 did.moved += 1;
             } else {
                 did.closed += 1;
             }
             did.pixels += write.len();
             for i in write {
-                let v = if medium == Medium::ColourFilm {
-                    image.values[i].to_film()
-                } else {
+                let v = if medium == Medium::Digital {
                     image.values[i].decode()
+                } else {
+                    image.values[i].to_film()
                 };
                 for p in 0..planes.len() {
                     work.set(p, area.x0 + i % w, area.y0 + i / w, v[p].clamp(range[p].0, range[p].1));
@@ -481,7 +480,7 @@ impl Image {
         result
     }
 
-    fn solve(&mut self, full: bool, colour: bool) -> Option<Field> {
+    fn solve(&mut self, full: bool) -> Option<Field> {
         let missing: Vec<_> = (0..self.mask.len()).filter(|&i| self.mask[i] != 0).collect();
         let mut field = Field::new(self);
         // Reduce until a patch can see across most of the damage. Preserve
@@ -500,7 +499,7 @@ impl Image {
         if continuation.is_none() && self.w.min(self.h) >= 32 && thick() {
             let mut small = self.reduced();
             if small.mask.contains(&0) {
-                parent = small.solve(false, colour);
+                parent = small.solve(false);
                 for &i in &missing {
                     self.values[i] = small.upsample(i % self.w, i / self.w);
                 }
@@ -598,7 +597,7 @@ impl Image {
                     field.matches[idx] = Some(search.best);
                 }
             }
-            field.vote(self, &missing, &crossings, full && pass == 2, colour && continuation.is_none());
+            field.vote(self, &missing, &crossings, full && pass == 2, continuation.is_none());
         }
         Some(field)
     }
@@ -703,7 +702,14 @@ impl Field {
         Self { width, matches, active }
     }
 
-    fn vote(&self, image: &mut Image, missing: &[usize], crossings: &[Anchor], detail: bool, colour: bool) {
+    fn vote(
+        &self,
+        image: &mut Image,
+        missing: &[usize],
+        crossings: &[Anchor],
+        detail: bool,
+        seek_texture: bool,
+    ) {
         let (w, h) = (image.w, image.h);
         let mut votes = vec![Vote::default(); w * h];
         for &idx in &self.active {
@@ -743,7 +749,7 @@ impl Field {
         if !detail {
             return;
         }
-        let source = if colour { image.texture_source(missing) } else { None };
+        let source = if seek_texture { image.texture_source(missing) } else { None };
         // Screened Poisson reconstruction. Keep the voted large-scale
         // colour, but take gradients from individual matching patches,
         // symmetrically on each edge. The untouched rim is fixed.
