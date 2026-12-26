@@ -22,7 +22,15 @@ impl Source {
     pub(super) fn gradient(&self, image: &Image, i: usize, j: usize) -> Colour {
         let at = |k: usize| image.values[k.wrapping_add_signed(self.offset)];
         let Colour(l, a, b) = at(i) - at(j);
-        Colour(l * self.luma, a * self.chroma, b * self.chroma)
+        let gradient = Colour(l * self.luma, a * self.chroma, b * self.chroma);
+        // The votes contain little grain. Include the donor's high pass
+        // (sample minus four-neighbour mean) in the screen term, without
+        // boosting the jump across the boundary to real observations.
+        if image.mask[j] == 0 {
+            gradient
+        } else {
+            gradient * (1. + self.screen * 0.25)
+        }
     }
 }
 
