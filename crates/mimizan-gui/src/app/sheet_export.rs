@@ -812,6 +812,30 @@ mod tests {
     }
 
     #[test]
+    fn contact_jpeg_places_the_reduced_print_in_its_cell() -> Result<()> {
+        let dir = Scratch::new(&std::env::temp_dir())?;
+        let mut job = batch(&dir.0, Kind::Contact);
+        job.options.columns = 12; // Small enough to bin the 768 px test frame.
+        let path = &job.paths[0];
+        fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/bayer/pixel/raw/kodim01.dng"), path)?;
+        let sheet = Contact::new(PathBuf::new(), 1, job.options.columns)?;
+        let cancel = AtomicBool::new(false);
+        let target = Target::Sheet(sheet.edge());
+        let proof = job.renderer.preview(path, target, &cancel)?;
+        assert_eq!(proof.width(), sheet.edge());
+        let name = job.options.name("Contact sheet")?;
+        let report = job.run(&cancel, |_, _, _| {})?;
+        assert_eq!((report.written, report.failed), (1, 0), "{:?}", report.errors);
+        let jpeg = image::open(report.directory.join(name))?.into_rgb8();
+        assert_eq!(jpeg.dimensions(), sheet.image.dimensions());
+        let (x, y) = sheet.origin(0);
+        let y = y + (sheet.edge() - proof.height()) / 2;
+        let actual = image::imageops::crop_imm(&jpeg, x, y, proof.width(), proof.height()).to_image();
+        assert!(mean_difference(&proof, &actual) < 2.);
+        Ok(())
+    }
+
+    #[test]
     fn rounding_a_square_or_nearly_square_crop_never_turns_the_paper() {
         let mut r = Recipe::on_paper();
         r.size = Some(sheet_px(374., 250., r.dpi));
