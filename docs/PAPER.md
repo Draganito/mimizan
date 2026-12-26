@@ -1189,24 +1189,45 @@ corrections agree in sign and shape and stay close to that peak.
 
 The fit reads the original scan. Neighbouring peaks limit which samples
 belong to the speck. Of those, only samples inside the painted circle
-not already corrected by another click may change. Clicking the same
-sensor pixel again works on the current picture. If two corrections
-would claim the same sample, the first has it: reversing their order
-can give a different picture.
+not already corrected by another centre may change. If two corrections
+would claim the same sample, the first has it: reversing their order can
+give a different picture.
 
-**Opaque dust on colour film.** A dense fleck can hide the grain entirely.
-For a small click on colour film the brush first compares the centre
-with a four-pixel ring outside the brush, in log transmission. A peak
-must be at least 0.35 away from the median and 0.15 beyond the 3rd or
-97th percentile on its side. It follows the connected mark of that sign
+**Repeated clicks, digital and film.** Between drawn strokes, the brush
+keeps one click per sensor pixel. The same diameter keeps the first
+position, even if the pointer shifts within that pixel. A new diameter
+replaces that click in its original place in the sequence. The old
+repair comes off before the replacement is computed, including when
+the new ring is smaller. The window does this before recording history
+and the developer also does it when reading a recipe. A drawn stroke
+starts a new sequence; old grouped film recipes are exempt.
+
+**Opaque dust and damaged emulsion.** A dense fleck can hide the grain entirely.
+For a small click on film the brush first compares the centre
+with a four-pixel ring outside the brush, in log transmission. A strong peak
+is at least 0.35 away from the median and 0.15 beyond the 3rd or
+97th percentile on its side. A single sample separated from all eight
+neighbours by more than 0.25 in the same direction is repaired alone.
+Otherwise the brush follows the connected mark of that sign
 out to the local noise level and includes a pixel of its shoulder, still
 within the brush. It requires at least four samples above half height.
-Other clicks retain the density fit above. A previous repair at a
-different centre is protected in both cases.
+On silver film a strong dust shadow goes directly to the patch search
+only for a dense plateau: a peak of at least 1.3 with at least a third
+of the half-height core above 85 % of the peak.
 
-For that opaque mark, and for paths and other diameters on colour film,
-the brush uses the patch search below. It compares all three layers in
-log transmission, expressed as luminance and two colour differences.
+For a rounded shadow on silver film the brush first checks the proposed
+density fit without applying it. This check requires a peak at least
+0.15 and four local standard deviations above the median, and at least
+0.06 beyond the 97th percentile. The spread is estimated as 1.4826
+times the median absolute deviation. If at least four samples and at
+least an eighth of the core remain more than 0.04 and four such
+deviations above the median, the brush uses the patch search instead.
+Otherwise it keeps the fit and the grain that survived the shadow.
+A previous repair at a different centre is protected in both cases.
+
+For those marks, and for paths and other diameters on colour film,
+the brush uses the patch search below. It compares log transmission,
+expressed as luminance and, where available, two colour differences.
 The paper grade, lamps and chosen print process play no part in the search.
 
 **Paths and other diameters on black-and-white film.** What was painted is replaced by film of the same frame, and the hand
@@ -1265,14 +1286,21 @@ or a repeating pattern. Otherwise the search goes from coarse to fine.
 Across a narrow scratch, matching profiles on opposite sides give a
 direction to start from. For a thin line that can be followed over
 three clear rows or columns on each side, a cubic curve joins the
-two ends with their measured slopes. Overlapping 7 × 7 patches try the offsets of
+two ends with their measured slopes. For a wider gap, the brush can
+follow a soft line over six rows on each side. It checks both profiles
+and their slopes, then carries the measured shoulders along the curve.
+If a broad isolated line has no sharp peak, the brush measures its
+centre of contrast on two five-pixel rings around a round hole. Only
+when the directions and profiles at both ends agree does it interpolate
+between the two profiles along the chord.
+Overlapping 7 × 7 patches try the offsets of
 their neighbours and search around the best one in shrinking steps
 (after Barnes et al., *PatchMatch*, 2009). The sequence is fixed.
 The cost allows a change in illumination and penalises loss of texture.
 The patches vote on the colour. At full size a screened Poisson solve
 fits the gradients to those votes with the original rim held fixed.
 
-**Fine texture on digital pictures and colour film.** Averaging unrelated
+**Fine texture in the patch search.** Averaging unrelated
 patches can give the right colour and still leave a visibly smooth disk.
 Where a single translation has not already matched the contour, the
 brush looks for one intact piece of texture. On a five-pixel collar
@@ -1280,9 +1308,12 @@ it measures first and second differences in both directions, keeping
 luminance and colour separate. It compares those energies with the
 interior of each candidate and checks the colours against both the rim
 and the provisional repair. The whole translated footprint must be clear.
-For a close match, that one source supplies the gradients in all three
-planes. The ratio of the measured amplitudes adjusts the luminance and
-colour gradients separately, limited to 0.8–1.25. Without a close match
+For a close match, that one source supplies the gradients in every
+available plane, including on a monochrome sensor. The amplitude ratios
+adjust the luminance and colour gradients separately, limited to 0.8–1.25.
+Inside the repair the screen term also includes the source's fine
+detail relative to its four neighbours. The gradient across the boundary
+to the original is not boosted. Without a close match
 the gradients come from individual patches as before.
 
 Where no whole patch fits, the estimate comes from the
@@ -1294,10 +1325,18 @@ the last stroke restores the samples underneath it. Removing a stroke in
 the middle replays the ones after it on the changed picture. Nearby digital
 spots saved by 0.99.36 may therefore look different on reopening: that
 version could solve them together. The stored points and diameters have
-not changed. Reopening a digital or ordered colour-film recipe also
-recomputes the repair with the current texture search. Black-and-white
-film and the older grouped film recipes keep their previous method. `print` from a
+not changed. Reopening a digital or ordered film recipe recomputes
+the repair with the current brush. `print` from a
 developed negative does not spot: the spots are the development's.
+
+**Reproducing the checks.** Run `cargo run --release --locked -p mimizan-core
+--example spot_quality` (append `-- --detail` for individual cases).
+For each of four media, three fixed seeds, five backgrounds and five
+defects give 75 paired first-click tests. The program reports linear
+error on the damaged pixels, changes elsewhere inside the brush, gradient
+errors at the two outlines and the difference in texture strength.
+Matching texture strength is not the same as recovering the lost samples.
+The fixtures are controlled patterns, not a ranking against other software.
 
 The claim about the negative rests on §§2–4 and does not depend on
 §§6.4–6.8; it is not made where a spot lies. The paper, the strokes, the
