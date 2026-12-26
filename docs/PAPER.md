@@ -3,7 +3,7 @@
 **The Mimizan Bayer algorithm — a complete description**
 
 Dragan Bojovic, December 2026. Version of record for the separation,
-as of Mimizan Lab 0.99.39 (`github.com/Draganito/mimizan`,
+as of Mimizan Lab 0.99.40 (`github.com/Draganito/mimizan`,
 GPL-3.0-or-later). A Bayer file opens on the default bands. The
 pixel-sharp bands remain the other set. The figures of §7 are the
 default set. Where this text and the code disagree, the code and its
