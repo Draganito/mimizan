@@ -23,6 +23,15 @@ clicks and undo. `spot_quality` measures the whole brush, including sizes
 outside the model range. It compares against synthetic undamaged samples,
 not against competing tools.
 
+At integration, `spot_quality --detail` reduced linear RGB RMSE on
+damaged pixels in 294 of 300 cases. The 120 small clicks used the
+conventional methods. For the 180 clicks using 28C, 174 improved and
+139 at least halved the error. All six losses were `Wire Shadow`: a
+translucent shadow crossing a fine dark line, on colour film and digital
+colour, with each of three noise seeds. The model can soften a real line
+as if it were part of the defect. These are repeated synthetic motifs,
+not independent photographs or a comparison with an earlier release.
+
 The four frozen models are stored next to `lab28/net.rs`. `net/export.py`
 documents the original checkpoint hashes and conversion to little-endian
 weights. It requires the separate research checkpoints and Python tooling
