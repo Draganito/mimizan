@@ -5,6 +5,8 @@
 *.tif
 *.tiff
 *.jpg
+!docs/handbuch/bilder/*.jpg
+docs/handbuch/__pycache__/
 # build artefacts of dist/make_release.sh
 dist/*.deb
 dist/*.tar.gz
