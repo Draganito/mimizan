@@ -1,5 +1,5 @@
 //! A roll of horizontal strips. Only the rows touching the viewport have
-//! widgets or GPU textures. Hidden pictures follow the strip's cache policy.
+//! widgets. Print previews keep a bounded cache beyond the visible rows.
 use super::proofs::Proof;
 use super::*;
 
@@ -75,9 +75,9 @@ impl App {
         let mut click = None;
         let mut asks = folder.asks;
         let mut keep = vec![false; folder.entries.len()];
-        let mut shown = std::collections::HashSet::new();
-        if let Some(proofs) = &mut sheet.proofs {
-            proofs.poll(ui.ctx());
+        let mut shown = 0;
+        if sheet.prints {
+            sheet.proofs.poll(ui.ctx());
         }
         let mut area = egui::ScrollArea::vertical().id_salt("contact-grid").auto_shrink([false; 2]);
         if sheet.reset_scroll {
@@ -138,9 +138,9 @@ impl App {
                 let selected = sheet.selection.contains(&e.path);
                 let strip = FrameView::Strip(self.strip_look.0, self.strip_look.1);
                 let mut pending = sheet.prints;
-                let view = if let Some(proofs) = &mut sheet.proofs {
-                    shown.insert(e.path.clone());
-                    let proof = proofs.get(&e.path);
+                let view = if sheet.prints {
+                    shown += 1;
+                    let proof = sheet.proofs.get(&e.path);
                     pending = proof.is_none();
                     match proof {
                         Some(Proof::Ready(tex)) => FrameView::Proof(tex),
@@ -154,7 +154,14 @@ impl App {
                 // Keep the frame recognisable while the RAW develops,
                 // but never pass a camera thumbnail off as a proof.
                 if pending {
-                    let active = sheet.proofs.as_ref().is_some_and(|p| p.developing(&e.path));
+                    let active = sheet.proofs.developing(&e.path);
+                    let status = if !sheet.proofs.active() {
+                        "Paused"
+                    } else if active {
+                        "Developing…"
+                    } else {
+                        "Queued"
+                    };
                     let mut image = rect.shrink2(Vec2::new(3., PERF_H + 3.));
                     image.max.y -= EDGE_H;
                     let painter = ui.painter();
@@ -167,7 +174,7 @@ impl App {
                     painter.text(
                         image.center(),
                         egui::Align2::CENTER_CENTER,
-                        if active { "Developing…" } else { "Queued" },
+                        status,
                         egui::FontId::proportional(13.),
                         if active { AMBER } else { Color32::LIGHT_GRAY },
                     );
@@ -186,10 +193,8 @@ impl App {
                 }
             }
         });
-        if let Some(proofs) = &mut sheet.proofs {
-            if proofs.tiles.len() > shown.len().max(48) {
-                proofs.tiles.retain(|p, _| shown.contains(p));
-            }
+        if sheet.prints {
+            sheet.proofs.finish_frame(ui.ctx(), shown);
         }
         for (e, keep) in folder.entries.iter_mut().zip(keep) {
             if !keep {

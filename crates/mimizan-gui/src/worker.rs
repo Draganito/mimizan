@@ -547,7 +547,7 @@ fn recipe_beside(path: &Path) -> Option<Recipe> {
 
 /// Which Bayer demosaic runs as the file opens. At most one is set.
 /// With none set, the file is the separation, the default bands.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct BayerDemosaic {
     pub amaze: bool,
     pub rcd: bool,

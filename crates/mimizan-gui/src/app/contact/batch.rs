@@ -334,7 +334,7 @@ impl App {
             }
             Question::Report(_) => return Ok(()),
         };
-        self.contact.proofs = None;
+        self.contact.proofs.pause(false);
         let cancel = Arc::new(AtomicBool::new(false));
         let flag = cancel.clone();
         let ctx = self.ctx.clone();
@@ -369,6 +369,7 @@ impl App {
             Err(e) => self.contact.note = format!("{e:#}"),
             Ok(out) => {
                 self.contact.note = out.note;
+                self.contact.proofs.invalidate(&out.touched);
                 if let Some(undo) = out.undo {
                     self.contact.batch.undo = undo;
                     self.contact.index.invalidate();

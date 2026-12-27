@@ -246,6 +246,21 @@ impl Batch {
 }
 
 impl Renderer {
+    /// A change of defaults can affect the whole roll. A change of the
+    /// unsaved edit affects only the former and current open pictures.
+    pub(super) fn same_defaults(&self, other: &Self) -> bool {
+        self.cameras == other.cameras
+            && self.panel.bands == other.panel.bands
+            && self.panel.film == other.panel.film
+            && self.bayer == other.bayer
+            && self.reading == other.reading
+            && self.plate == other.plate
+    }
+
+    pub(super) fn current_edit(&self) -> Option<&(PathBuf, Recipe)> {
+        self.current.as_ref()
+    }
+
     /// Snapshot the current edit, but don't pin the session's planes.
     pub(super) fn new(app: &App) -> Self {
         Self {
@@ -267,6 +282,7 @@ impl Renderer {
     pub(super) fn preview(&self, path: &Path, target: Target, cancel: &AtomicBool) -> Result<RgbImage> {
         let out = guarded(|| {
             let Prepared { session, edit, plate, .. } = self.prepare(path, target, cancel)?;
+            ensure!(!cancel.load(Ordering::Relaxed), "cancelled");
             worker::proof(&session, edit.weights, plate.as_ref(), edit.recipe)
         })?;
         ensure!(!cancel.load(Ordering::Relaxed), "cancelled");
@@ -354,6 +370,7 @@ impl Renderer {
         let film = s.negative.info.film.is_some();
         edit.recipe.curve = edit.recipe.curve.on_film(film);
         if !edit.recipe.spots.is_empty() {
+            ensure!(!cancel.load(Ordering::Relaxed), "cancelled");
             let change = s.spot_change(&edit.recipe.spots)?;
             s.lay_spots(edit.recipe.spots.clone(), change)?;
         }

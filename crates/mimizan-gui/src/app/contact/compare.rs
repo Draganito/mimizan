@@ -13,13 +13,10 @@ pub(super) struct Comparison {
 impl App {
     pub(super) fn begin_compare(&mut self, paths: Vec<PathBuf>) -> anyhow::Result<()> {
         anyhow::ensure!((2..=4).contains(&paths.len()), "Select two to four frames.");
-        self.contact.proofs = None;
-        self.contact.comparison = Some(Comparison {
-            frames: paths,
-            proofs: Proofs::new(self, sheet_export::Target::Compare)?,
-            zoom: 1.,
-            offset: Vec2::ZERO,
-        });
+        self.contact.proofs.pause(false);
+        let mut proofs = Proofs::default();
+        proofs.start(&self.ctx, sheet_export::Renderer::new(self), sheet_export::Target::Compare)?;
+        self.contact.comparison = Some(Comparison { frames: paths, proofs, zoom: 1., offset: Vec2::ZERO });
         Ok(())
     }
 

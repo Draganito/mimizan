@@ -43,14 +43,15 @@ pub(super) struct Sheet {
     batch: batch::State,
     comparison: Option<compare::Comparison>,
     pub prints: bool,
-    proofs: Option<proofs::Proofs>,
+    proofs: proofs::Proofs,
 }
 
 impl Sheet {
     pub fn new_listing(&mut self, f: &Folder) {
         self.index.invalidate();
-        self.proofs = None;
+        self.proofs.pause(true);
         if self.directory != f.path {
+            self.proofs = proofs::Proofs::default();
             self.directory = f.path.clone();
             self.selection.clear();
             self.filter = Filter::default();
@@ -406,11 +407,39 @@ impl App {
                 self.contact.action = Some(Action::Close);
             }
         });
+        let pause = if self.contact.running() {
+            Some("Batch in progress")
+        } else if self.folder_list.is_some() {
+            Some("Reading folder")
+        } else if self.busy.is_some() {
+            Some("Darkroom busy")
+        } else if self.spots_unsettled() {
+            Some("Applying spotting")
+        } else {
+            None
+        };
+        if !self.contact.prints || pause.is_some() {
+            self.contact.proofs.pause(!self.contact.prints || self.busy.is_some());
+        } else if !self.contact.proofs.active() && self.folder.is_some() {
+            let renderer = sheet_export::Renderer::new(self);
+            if let Err(e) = self.contact.proofs.start(&ctx, renderer, sheet_export::Target::Sheet(480)) {
+                self.contact.prints = false;
+                self.contact.note = format!("Cannot start previews: {e}");
+            }
+        }
         egui::Panel::bottom("contact-foot").show(ui, |ui| {
             ui.horizontal(|ui| {
+                if self.contact.prints {
+                    if let Some(reason) = pause {
+                        ui.weak(format!("Previews paused · {reason}"));
+                    } else if self.contact.proofs.status(ui) {
+                        self.contact.prints = false;
+                        self.contact.proofs.pause(true);
+                    }
+                }
                 if self.contact.index.scanning() {
                     ui.spinner();
-                    ui.weak("Reading…");
+                    ui.weak("Reading metadata…");
                 }
                 if !self.contact.note.is_empty() && ui.small_button("×").clicked() {
                     self.contact.note.clear();
@@ -421,17 +450,6 @@ impl App {
                 toolbar::note(ui,info).on_hover_text(info);
             });
         });
-        if !self.contact.prints || self.contact.running() || self.busy.is_some() || self.spots_unsettled() {
-            self.contact.proofs = None;
-        } else if self.contact.proofs.is_none() {
-            match proofs::Proofs::new(self, sheet_export::Target::Sheet(480)) {
-                Ok(proofs) => self.contact.proofs = Some(proofs),
-                Err(e) => {
-                    self.contact.prints = false;
-                    self.contact.note = format!("Cannot start previews: {e}");
-                }
-            }
-        }
         // Snapshot a keyboard command before processing a later grid
         // click in the same frame. In particular C must keep its source.
         if !blocked && self.contact.action.is_some() {
@@ -488,7 +506,7 @@ impl App {
 
     pub(super) fn leave_sheet(&mut self) {
         self.contact.open = false;
-        self.contact.proofs = None;
+        self.contact.proofs.pause(true);
         self.contact.index.invalidate();
         self.scroll_to_selected = true;
         self.ctx.request_repaint();
