@@ -195,6 +195,9 @@ impl Proofs {
             Ok(Answer::Checked(stale)) => {
                 self.checking = false;
                 self.invalidate(&stale);
+                // The footer may still say “Checking” even when every
+                // print is unchanged and the totals match the last frame.
+                ctx.request_repaint();
                 return;
             }
             Ok(Answer::Rendered(result, inputs)) => (result, inputs),
@@ -208,6 +211,7 @@ impl Proofs {
             }
         };
         let Some((path, _)) = self.current.take() else { return };
+        ctx.request_repaint();
         let proof = match result {
             Ok(image) => Proof::Ready(ctx.load_texture(file_label(&path), image, TextureOptions::LINEAR)),
             Err(message) => Proof::Failed(message),
@@ -312,8 +316,7 @@ mod tests {
         let mut proofs =
             Proofs { worker: Some(Worker { request, answer, stop: stop.clone() }), ..Default::default() };
         let mut visit = |range: std::ops::Range<usize>| {
-            let mut count = 0;
-            for _ in 0..=range.len() {
+            for count in 0..=range.len() {
                 proofs.poll(&ctx);
                 for i in range.clone() {
                     proofs.get(Path::new(&format!("{i}.dng")));
@@ -330,7 +333,6 @@ mod tests {
                     Ok(ColorImage::filled([1, 1], Color32::GRAY))
                 };
                 results.send(Answer::Rendered(result, None)).unwrap();
-                count += 1;
             }
             panic!("visible prints never finished");
         };
@@ -349,6 +351,25 @@ mod tests {
         proofs.invalidate(&["12.dng".into()]);
         assert!(proofs.get(Path::new("12.dng")).is_none());
         assert_eq!(proofs.tiles.len(), 71);
+    }
+
+    #[test]
+    fn cache_validation_detects_changes_to_either_file_and_missing_inputs() {
+        let dir = crate::worker::Scratch::new(&std::env::temp_dir()).unwrap();
+        let raw = dir.0.join("frame.dng");
+        let recipe = sidecar_of(&raw).unwrap();
+        assert!(Inputs::read(&raw).is_none());
+        std::fs::write(&raw, b"raw").unwrap();
+        let plain = Inputs::read(&raw).unwrap();
+        std::fs::write(&recipe, b"{}").unwrap();
+        let edited = Inputs::read(&raw).unwrap();
+        assert!(edited != plain);
+        std::fs::write(&recipe, b"changed").unwrap();
+        assert!(Inputs::read(&raw) != Some(edited));
+        std::fs::remove_file(recipe).unwrap();
+        assert!(Inputs::read(&raw) == Some(plain));
+        std::fs::write(&raw, b"new raw").unwrap();
+        assert!(Inputs::read(&raw) != Some(plain));
     }
 
     #[test]
