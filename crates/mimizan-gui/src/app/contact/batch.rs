@@ -638,6 +638,49 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "set MIMIZAN_PAIR_DNG to a Mimizan conversion beside its original RAF"]
+    fn batch_undo_reopens_the_actual_fuji_print() {
+        let input = PathBuf::from(std::env::var_os("MIMIZAN_PAIR_DNG").unwrap());
+        let original = crate::fuji::raf_beside(&input).unwrap();
+        let scratch = Scratch::new(&std::env::temp_dir()).unwrap();
+        let dir = browser::readable_path(&scratch.0);
+        let raf = dir.join("print.RAF");
+        let dng = dir.join("print.dng");
+        fs::copy(original, &raf).unwrap();
+        let before = Recipe { place: -0.5, ..Recipe::on_paper() };
+        before.save(&sidecar_of(&raf).unwrap()).unwrap();
+        let paste = run(paste(std::slice::from_ref(&raf)));
+        fs::copy(input, &dng).unwrap();
+
+        let ctx = egui::Context::default();
+        let mut app = App::with_settings(&ctx, &Persisted::default(), true);
+        app.screenshot_to = None;
+        let settle = |app: &mut App| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+            while app.contact.running() || app.busy.is_some() || app.folder_list.is_some() {
+                assert!(std::time::Instant::now() < deadline, "{:?}", app.log);
+                app.handle_events(&ctx);
+                app.poll_contact();
+                std::thread::park_timeout(std::time::Duration::from_millis(5));
+            }
+            assert_eq!(app.developed_path(), Some(dng.as_path()), "{:?}", app.log);
+        };
+        app.open(dng.clone());
+        settle(&mut app);
+        assert_eq!(app.edit.recipe.place, 1.25);
+        let id = app.session.as_ref().unwrap().id;
+        app.contact.batch.undo = paste.undo.unwrap();
+        app.sheet_command(Action::Undo, vec![]).unwrap();
+        let question = app.contact.batch.question.take().unwrap();
+        app.start_batch(question).unwrap();
+        settle(&mut app);
+        assert_ne!(app.session.as_ref().unwrap().id, id, "{:?}", app.log);
+        assert_eq!(app.edit.recipe.place, before.place);
+        assert!(!app.contact.batch.can_undo());
+        assert_eq!(app.folder.as_ref().unwrap().entries.len(), 1);
+    }
+
+    #[test]
     fn a_stale_listing_never_authorizes_writes_to_changed_or_ambiguous_files() {
         let dir = Scratch::new(&std::env::temp_dir()).unwrap();
         let paths = ["one.raf", "two.raf", "three.nef", "four.raf"].map(|name| dir.0.join(name));
