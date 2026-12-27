@@ -9,7 +9,21 @@ use std::path::Path;
 /// `None` when the file cannot be read, is not a TIFF, or names no
 /// such tag.
 pub(crate) fn software_of(path: &Path) -> Option<String> {
+    tags(path).map(|tags| tags.software)
+}
+
+pub(crate) struct Tags {
+    pub software: String,
+    pub model: Option<String>,
+    pub dng: bool,
+}
+
+/// Read the model and DNG version from the same directory as Software.
+/// Finish the directory before accepting it: a truncated file can still
+/// have a perfectly readable Software string.
+pub(crate) fn tags(path: &Path) -> Option<Tags> {
     let mut f = BufReader::new(File::open(path).ok()?);
+    let file_len = f.get_ref().metadata().ok()?.len();
     let mut hdr = [0u8; 8];
     f.read_exact(&mut hdr).ok()?;
     let le = match &hdr[..2] {
@@ -32,14 +46,28 @@ pub(crate) fn software_of(path: &Path) -> Option<String> {
         if count > 4096 {
             return None;
         }
+        let (mut software, mut model, mut dng) = (None, None, false);
+        let mut image = false;
         for _ in 0..count {
             let mut ent = [0u8; 12];
             f.read_exact(&mut ent).ok()?;
             let tag = u16_at(&ent[..2], le);
             let kind = u16_at(&ent[2..4], le);
             let n = u32_at(&ent[4..8], le) as usize;
-            // 305 is Software, 2 is ASCII.
-            if tag == 305 && kind == 2 && (1..512).contains(&n) {
+            if tag == 50706 && kind == 1 && n == 4 {
+                // DNGVersion, four inline bytes, major version 1.
+                dng = ent[8] == 1;
+            }
+            // The root holds either the thumbnail or the raw picture.
+            // Require a strip/tile offset (or its array) inside the file;
+            // never follow it or read the pixels.
+            if matches!(tag, 273 | 324) && kind == 4 && n > 0 {
+                let at = u64::from(u32_at(&ent[8..], le));
+                let size = if n == 1 { 1 } else { n as u64 * 4 };
+                image = at >= 8 && at + size <= file_len;
+            }
+            // Model or Software, ASCII.
+            if matches!(tag, 272 | 305) && kind == 2 && (1..512).contains(&n) {
                 let bytes = if n <= 4 {
                     ent[8..8 + n].to_vec()
                 } else {
@@ -52,11 +80,18 @@ pub(crate) fn software_of(path: &Path) -> Option<String> {
                     buf
                 };
                 let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
-                return String::from_utf8(bytes[..end].to_vec()).ok();
+                let text = String::from_utf8(bytes[..end].to_vec()).ok()?;
+                let slot = if tag == 305 { &mut software } else { &mut model };
+                if slot.replace(text).is_some() {
+                    return None;
+                }
             }
         }
         let mut next = [0u8; 4];
         f.read_exact(&mut next).ok()?;
+        if let Some(software) = software {
+            return Some(Tags { software, model, dng: dng && image });
+        }
         offset = u64::from(u32_at(&next, le));
     }
     None

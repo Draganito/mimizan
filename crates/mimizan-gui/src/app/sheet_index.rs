@@ -47,8 +47,9 @@ impl Filter {
     }
 
     fn matches(&self, row: &Row, terms: &[&str]) -> bool {
-        row.mark.stars >= self.min_stars
-            && (!self.picked || row.mark.picked)
+        let mark = row.mark();
+        mark.stars >= self.min_stars
+            && (!self.picked || mark.picked)
             && self.edited.is_none_or(|edit| row.recipe.edited == Some(edit))
             && self.medium.is_none_or(|medium| row.recipe.medium == Some(medium))
             && terms.iter().all(|term| {
@@ -147,16 +148,30 @@ impl Marks {
         }
         self.files.get(&key(path)).copied().unwrap_or_default()
     }
+
+    fn pair(&self, path: &Path, original: Option<&Path>) -> [Mark; 2] {
+        [self.get(path), original.map(|p| self.get(p)).unwrap_or_default()]
+    }
 }
 
 struct Row {
     name: String,
-    mark: Mark,
+    original: Option<PathBuf>,
+    saved: [Mark; 2],
     recipe: Sidecar,
     // None: not yet read; empty: read, but no metadata available.
     metadata: Option<String>,
     // Recheck only the affected rows as each scan batch lands.
     matched: Option<bool>,
+}
+
+impl Row {
+    // Older versions could mark the RAF and the DNG independently. Do not
+    // rewrite either on scan, or hide a pick or a higher star rating.
+    fn mark(&self) -> Mark {
+        let [a, b] = self.saved;
+        Mark { stars: a.stars.max(b.stars), picked: a.picked || b.picked }
+    }
 }
 
 #[derive(Default)]
@@ -201,7 +216,7 @@ impl SheetIndex {
     }
 
     pub fn mark(&self, path: &Path) -> Mark {
-        self.positions.get(path).map_or(Mark::default(), |&i| self.rows[i].mark)
+        self.positions.get(path).map_or(Mark::default(), |&i| self.rows[i].mark())
     }
 
     pub fn set_marks(&mut self, changes: &[(PathBuf, Mark)]) -> io::Result<()> {
@@ -225,14 +240,23 @@ impl SheetIndex {
             if !self.positions.contains_key(raw) || mark.stars > 5 {
                 return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid contact sheet mark"));
             }
-            let current = marks.get(raw);
-            if current != self.mark(raw) && current != *mark {
-                return Err(io::Error::other("marks changed elsewhere; refresh the folder"));
-            }
-            if *mark == Mark::default() {
-                marks.files.remove(&key(raw));
-            } else {
-                marks.files.insert(key(raw), *mark);
+            let row = &self.rows[self.positions[raw]];
+            let [a, b] = row.saved;
+            for (path, saved) in std::iter::once(raw).chain(row.original.iter()).zip(row.saved) {
+                let mut next = *mark;
+                // A pick shouldn't settle an old disagreement over stars.
+                if a.stars != 0 && b.stars != 0 && mark.stars == row.mark().stars {
+                    next.stars = saved.stars;
+                }
+                let current = marks.get(path);
+                if current != saved && current != next {
+                    return Err(io::Error::other("marks changed elsewhere; refresh the folder"));
+                }
+                if next == Mark::default() {
+                    marks.files.remove(&key(path));
+                } else {
+                    marks.files.insert(key(path), next);
+                }
             }
         }
         let bytes = serde_json::to_vec(&marks)?;
@@ -240,9 +264,9 @@ impl SheetIndex {
             return Err(io::Error::other("too many contact sheet marks"));
         }
         mimizan_core::outfile::write_bytes(&path, &bytes)?;
-        for (raw, mark) in changes {
+        for (raw, _) in changes {
             let row = &mut self.rows[self.positions[raw]];
-            row.mark = *mark;
+            row.saved = marks.pair(raw, row.original.as_deref());
             row.matched = None;
         }
         self.dirty = true;
@@ -335,7 +359,10 @@ impl SheetIndex {
         self.rows.reserve(folder.entries.len());
         let mut jobs = Vec::new();
         for (i, entry) in folder.entries.iter().enumerate() {
-            let old = old_positions.get(&entry.path).and_then(|&j| previous[j].take());
+            let old = old_positions
+                .get(&entry.path)
+                .and_then(|&j| previous[j].take())
+                .filter(|row| row.original == entry.original);
             if fresh || self.invalid || old.as_ref().is_none_or(|r| r.recipe.edited.is_none()) {
                 jobs.push((entry.path.clone(), ()));
             }
@@ -356,9 +383,18 @@ impl SheetIndex {
                         .map_err(|e| tracing::warn!("contact sheet marks: {e}"))
                         .ok()
                 });
+                let mut name = entry.name.to_lowercase();
+                if let Some(raf) = entry.original.as_deref().and_then(Path::file_name) {
+                    name.push(' ');
+                    name.push_str(&raf.to_string_lossy().to_lowercase());
+                }
                 Row {
-                    name: entry.name.to_lowercase(),
-                    mark: book.as_ref().map_or(Mark::default(), |m| m.get(&entry.path)),
+                    name,
+                    original: entry.original.clone(),
+                    saved: book
+                        .as_ref()
+                        .map(|m| m.pair(&entry.path, entry.original.as_deref()))
+                        .unwrap_or_default(),
                     recipe: Sidecar::default(),
                     metadata: entry.meta.as_ref().map(words),
                     matched: None,
@@ -784,6 +820,39 @@ mod tests {
             finish(&mut index, &folder, &filter);
             assert_eq!(index.visible(), &[0]);
         }
+    }
+
+    #[test]
+    fn both_fuji_names_find_one_frame_and_share_marks_without_a_thumbnail() {
+        let dir = Dir::new("fuji-marks");
+        let raf = dir.0.join("frame.RAF");
+        let dng = dir.0.join("frame.dng");
+        fs::write(&raf, crate::fuji::test_raf()).unwrap();
+        fs::write(&dng, crate::fuji::test_dng()).unwrap();
+        let folder = Folder::scan(&dir.0, Sort::Name, 1).unwrap();
+        assert_eq!(folder.entries.len(), 1);
+        assert_eq!(folder.entries[0].path, dng);
+        let filter = Filter { query: "frame.raf frame.dng".into(), ..Default::default() };
+        let mut index = SheetIndex::default();
+        finish(&mut index, &folder, &filter);
+        assert_eq!(index.visible(), &[0]);
+        let root = dir.0.join("settings");
+        let pick = Mark { stars: 5, picked: true };
+        index.save(&root, &[(dng.clone(), pick)]).unwrap();
+        let path = marks_path(&root, &dir.0);
+        let mut book = Marks::read(&path, &dir.0).unwrap();
+        assert_eq!(book.pair(&dng, Some(&raf)), [pick, pick]);
+        let prior = Mark { stars: 2, picked: false };
+        book.files.insert(key(&dng), prior);
+        fs::write(&path, serde_json::to_vec(&book).unwrap()).unwrap();
+        assert!(index.save(&root, &[(dng.clone(), Mark::default())]).is_err());
+        index.rows[0].saved = book.pair(&dng, Some(&raf));
+        assert_eq!(index.mark(&dng), pick);
+        let unpicked = Mark { picked: false, ..pick };
+        index.save(&root, &[(dng.clone(), unpicked)]).unwrap();
+        assert_eq!(Marks::read(&path, &dir.0).unwrap().pair(&dng, Some(&raf)), [prior, unpicked]);
+        index.save(&root, &[(dng.clone(), Mark::default())]).unwrap();
+        assert!(Marks::read(&path, &dir.0).unwrap().files.is_empty());
     }
 
     #[test]

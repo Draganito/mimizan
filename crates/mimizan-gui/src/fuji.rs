@@ -31,6 +31,11 @@ use std::path::{Path, PathBuf};
 #[cfg(feature = "ports")]
 use std::{io::BufWriter, time::Instant};
 
+mod pair;
+pub(crate) use pair::{pair_names, pairs};
+#[cfg(test)]
+pub(crate) use pair::{test_dng, test_raf};
+
 /// Where an X-Trans RAF stands.
 pub enum Place {
     /// Not an X-Trans RAF.
@@ -39,7 +44,7 @@ pub enum Place {
     Ready(PathBuf),
     /// The RAF still has to be written out.
     Needs(Head),
-    /// `<stem>.dng` is there, and this program did not write it.
+    /// The name is occupied or the files cannot be paired safely.
     Taken(PathBuf),
 }
 
@@ -184,33 +189,38 @@ pub fn file_has(path: &Path, ask: Reading) -> bool {
     crate::software::software_of(path).as_deref().and_then(reading_in) == Some(ask)
 }
 
-/// The RAF of `dng`, the same stem, when that file is still beside it.
-/// The path is the name the directory lists. On Windows `raf` and `RAF`
-/// are one file, so asking for `raf` first would report that spelling
-/// for a file stored as `RAF`.
-pub fn raf_beside(dng: &Path) -> Option<PathBuf> {
-    let stem = dng.file_stem()?;
-    let dir = dng.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let mut spelled: [Option<PathBuf>; 3] = [None, None, None];
-    let mut other = None;
-    for entry in std::fs::read_dir(dir).ok()?.flatten() {
-        let path = entry.path();
-        if path.file_stem() != Some(stem) || !is_raf(&path) {
+/// Direct opens don't have a listing. Use the directory's actual spelling
+/// (also on case-insensitive volumes), and never choose between two RAFs
+/// or two DNGs. An incomplete read does not establish a free name either.
+fn siblings(path: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
+    let stem = path.file_stem()?;
+    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let (mut raf, mut dng) = (None, None);
+    for entry in std::fs::read_dir(dir).ok()? {
+        let candidate = path.with_file_name(entry.ok()?.file_name());
+        if candidate.file_stem() != Some(stem) {
             continue;
         }
-        match path.extension().and_then(|e| e.to_str()) {
-            Some("raf") => spelled[0] = Some(path),
-            Some("RAF") => spelled[1] = Some(path),
-            Some("Raf") => spelled[2] = Some(path),
-            _ => other = Some(path),
+        if is_raf(&candidate) {
+            if raf.replace(candidate).is_some() {
+                return None;
+            }
+        } else if pair::is_dng(&candidate) && dng.replace(candidate).is_some() {
+            return None;
         }
     }
-    spelled.into_iter().flatten().next().or(other)
+    Some((raf?, dng))
+}
+
+/// Only a confirmed original may be used to rewrite the DNG.
+pub fn raf_beside(dng: &Path) -> Option<PathBuf> {
+    let (raf, beside) = siblings(dng)?;
+    (beside? == dng && stands_in(dng, &raf)).then_some(raf)
 }
 
 /// What an open says when the RAF the DNG was written from is gone.
 /// The picture that is open stays.
-pub const RAF_GONE: &str = "The RAF is no longer beside the file.";
+pub const RAF_GONE: &str = "No matching original RAF could be confirmed beside this file.";
 
 /// Memory the open of a `width`×`height` frame holds for `reading`.
 /// Markesteijn is the three colour planes and one tile, plus the mosaic
@@ -258,7 +268,7 @@ pub fn words(event: &Event<'_>) -> String {
 }
 
 fn is_raf(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("raf"))
+    path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("raf"))
 }
 
 /// The start of [`file::SOFTWARE`], through the space after the program
@@ -292,16 +302,32 @@ pub(crate) fn name_is_there(path: &Path) -> bool {
     )
 }
 
-/// This program wrote `path`. The Software tag starts as the converter
-/// writes it, and an older version of that converter still counts.
+/// The converter puts its name, DNGVersion and the camera model on the
+/// root directory. A Software tag alone could also be an ordinary TIFF.
+fn conversion_model(path: &Path) -> Option<String> {
+    if !pair::is_dng(path) || !path.symlink_metadata().ok()?.is_file() {
+        return None;
+    }
+    let tags = crate::software::tags(path)?;
+    if !tags.dng || dng_beside(true, Some(&tags.software)) != Beside::Ours {
+        return None;
+    }
+    tags.model.filter(|model| !model.trim().is_empty())
+}
+
+/// An older version of the converter still counts.
 pub fn dng_is_ours(path: &Path) -> bool {
-    matches!(dng_beside(name_is_there(path), crate::software::software_of(path).as_deref()), Beside::Ours)
+    conversion_model(path).is_some()
 }
 
 /// `dng` is the conversion of `raf`: the name the converter gives it,
 /// and written by this program.
 pub fn stands_in(dng: &Path, raf: &Path) -> bool {
-    is_raf(raf) && file::beside(raf) == dng && dng_is_ours(dng)
+    if !pair_names(dng, raf) {
+        return false;
+    }
+    let Some(model) = conversion_model(dng) else { return false };
+    pair::xtrans_model(raf).is_some_and(|camera| model.trim() == camera)
 }
 
 /// The name the conversion is written under before it is linked onto
@@ -368,13 +394,13 @@ fn text_is_unwritable(text: &str) -> bool {
     .any(|mark| lower.contains(mark))
 }
 
-/// The sentence an open shows for a `<stem>.dng` this program did not write.
+/// The sentence an open shows for a foreign, unreadable or ambiguous pair.
 pub fn taken_sentence(dng: &Path) -> String {
     let name = dng
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| dng.display().to_string());
-    format!("`{name}` beside this RAF was not written by Mimizan. Move or rename it, and the RAF opens.")
+    format!("Mimizan cannot safely use `{name}` for this RAF. Check for unreadable files or other RAFs and DNGs with the same name.")
 }
 
 /// The head of an X-Trans RAF, or `None` when `path` is not one. The
@@ -401,17 +427,19 @@ pub(crate) fn head(path: &Path) -> Option<Head> {
     })
 }
 
-/// The head only. A `<stem>.dng` stands in for the RAF only when its
-/// Software tag starts as this program's converter writes it.
+/// A direct open uses the same spelling and association as the browser.
 pub fn place(path: &Path) -> Place {
     let Some(head) = head(path) else {
         return Place::NotXtrans;
     };
-    let dng = head.dng.clone();
-    match dng_beside(name_is_there(&dng), crate::software::software_of(&dng).as_deref()) {
-        Beside::Ours => Place::Ready(dng),
-        Beside::Taken => Place::Taken(dng),
-        Beside::Absent => Place::Needs(head),
+    let Some((raf, dng)) = siblings(path) else {
+        return Place::Taken(head.dng);
+    };
+    match dng {
+        Some(dng) if stands_in(&dng, &raf) => Place::Ready(dng),
+        Some(dng) => Place::Taken(dng),
+        None if name_is_there(&head.dng) => Place::Taken(head.dng),
+        None => Place::Needs(head),
     }
 }
 
@@ -634,13 +662,60 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         let raf = dir.join("DSCF1.RAF");
         let dng = dir.join("DSCF1.dng");
-        std::fs::write(&dng, crate::software::tiff_with_software(file::SOFTWARE)).unwrap();
+        std::fs::write(&dng, test_dng()).unwrap();
+        assert!(!stands_in(&dng, &raf), "the camera file is missing");
+        std::fs::write(&raf, test_raf()).unwrap();
         assert!(stands_in(&dng, &raf));
         assert!(!stands_in(&dng, &dir.join("DSCF1.NEF")), "only a RAF is converted");
         assert!(!stands_in(&dng, &dir.join("DSCF2.RAF")), "another picture");
+        let mut other_model = test_raf();
+        other_model[31] = b'2';
+        std::fs::write(&raf, other_model).unwrap();
+        assert!(!stands_in(&dng, &raf), "a different camera");
+        std::fs::write(&raf, test_raf()).unwrap();
+        std::fs::write(&dng, crate::software::tiff_with_software(file::SOFTWARE)).unwrap();
+        assert!(!stands_in(&dng, &raf), "software alone doesn't make a DNG");
+        let mut cut = test_dng();
+        cut.pop();
+        std::fs::write(&dng, cut).unwrap();
+        assert!(!stands_in(&dng, &raf), "a truncated image");
         std::fs::write(&dng, crate::software::tiff_with_software("Adobe DNG Converter")).unwrap();
         assert!(!stands_in(&dng, &raf), "another program's DNG is its own file");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Real headers and the production writer, without a full demosaic.
+    /// Only the private scratch directory ever receives a DNG.
+    #[test]
+    #[ignore = "set XTRANS_ONE to a local X-Trans RAF"]
+    fn a_camera_raf_matches_the_converter_output() {
+        use mimizan_lab_xtrans::convert::{Developed, Frame};
+        let original = std::env::var_os("XTRANS_ONE").unwrap();
+        let dir = crate::worker::Scratch::new(&std::env::temp_dir()).unwrap();
+        let raf = dir.0.join("sample.RaF");
+        let dng = dir.0.join("sample.DnG");
+        std::fs::copy(original, &raf).unwrap();
+        let source = mimizan_core::decode::raw_source(&raf).unwrap();
+        let decoder = rawler::get_decoder(&source).unwrap();
+        let img = decoder.raw_image(&source, &RawDecodeParams::default(), true).unwrap();
+        let dev = Developed {
+            frame: Frame { width: 64, height: 64, ..frame_of(&img).unwrap() },
+            data: vec![0; 64 * 64 * 3],
+            below: 0,
+            balance: [1.0; 3],
+            balance_from_file: true,
+            prior: Default::default(),
+            burnt: 0,
+            sums: [0.0; 3],
+            seconds: [0.0; 3],
+            card: None,
+        };
+        let out = std::fs::File::create(&dng).unwrap();
+        mimizan_lab_xtrans::dng::write(out, &source, decoder.as_ref(), img, dev, false, file::SOFTWARE)
+            .unwrap();
+        assert_eq!(conversion_model(&dng), pair::xtrans_model(&raf));
+        assert!(matches!(place(&raf), Place::Ready(path) if path == dng));
+        assert_eq!(raf_beside(&dng), Some(raf));
     }
 
     #[test]
@@ -668,10 +743,8 @@ mod tests {
     #[test]
     fn a_foreign_dng_is_named_and_left_for_the_user_to_move() {
         let text = taken_sentence(Path::new("/photos/DSCF1234.dng"));
-        assert_eq!(
-            text,
-            "`DSCF1234.dng` beside this RAF was not written by Mimizan. Move or rename it, and the RAF opens."
-        );
+        assert!(text.contains("DSCF1234.dng"));
+        assert!(text.contains("cannot safely use"));
     }
 
     #[test]
@@ -793,12 +866,21 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mimizan-fuji-raf-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir(&dir).unwrap();
-        let dng = dir.join("DSCF.dng");
-        std::fs::write(&dng, b"x").unwrap();
+        let dng = dir.join("DSCF.DnG");
+        std::fs::write(&dng, test_dng()).unwrap();
         assert!(raf_beside(&dng).is_none());
-        let raf = dir.join("DSCF.RAF");
+        let raf = dir.join("DSCF.rAf");
         std::fs::write(&raf, b"x").unwrap();
+        assert!(raf_beside(&dng).is_none());
+        std::fs::write(&raf, test_raf()).unwrap();
         assert_eq!(raf_beside(&dng).as_deref(), Some(raf.as_path()));
+        assert_eq!(siblings(&raf), Some((raf.clone(), Some(dng.clone()))));
+        let second = dir.join("DSCF.RAF");
+        if !second.exists() {
+            std::fs::write(&second, test_raf()).unwrap();
+            assert!(raf_beside(&dng).is_none());
+            assert!(siblings(&second).is_none());
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

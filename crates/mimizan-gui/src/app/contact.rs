@@ -48,7 +48,7 @@ pub(super) struct Sheet {
 }
 
 impl Sheet {
-    pub fn new_listing(&mut self, f: &Folder) {
+    pub fn new_listing(&mut self, f: &Folder, previous: Option<&Folder>) {
         self.index.invalidate();
         self.proofs.pause(true);
         if self.directory != f.path {
@@ -59,7 +59,32 @@ impl Sheet {
             self.reset_scroll = true;
             self.reveal = None;
             self.note.clear();
+        } else if self.selection.len() > 0 {
+            // The DNG may have been created or removed outside this window.
+            // Only use confirmed pairs, not a shared name stem.
+            if let Some(old) = previous {
+                let listed: std::collections::HashSet<_> = f.entries.iter().map(|e| &e.path).collect();
+                for e in &old.entries {
+                    if let Some(raf) = &e.original {
+                        if !listed.contains(&e.path) && listed.contains(raf) {
+                            self.selection.replace(&e.path, raf);
+                        }
+                    }
+                }
+            }
+            for e in &f.entries {
+                if let Some(raf) = &e.original {
+                    self.selection.replace(raf, &e.path);
+                }
+            }
         }
+    }
+
+    pub fn converted(&mut self, raf: &Path, dng: &Path) {
+        self.selection.replace(raf, dng);
+        self.index.invalidate();
+        self.proofs.pause(true);
+        self.proofs.invalidate(&[raf.to_owned(), dng.to_owned()]);
     }
 
     fn annotations(&self, entry: &browser::Entry) -> (bool, u8, bool) {

@@ -2054,14 +2054,18 @@ impl App {
                     f.resort(self.sort);
                 }
                 self.dir_counts = (!f.subdirs.is_empty()).then(|| {
-                    browser::count_raws(f.generation, f.subdirs.iter().map(|d| d.path.clone()).collect())
+                    browser::count_raws(
+                        f.generation,
+                        f.subdirs.iter().map(|d| d.path.clone()).collect(),
+                        self.ctx.clone(),
+                    )
                 });
                 // The priority list belongs to the folder that was on
                 // screen. This folder's tiles are a new listing.
                 self.last_wanted.clear();
                 self.listing_unsent = true;
                 self.folder_stored = Some(f.path.clone());
-                self.contact.new_listing(&f);
+                self.contact.new_listing(&f, self.folder.as_ref());
                 self.folder = Some(f);
                 self.persist();
                 if std::mem::take(&mut self.shared_recipe_owed) {
@@ -4692,14 +4696,17 @@ impl App {
                     let opened = s.path.clone();
                     let xtrans_ours = crate::fuji::dng_is_ours(&opened);
                     let xtrans_mosaic = mimizan_cli::xtrans_dng::is_mosaic(&opened);
-                    // Another file than the one asked for, the DNG written
-                    // for it, and no listing to put it in: the folder is
-                    // still being read, or could not be. Ask again, so the
-                    // DNG written meanwhile is listed.
+                    // A scan already under way might have seen only the RAF.
+                    // Restart that scan, but never redirect a user who has
+                    // since navigated to another folder.
                     let other = self.current_path.as_deref() != Some(opened.as_path());
-                    if other && self.folder.is_none() {
+                    if other {
                         if let Some(parent) = opened.parent().filter(|p| !p.as_os_str().is_empty()) {
-                            self.set_folder(parent);
+                            if self.folder_list.is_some() && self.folder_asked.as_deref() == Some(parent)
+                                || self.folder_list.is_none() && self.folder.is_none()
+                            {
+                                self.set_folder(parent);
+                            }
                         }
                     }
                     // The other files of the folder, which may share the
@@ -4712,10 +4719,13 @@ impl App {
                         .unwrap_or_default();
                     let listed: Vec<PathBuf> =
                         listed.into_iter().filter(|other| !crate::fuji::stands_in(&opened, other)).collect();
-                    if self.current_path.as_deref() != Some(opened.as_path()) {
+                    if other {
                         if let Some(asked) = self.current_path.clone() {
                             if let Some(folder) = self.folder.as_mut() {
-                                folder.show_instead(&asked, &opened, self.sort);
+                                if xtrans_ours && folder.show_instead(&asked, &opened, self.sort) {
+                                    self.contact.converted(&asked, &opened);
+                                    self.listing_unsent = true;
+                                }
                             }
                         }
                         self.current_path = Some(opened);
@@ -9665,6 +9675,9 @@ fn paint_frame(
     );
     resp.on_hover_ui(|ui| {
         ui.label(RichText::new(&e.name).strong());
+        if let Some(original) = &e.original {
+            ui.label(format!("Mimizan DNG · Original kept: {}", file_label(original)));
+        }
         if let FrameView::Failed(message) = view {
             ui.colored_label(ui.visuals().warn_fg_color, message);
         }

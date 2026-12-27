@@ -24,6 +24,17 @@ impl Selection {
         *self = Self::default();
     }
 
+    pub fn replace(&mut self, old: &Path, new: &Path) {
+        if self.paths.remove(old) {
+            self.paths.insert(new.to_owned());
+        }
+        for slot in [&mut self.anchor, &mut self.focus] {
+            if slot.as_deref() == Some(old) {
+                *slot = Some(new.to_owned());
+            }
+        }
+    }
+
     /// Removing a filter must never silently bring a hidden selection back.
     pub fn restrict(&mut self, visible: &[usize], folder: &Folder) {
         if self.paths.is_empty() {
@@ -81,6 +92,7 @@ mod tests {
     fn roll() -> Folder {
         let entries = ["a", "b", "c", "d"].map(|name| browser::Entry {
             path: name.into(),
+            original: None,
             name: name.into(),
             size: 1,
             modified: SystemTime::UNIX_EPOCH,
@@ -91,6 +103,22 @@ mod tests {
             ask: 0,
         });
         Folder { path: "roll".into(), entries: entries.into(), generation: 1, asks: 0, subdirs: vec![] }
+    }
+
+    #[test]
+    fn conversion_moves_focus_and_range_anchor_without_selecting_twice() {
+        let mut f = roll();
+        let mut s = Selection::default();
+        let order = [0, 1, 2, 3];
+        s.click(&order, &f, 1, false, false);
+        f.entries[1].path = "b.dng".into();
+        s.replace(Path::new("b"), Path::new("b.dng"));
+        s.replace(Path::new("b"), Path::new("b.dng"));
+        s.restrict(&order, &f);
+        assert_eq!(s.focus.as_deref(), Some(Path::new("b.dng")));
+        assert_eq!(s.indices(&order, &f), [1]);
+        s.click(&order, &f, 3, false, true);
+        assert_eq!(s.indices(&order, &f), [1, 2, 3]);
     }
 
     #[test]

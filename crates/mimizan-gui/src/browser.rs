@@ -9,9 +9,8 @@
 //! Every thumbnail is the mosaic binned to grey with the file's balance
 //! and the camera file's weights (`mimizan_core::thumb`), cached on disk
 //! as an 8-bit PNG keyed by path, size and modification time. An X-Trans
-//! RAF that has no DNG beside it is the camera's JPEG instead
-//! (`fuji`); once a DNG this program wrote is there the RAF leaves the
-//! strip. A DNG from another program leaves the RAF where it is.
+//! RAF is the camera's JPEG instead (`fuji`). The listing, not a
+//! thumbnail, pairs it with a DNG this program wrote.
 
 use mimizan_core::calib::CameraFile;
 use mimizan_core::decode::Exposure;
@@ -88,9 +87,11 @@ pub enum ThumbState {
     Failed,
 }
 
-/// One RAW file of the folder.
+/// One picture of the folder.
 pub struct Entry {
     pub path: PathBuf,
+    /// The X-Trans RAF represented by this DNG, with its actual spelling.
+    pub original: Option<PathBuf>,
     pub name: String,
     pub size: u64,
     pub modified: SystemTime,
@@ -108,22 +109,19 @@ pub struct Entry {
 impl Entry {
     /// A file the strip has not pictured yet. `ask` is this asking's
     /// number ([`Folder::next_ask`]).
-    fn pending(path: &Path, ask: u32) -> Option<Self> {
-        let md = std::fs::metadata(path).ok()?;
-        if !md.is_file() {
-            return None;
-        }
-        Some(Self {
+    fn pending(path: PathBuf, md: std::fs::Metadata, ask: u32) -> Self {
+        Self {
             name: path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default(),
             size: md.len(),
             modified: md.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-            path: path.to_path_buf(),
+            path,
+            original: None,
             thumb: None,
             meta: None,
             state: ThumbState::Pending,
             texture: None,
             ask,
-        })
+        }
     }
 }
 
@@ -166,19 +164,6 @@ impl Folder {
                 subdirs.push(p);
             }
         };
-        let mut keep_file = |p: PathBuf, md: std::fs::Metadata| {
-            entries.push(Entry {
-                name: p.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default(),
-                size: md.len(),
-                modified: md.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-                path: p,
-                thumb: None,
-                meta: None,
-                state: ThumbState::Pending,
-                texture: None,
-                ask: 0,
-            });
-        };
         for e in std::fs::read_dir(path)? {
             let Ok(e) = e else { continue };
             let p = e.path();
@@ -188,7 +173,7 @@ impl Folder {
                 if md.is_dir() {
                     keep_dir(p);
                 } else if md.is_file() && is_raw(&p) {
-                    keep_file(p, md);
+                    entries.push(Entry::pending(p, md, 0));
                 }
                 continue;
             }
@@ -200,7 +185,17 @@ impl Folder {
                 continue;
             }
             let Ok(md) = e.metadata() else { continue };
-            keep_file(p, md);
+            entries.push(Entry::pending(p, md, 0));
+        }
+        // Finish every association before moving entries. Removing in
+        // descending order keeps the remaining indices valid; sort below.
+        let mut pairs = crate::fuji::pairs(entries.iter().map(|e| e.path.as_path()));
+        for &(raf, dng) in &pairs {
+            entries[dng].original = Some(entries[raf].path.clone());
+        }
+        pairs.sort_unstable();
+        for (raf, _) in pairs.into_iter().rev() {
+            entries.swap_remove(raf);
         }
         subdirs.sort_by(|a, b| natural_cmp(&dir_name(a), &dir_name(b)));
         let subdirs =
@@ -232,51 +227,56 @@ impl Folder {
         self.asks
     }
 
-    /// A finished thumbnail goes to its file. An older scan's result is
-    /// ignored. A file the strip has dropped, an X-Trans RAF once its DNG
-    /// is the tile, keeps none.
+    /// A thumbnail belongs to a single asking of a single scan. It can
+    /// never add or remove files, even when a conversion finishes first.
     pub fn take_thumb(&mut self, r: ThumbResult) {
         if r.generation != self.generation {
             return;
         }
-        let entry = self.entries.iter_mut().find(|e| e.path == r.path);
+        let Some(e) = self.entries.iter_mut().find(|e| e.path == r.path && e.ask == r.ask) else {
+            return;
+        };
         match r.result {
-            Ok(ThumbReady::Covered) => {
-                self.entries.retain(|e| e.path != r.path);
-            }
-            Ok(ThumbReady::Picture(thumb, meta)) => {
-                if let Some(e) = entry {
-                    tracing::debug!("thumbnail {} in {} ms", e.name, r.ms);
-                    e.thumb = Some(thumb);
-                    e.meta = Some(*meta);
-                    e.state = ThumbState::Ready;
-                    e.texture = None;
-                }
+            Ok((thumb, meta)) => {
+                tracing::debug!("thumbnail {} in {} ms", e.name, r.ms);
+                e.thumb = Some(thumb);
+                e.meta = Some(meta);
+                e.state = ThumbState::Ready;
+                e.texture = None;
             }
             Err(msg) => {
-                if let Some(e) = entry {
-                    tracing::warn!("thumbnail {}: {msg}", e.name);
-                    e.state = ThumbState::Failed;
-                }
+                tracing::warn!("thumbnail {}: {msg}", e.name);
+                e.state = ThumbState::Failed;
             }
         }
     }
 
-    /// `asked` left the strip and `opened` is the file in its place. An
-    /// X-Trans RAF is dropped. The DNG takes its place, and a file put
-    /// back takes a new asking.
-    pub fn show_instead(&mut self, asked: &Path, opened: &Path, sort: Sort) {
-        if self.index_of(asked).is_none() {
-            return;
+    /// Install a successful RAF open in this listing, even if the RAF was
+    /// already removed. Do not give up the old tile until its replacement
+    /// exists. Repeating the completion preserves an unchanged thumbnail.
+    pub fn show_instead(&mut self, asked: &Path, opened: &Path, sort: Sort) -> bool {
+        if opened.parent() != Some(&self.path) || !crate::fuji::pair_names(opened, asked) {
+            return false;
         }
-        self.entries.retain(|e| e.path != asked);
-        if self.index_of(opened).is_none() {
-            let ask = self.next_ask();
-            if let Some(entry) = Entry::pending(opened, ask) {
-                self.entries.push(entry);
-                self.resort(sort);
+        let Ok(md) = opened.metadata() else { return false };
+        if !md.is_file() {
+            return false;
+        }
+        let mut replacement = Entry::pending(opened.to_owned(), md, 0);
+        replacement.original = Some(asked.to_owned());
+        if let Some(i) = self.index_of(opened) {
+            let existing = &mut self.entries[i];
+            if existing.size == replacement.size && existing.modified == replacement.modified {
+                existing.original = replacement.original;
+                self.entries.retain(|e| e.path != asked);
+                return true;
             }
         }
+        replacement.ask = self.next_ask();
+        self.entries.retain(|e| e.path != asked && e.path != opened);
+        self.entries.push(replacement);
+        self.resort(sort);
+        true
     }
 }
 
@@ -368,21 +368,41 @@ fn without_verbatim_prefix(path: &Path) -> PathBuf {
     }
 }
 
-/// Counts the RAW files of every folder in `dirs` on a thread and sends
+/// Count the same pictures a scan would show, without fetching size and
+/// modification time for every file in every subfolder.
+fn picture_count(dir: &Path) -> std::io::Result<usize> {
+    let paths: Vec<_> = std::fs::read_dir(dir)?
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if !is_raw(&path) {
+                return None;
+            }
+            let kind = entry.file_type().ok()?;
+            (kind.is_file() || (kind.is_symlink() && path.is_file())).then_some(path)
+        })
+        .collect();
+    Ok(paths.len() - crate::fuji::pairs(paths.iter().map(PathBuf::as_path)).len())
+}
+
+/// Counts the pictures of every folder in `dirs` on a thread and sends
 /// `(generation, path, count)` as each is done, so a slow (network) folder
 /// never stalls the strip. Dropping the receiver ends the thread quietly.
-pub fn count_raws(generation: u64, dirs: Vec<PathBuf>) -> std::sync::mpsc::Receiver<(u64, PathBuf, usize)> {
+pub fn count_raws(
+    generation: u64,
+    dirs: Vec<PathBuf>,
+    ctx: egui::Context,
+) -> Receiver<(u64, PathBuf, usize)> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .name("mimizan-dir-count".into())
         .spawn(move || {
             for d in dirs {
-                let n = std::fs::read_dir(&d)
-                    .map(|rd| rd.filter_map(|e| e.ok()).filter(|e| is_raw(&e.path())).count())
-                    .unwrap_or(0);
+                let n = picture_count(&d).unwrap_or(0);
                 if tx.send((generation, d, n)).is_err() {
                     return;
                 }
+                ctx.request_repaint();
             }
         })
         .ok();
@@ -561,19 +581,12 @@ impl Made {
     }
 }
 
-/// A thumbnail the strip can show, or the news that this RAF is the DNG
-/// beside it.
-pub enum ThumbReady {
-    Picture(Thumb, Box<Meta>),
-    /// Drop this RAF. The DNG beside it is the file.
-    Covered,
-}
-
 /// One finished thumbnail (or the reason it failed).
 pub struct ThumbResult {
     pub generation: u64,
     pub path: PathBuf,
-    pub result: Result<ThumbReady, String>,
+    pub ask: u32,
+    pub result: Result<(Thumb, Meta), String>,
     pub ms: u128,
 }
 
@@ -672,6 +685,7 @@ fn start_thumbs(ctx: &egui::Context, cameras_dir: &Path) -> (Sender<Vec<ThumbJob
                 let r = ThumbResult {
                     generation: job.generation,
                     path: job.path,
+                    ask: job.ask,
                     result,
                     ms: t.elapsed().as_millis(),
                 };
@@ -686,23 +700,13 @@ fn start_thumbs(ctx: &egui::Context, cameras_dir: &Path) -> (Sender<Vec<ThumbJob
 }
 
 /// Cache hit, or decode and bin the file and cache the result. An
-/// X-Trans RAF is the camera's JPEG until its DNG is written, and then
-/// it is not a tile of its own.
-fn make_thumb(job: &ThumbJob, cache: Option<&Path>, cameras_dir: &Path) -> Result<ThumbReady, String> {
-    // Ready is the program's own DNG: the RAF is not a tile. Anything
-    // else of that name leaves the RAF, with the camera's JPEG, as while
-    // the DNG is still unwritten. The foreign DNG is its own file.
-    let xtrans_head = match crate::fuji::place(&job.path) {
-        crate::fuji::Place::Ready(_) => return Ok(ThumbReady::Covered),
-        crate::fuji::Place::Needs(head) => Some(head),
-        crate::fuji::Place::Taken(_) => crate::fuji::head(&job.path),
-        crate::fuji::Place::NotXtrans => None,
-    };
-    if let Some(head) = xtrans_head {
-        let key = cache_key(&job.path, job.size, job.modified);
-        if let Some(hit) = cache.and_then(|d| cache_load(d, &key)) {
-            return Ok(ThumbReady::Picture(hit.0, Box::new(hit.1)));
-        }
+/// X-Trans RAF still in the listing gets the camera's JPEG.
+fn make_thumb(job: &ThumbJob, cache: Option<&Path>, cameras_dir: &Path) -> Result<(Thumb, Meta), String> {
+    let key = cache_key(&job.path, job.size, job.modified);
+    if let Some(hit) = cache.and_then(|d| cache_load(d, &key)) {
+        return Ok(hit);
+    }
+    if let Some(head) = crate::fuji::head(&job.path) {
         let thumb = crate::fuji::camera_jpeg(&job.path, THUMB_LONG_EDGE)?;
         let meta = Meta {
             make: head.make,
@@ -715,11 +719,7 @@ fn make_thumb(job: &ThumbJob, cache: Option<&Path>, cameras_dir: &Path) -> Resul
         if let Some(d) = cache {
             cache_store(d, &key, &thumb, &meta);
         }
-        return Ok(ThumbReady::Picture(thumb, Box::new(meta)));
-    }
-    let key = cache_key(&job.path, job.size, job.modified);
-    if let Some(hit) = cache.and_then(|d| cache_load(d, &key)) {
-        return Ok(ThumbReady::Picture(hit.0, Box::new(hit.1)));
+        return Ok((thumb, meta));
     }
     // A header can state a frame whose 16-bit samples alone are more than
     // half the free memory. Reading those samples is the allocation the
@@ -761,7 +761,7 @@ fn make_thumb(job: &ThumbJob, cache: Option<&Path>, cameras_dir: &Path) -> Resul
     if let Some(d) = cache {
         cache_store(d, &key, &thumb, &meta);
     }
-    Ok(ThumbReady::Picture(thumb, Box::new(meta)))
+    Ok((thumb, meta))
 }
 
 /// `picture` turned upright by a TIFF orientation (1..=8). An unknown
@@ -1071,38 +1071,50 @@ impl Persisted {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn named(name: &str) -> Entry {
-        Entry {
-            path: PathBuf::from("/photos").join(name),
-            name: name.to_owned(),
-            size: 1,
-            modified: SystemTime::UNIX_EPOCH,
-            thumb: None,
-            meta: None,
-            state: ThumbState::Pending,
-            texture: None,
-            ask: 0,
-        }
-    }
+    use crate::fuji::{test_dng, test_raf};
 
     #[test]
-    fn an_xtrans_raf_gives_way_to_the_dng_beside_it() {
-        let mut folder = Folder {
-            path: PathBuf::from("/photos"),
-            entries: vec![named("DSCF1110.RAF"), named("DSCF1110.dng"), named("DSCF1111.RAF")],
-            generation: 1,
-            asks: 0,
-            subdirs: Vec::new(),
-        };
-        let raf = PathBuf::from("/photos/DSCF1110.RAF");
-        let dng = PathBuf::from("/photos/DSCF1110.dng");
-        folder.show_instead(&raf, &dng, Sort::Name);
-        let names: Vec<&str> = folder.entries.iter().map(|e| e.name.as_str()).collect();
-        assert_eq!(names, ["DSCF1110.dng", "DSCF1111.RAF"]);
-        // A file the strip does not list is left alone.
-        folder.show_instead(Path::new("/photos/other.RAF"), Path::new("/photos/other.dng"), Sort::Name);
-        assert_eq!(folder.entries.len(), 2);
+    fn a_scan_pairs_before_any_thumbnails_and_counts_pictures() {
+        let dir = crate::worker::Scratch::new(&std::env::temp_dir()).unwrap();
+        let dir = &dir.0;
+        for stem in ["one", "two", "unconverted", "foreign", "broken", "bayer", "short"] {
+            let mut raf = test_raf();
+            match stem {
+                "bayer" => raf[112..114].copy_from_slice(&0x0130u16.to_be_bytes()),
+                "short" => raf.truncate(155),
+                _ => {}
+            }
+            std::fs::write(dir.join(format!("{stem}.RaF")), raf).unwrap();
+        }
+        for stem in ["one", "two", "standalone", "bayer", "short"] {
+            std::fs::write(dir.join(format!("{stem}.dNG")), test_dng()).unwrap();
+        }
+        std::fs::write(dir.join("broken.dng"), b"II*").unwrap();
+        std::fs::write(dir.join("foreign.DNG"), crate::software::tiff_with_software("Other")).unwrap();
+        std::fs::create_dir(dir.join("folder.dng")).unwrap();
+        for sort in Sort::ALL {
+            let folder = Folder::scan(dir, sort, 1).unwrap();
+            assert_eq!(folder.entries.len(), 12);
+            assert_eq!(picture_count(dir).unwrap(), folder.entries.len());
+            assert!(folder.entries.iter().all(|e| e.state == ThumbState::Pending));
+            assert_eq!(folder.entries.iter().filter(|e| e.original.is_some()).count(), 2);
+            for stem in ["one", "two"] {
+                let raf = dir.join(format!("{stem}.RaF"));
+                let dng = dir.join(format!("{stem}.dNG"));
+                assert!(folder.index_of(&raf).is_none());
+                assert_eq!(folder.entries[folder.index_of(&dng).unwrap()].original.as_ref(), Some(&raf));
+                assert!(raf.is_file());
+            }
+            for stem in ["foreign", "broken", "unconverted", "bayer", "short"] {
+                assert!(folder.index_of(&dir.join(format!("{stem}.RaF"))).is_some());
+            }
+        }
+        let raf = dir.join("one.RaF");
+        let dng = dir.join("one.dNG");
+        for extra in [dir.join("one.DNG"), dir.join("one.raf")] {
+            // Even on case-insensitive volumes we can model ambiguous names.
+            assert!(crate::fuji::pairs([raf.as_path(), &dng, &extra].into_iter()).is_empty());
+        }
     }
 
     #[test]
@@ -1351,36 +1363,50 @@ mod tests {
         assert!(made.first(&job(2, "b.nef", 0)));
     }
 
-    /// A file pictured, taken out of the strip and put back in the same
-    /// scan asks again: the first picture is not the one to show.
     #[test]
-    fn a_file_put_back_asks_under_a_key_the_worker_has_not_seen() {
-        let dir = std::env::temp_dir().join(format!("mimizan-ask-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir(&dir).unwrap();
-        let raw = dir.join("a.NEF");
+    fn a_conversion_is_atomic_and_idempotent_even_if_the_raf_tile_has_gone() {
+        let dir = crate::worker::Scratch::new(&std::env::temp_dir()).unwrap();
+        let dir = &dir.0;
+        let raf = dir.join("a.RAF");
         let dng = dir.join("a.dng");
-        std::fs::write(&raw, b"raw").unwrap();
-        std::fs::write(&dng, b"dng").unwrap();
-        let mut folder = Folder::scan(&dir, Sort::Name, 1).unwrap();
-        let generation = folder.generation;
-        let mut made = Made::default();
-        made.scan(generation);
-        let job = |e: &Entry| ThumbJob {
-            generation,
-            path: e.path.clone(),
-            size: e.size,
-            modified: e.modified,
-            ask: e.ask,
+        std::fs::write(&raf, test_raf()).unwrap();
+        std::fs::write(dir.join("b.NEF"), b"raw").unwrap();
+        let mut folder = Folder::scan(dir, Sort::Name, 1).unwrap();
+        assert!(!folder.show_instead(&raf, &dng, Sort::Name));
+        assert_eq!(folder.entries[0].path, raf);
+        std::fs::write(&dng, test_dng()).unwrap();
+        let late = |path: &Path| ThumbResult {
+            generation: 1,
+            path: path.to_owned(),
+            ask: 0,
+            result: Err("late".into()),
+            ms: 1,
         };
-        let pictured = folder.entries.iter().find(|e| e.path == raw).unwrap();
-        assert!(made.first(&job(pictured)));
-        // The DNG takes the tile, then the file comes back.
-        folder.show_instead(&raw, &dng, Sort::Name);
-        folder.show_instead(&dng, &raw, Sort::Name);
-        let back = folder.entries.iter().find(|e| e.path == raw).unwrap();
-        assert!(made.first(&job(back)), "a file put back asks again");
-        let _ = std::fs::remove_dir_all(&dir);
+        folder.take_thumb(late(&raf));
+        assert_eq!(folder.entries.len(), 2);
+        folder.entries.remove(0);
+        assert!(!folder.show_instead(&dir.join("b.RAF"), &dng, Sort::Name));
+        let mut other = Folder::scan(&dir.join("."), Sort::Name, 2).unwrap();
+        other.path = dir.join("elsewhere");
+        assert!(!other.show_instead(&raf, &dng, Sort::Name));
+        assert!(folder.show_instead(&raf, &dng, Sort::Name));
+        assert_eq!(folder.entries[0].path, dng);
+        assert_eq!(folder.entries[0].original.as_ref(), Some(&raf));
+        let ask = folder.entries[0].ask;
+        assert_ne!(ask, 0);
+        folder.take_thumb(late(&raf));
+        folder.take_thumb(late(&dng));
+        assert_eq!(folder.entries[0].state, ThumbState::Pending);
+        assert!(folder.show_instead(&raf, &dng, Sort::Name));
+        assert_eq!(folder.entries.len(), 2);
+        assert_eq!(folder.entries[0].ask, ask);
+        // A rewrite of the same path is a different thumbnail request.
+        let mut rewritten = test_dng();
+        rewritten.push(0);
+        std::fs::write(&dng, rewritten).unwrap();
+        assert!(folder.show_instead(&raf, &dng, Sort::Name));
+        assert_ne!(folder.entries[0].ask, ask);
+        assert_eq!(folder.entries.len(), 2);
     }
 
     #[test]
