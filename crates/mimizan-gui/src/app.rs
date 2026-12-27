@@ -7,6 +7,8 @@ mod contact;
 mod sheet_export;
 mod sheet_index;
 mod sheet_look;
+#[cfg(test)]
+mod stability_tests;
 
 use crate::browser::{self, ExportFormat, Folder, Persisted, Ruler, Sort, ThumbJob, ThumbState, Thumbs};
 use crate::brush::{self, Brush, Hit, Tool};
@@ -1476,10 +1478,24 @@ impl App {
         // title bar follows. A light Windows caption would otherwise stay light.
         cc.egui_ctx.set_theme(egui::Theme::Dark);
         cc.egui_ctx.set_visuals(egui::Visuals::dark());
-        let cameras_dir = resource_dir("cameras");
         let loaded = Persisted::load();
-        let persisted = loaded.settings;
-        let unread_settings = loaded.unread;
+        let mut app = Self::with_settings(&cc.egui_ctx, &loaded.settings, loaded.unread.is_some());
+        if let Some(kept) = loaded.unread {
+            app.log(format!("the settings could not be read; the bytes are kept in {}", kept.display()));
+        }
+        match initial {
+            Some(p) if p.is_dir() => {
+                app.hold_grant(&p);
+                app.set_folder(&p);
+            }
+            Some(p) => app.open(p),
+            None => app.open_remembered(&loaded.settings, &cc.egui_ctx),
+        }
+        app
+    }
+
+    fn with_settings(ctx: &egui::Context, persisted: &Persisted, settings_unread: bool) -> Self {
+        let cameras_dir = resource_dir("cameras");
         let strip_height = persisted.strip_height.unwrap_or(STRIP_HEIGHT).clamp(STRIP_MIN_H, STRIP_MAX_H);
         // The demosaics of others are in the downloads and not in a store
         // package. Without them a setting that asks for one is read as
@@ -1499,14 +1515,14 @@ impl App {
         // every file this window opens.
         let xtrans_card = persisted.xtrans_card.unwrap_or(false);
         mimizan_cli::xtrans_dng::use_card(xtrans_card);
-        let mut app = Self {
-            heavy: Heavy::spawn(cc.egui_ctx.clone()),
-            preview: Preview::spawn(cc.egui_ctx.clone()),
-            thumbs: Thumbs::spawn(cc.egui_ctx.clone(), cameras_dir.clone()),
+        Self {
+            heavy: Heavy::spawn(ctx.clone()),
+            preview: Preview::spawn(ctx.clone()),
+            thumbs: Thumbs::spawn(ctx.clone(), cameras_dir.clone()),
             session: None,
             released: None,
             redevelop: None,
-            ctx: cc.egui_ctx.clone(),
+            ctx: ctx.clone(),
             folder: None,
             contact: contact::Sheet::default(),
             folder_generation: 0,
@@ -1544,7 +1560,7 @@ impl App {
             strip_height_saved: strip_height,
             settings_dirty: false,
             pending_settings: None,
-            settings_unread: unread_settings.is_some(),
+            settings_unread,
             panels: persisted.panels.unwrap_or([true; 3]),
             waiting: [false; 3],
             enlarger_h: None,
@@ -1588,7 +1604,7 @@ impl App {
             peak_read: None,
             peak_measured: None,
             cross_drag: false,
-            loupe: Loupe::spawn(cc.egui_ctx.clone()),
+            loupe: Loupe::spawn(ctx.clone()),
             loupe_sent: 0,
             loupe_shown: 0,
             loupe_key: None,
@@ -1666,7 +1682,7 @@ impl App {
             spot_px_unsaved: false,
             spot_show: false,
             spot_drag: None,
-            spotter: Spotter::spawn(cc.egui_ctx.clone()),
+            spotter: Spotter::spawn(ctx.clone()),
             spot_sent: None,
             spot_plan: None,
             spot_refused: None,
@@ -1703,23 +1719,11 @@ impl App {
             pending_leave: None,
             held_open: None,
             pending_replace: None,
-            unlock: Unlock::new(&cc.egui_ctx),
+            unlock: Unlock::new(ctx),
             close_allowed: false,
             screenshot_to: std::env::var_os("MIMIZAN_SCREENSHOT").map(PathBuf::from),
             screenshot_state: 0,
-        };
-        if let Some(kept) = unread_settings {
-            app.log(format!("the settings could not be read; the bytes are kept in {}", kept.display()));
         }
-        match initial {
-            Some(p) if p.is_dir() => {
-                app.hold_grant(&p);
-                app.set_folder(&p);
-            }
-            Some(p) => app.open(p),
-            None => app.open_remembered(&persisted, &cc.egui_ctx),
-        }
-        app
     }
 
     /// Mark the settings for the file. The file is written on a frame the
@@ -2115,7 +2119,7 @@ impl App {
 
     /// Open the strip's neighbour of the current picture (`step` = ±1).
     fn open_neighbour(&mut self, step: isize) {
-        if self.busy.is_some() {
+        if self.busy.is_some() || self.folder_list.is_some() || self.question_open() {
             return;
         }
         let Some(f) = &self.folder else { return };
@@ -9375,21 +9379,16 @@ impl App {
         ui.add_space(2.0);
         self.strip_bar(ui);
         ui.add_space(2.0);
+        // The breadcrumb already names the destination. Keep the old
+        // listing for a failed read, but don't expose its tiles under that
+        // name, even on the frame that requested the new folder.
+        if self.folder_list.is_some() {
+            ui.add_space(ui.available_height().max(0.0));
+            return;
+        }
         self.prepare_frames();
         let (plate, negative) = self.strip_look;
-        let Some(folder) = &mut self.folder else {
-            // The panel keeps the height it was given. While a folder is
-            // being read the line is one short sentence, and that would
-            // otherwise become the strip's height: the picture above is
-            // then fitted into a taller stage.
-            if self.folder_list.is_some() {
-                let rest = ui.available_height();
-                if rest > 0.0 {
-                    ui.add_space(rest);
-                }
-            }
-            return;
-        };
+        let Some(folder) = &mut self.folder else { return };
         if folder.entries.is_empty() && folder.subdirs.is_empty() {
             ui.label(RichText::new("No RAW files and no folders here.").weak());
             // No tile is drawn, so the list below is not reached. The empty
