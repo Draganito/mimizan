@@ -186,9 +186,15 @@ Reopen Mimizan Lab and try again. To restore your settings, close the program, m
 
 I build Mimizan Lab myself. Bug reports are welcome, but I don’t take pull requests, patches or code from issues. The code is GPL, so you’re free to change your own copy as you like.
 
-## License
+## Licensing
 
-Free software, GPL-3.0-or-later. The Bayer separation rests on published theory, and the steps I added beyond it are named above. On X-Trans that theory is the reason the tile can be split. The solve, and most of the method, is my own work. For a product that cannot follow the GPL, write to me for a separate license for that work: bojovicd at proton dot me.
+Mimizan Lab is free software under the GPL-3.0-or-later license.
+
+I developed and implemented both the Mimizan Bayer separation method and the Mimizan X-Trans demosaicing algorithm. Their scientific foundations and my contributions are documented in the [Bayer paper](docs/PAPER.md#11-what-is-taken-and-what-is-built-here) and the [X-Trans paper](docs/PAPER-XTRANS.md#11-what-is-taken-and-what-is-built-here).
+
+Both implementations are also available under a separate commercial license for integration into proprietary software and hardware products.
+
+For commercial licensing enquiries, contact Dragan Bojovic at bojovicd at proton dot me.
 
 ## Privacy
 
