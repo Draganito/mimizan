@@ -76,6 +76,21 @@ mod tests {
     use super::*;
     use egui::{pos2, Event, Modifiers, PointerButton};
 
+    #[test]
+    fn contact_folders_keep_the_strip_shape_and_clear_the_name() {
+        let tile = tile_rect(pos2(12., 20.), WIDTH, HEIGHT, 1);
+        let icon = folder_icon_rect(tile);
+        let (w, h, _) = film_frame(1, 800., TILE_IMG_H + 2. * PERF_H + EDGE_H, 0.);
+        let strip = folder_icon_rect(tile_rect(Pos2::ZERO, w, h, 0));
+        assert!((strip.width() - 96.).abs() < 0.01);
+        assert!((strip.height() - 73.44).abs() < 0.01);
+        assert!((icon.aspect_ratio() - strip.aspect_ratio()).abs() < 0.001);
+        assert!(icon.width() >= 76. && icon.width() < strip.width());
+        assert_eq!(icon.center().x, tile.center().x);
+        assert!(icon.top() >= tile.top() + 4.);
+        assert!(icon.bottom() <= tile.bottom() - EDGE_H - 4.);
+    }
+
     fn listing() -> Folder {
         let path = PathBuf::from("negatives/2026");
         let subdirs = (1..=100)

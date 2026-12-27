@@ -9610,17 +9610,24 @@ impl App {
     }
 }
 
+/// Fit the film strip's folder proportions above the name. The short contact
+/// sheet row has no perforations, so the icon can use that space too.
+fn folder_icon_rect(tile: Rect) -> Rect {
+    const ASPECT: f32 = (TILE_W * 0.64) / (TILE_IMG_H * 0.68);
+    let available = tile.height() - EDGE_H;
+    let width = (tile.width() * 0.64).min((available - 8.0) * ASPECT);
+    let centre = Pos2::new(tile.center().x, tile.top() + available * 0.5);
+    Rect::from_center_size(centre, Vec2::new(width, width / ASPECT))
+}
+
 fn paint_folder_tile(ui: &egui::Ui, d: &browser::SubDir, rect: Rect, resp: egui::Response) -> egui::Response {
     let painter = ui.painter();
     painter.rect_filled(rect, 0.0, FILM_BASE);
-    let img_h = (rect.height() - 2.0 * PERF_H - EDGE_H).max(30.0);
-    let frame =
-        Rect::from_min_size(Pos2::new(rect.left(), rect.top() + PERF_H), Vec2::new(rect.width(), img_h));
     if resp.hovered() {
+        let frame = Rect::from_min_max(rect.min, rect.max - Vec2::new(0.0, EDGE_H));
         painter.rect_filled(frame, 0.0, Color32::from_white_alpha(10));
     }
-    let flap =
-        draw_folder(painter, frame.shrink2(Vec2::new(rect.width() * 0.18, img_h * 0.16)), resp.hovered());
+    let flap = draw_folder(painter, folder_icon_rect(rect), resp.hovered());
     let count = match d.raws {
         Some(0) => String::new(),
         Some(n) => format!("{n} RAW"),
