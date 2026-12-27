@@ -2,6 +2,7 @@
 //! No editor shortcut or click on a frame develops a file behind the sheet.
 mod batch;
 mod compare;
+mod folders;
 mod grid;
 mod proofs;
 mod selection;
@@ -56,6 +57,7 @@ impl Sheet {
             self.selection.clear();
             self.filter = Filter::default();
             self.reset_scroll = true;
+            self.reveal = None;
             self.note.clear();
         }
     }
@@ -387,6 +389,8 @@ impl App {
             ui.spacing_mut().interact_size.y = toolbar::FIELD_H;
             self.contact.header(ui);
             self.strip_bar(ui);
+            self.prepare_frames();
+            self.contact_folders(ui);
             if let Some(folder) = &self.folder {
                 order = self.contact.order(folder, &ctx);
                 let copied = self.copied_look.as_ref().map(|(p, _)| p.as_path());

@@ -9413,7 +9413,6 @@ impl App {
             ui.available_height(),
             ui.spacing().scroll.allocated_width(),
         );
-        let img_h = (tile_h - 2.0 * PERF_H - EDGE_H).max(30.0);
         // The frames scroll on one axis. A vertical wheel over them moves
         // that axis, the same travel as the bar (egui sums both wheel axes
         // when only one direction is enabled). Over the picture the wheel
@@ -9480,47 +9479,7 @@ impl App {
                     // perforation: a folder is not film). Click goes down
                     // into it.
                     let d = &folder.subdirs[k];
-                    let painter = ui.painter();
-                    painter.rect_filled(rect, 0.0, FILM_BASE);
-                    let frame = Rect::from_min_size(
-                        Pos2::new(rect.left(), rect.top() + PERF_H),
-                        Vec2::new(tile_w, img_h),
-                    );
-                    if resp.hovered() {
-                        painter.rect_filled(frame, 0.0, Color32::from_white_alpha(10));
-                    }
-                    let flap = draw_folder(
-                        painter,
-                        frame.shrink2(Vec2::new(tile_w * 0.18, img_h * 0.16)),
-                        resp.hovered(),
-                    );
-                    let count = match d.raws {
-                        Some(0) => String::new(),
-                        Some(n) => format!("{n} RAW"),
-                        None => "…".to_string(),
-                    };
-                    if !count.is_empty() {
-                        // On the front flap, dark on the light card.
-                        painter.text(
-                            flap.center(),
-                            egui::Align2::CENTER_CENTER,
-                            count,
-                            egui::FontId::proportional(11.0),
-                            Color32::from_rgb(50, 38, 18),
-                        );
-                    }
-                    painter.text(
-                        Pos2::new(rect.center().x, rect.max.y - EDGE_H * 0.5),
-                        egui::Align2::CENTER_CENTER,
-                        truncate_middle(&d.name, (tile_w / 7.5) as usize),
-                        egui::FontId::proportional(11.0),
-                        Color32::from_rgb(200, 190, 170),
-                    );
-                    painter.line_segment(
-                        [rect.right_top(), rect.right_bottom()],
-                        egui::Stroke::new(1.0, Color32::from_white_alpha(8)),
-                    );
-                    if resp.on_hover_text(d.path.display().to_string()).clicked() {
+                    if paint_folder_tile(ui, d, rect, resp).clicked() {
                         go_dir = Some(d.path.clone());
                     }
                     continue;
@@ -9550,6 +9509,45 @@ impl App {
             self.set_folder(&p);
         }
     }
+}
+
+fn paint_folder_tile(ui: &egui::Ui, d: &browser::SubDir, rect: Rect, resp: egui::Response) -> egui::Response {
+    let painter = ui.painter();
+    painter.rect_filled(rect, 0.0, FILM_BASE);
+    let img_h = (rect.height() - 2.0 * PERF_H - EDGE_H).max(30.0);
+    let frame =
+        Rect::from_min_size(Pos2::new(rect.left(), rect.top() + PERF_H), Vec2::new(rect.width(), img_h));
+    if resp.hovered() {
+        painter.rect_filled(frame, 0.0, Color32::from_white_alpha(10));
+    }
+    let flap =
+        draw_folder(painter, frame.shrink2(Vec2::new(rect.width() * 0.18, img_h * 0.16)), resp.hovered());
+    let count = match d.raws {
+        Some(0) => String::new(),
+        Some(n) => format!("{n} RAW"),
+        None => "…".to_string(),
+    };
+    if !count.is_empty() {
+        painter.text(
+            flap.center(),
+            egui::Align2::CENTER_CENTER,
+            count,
+            egui::FontId::proportional(11.0),
+            Color32::from_rgb(50, 38, 18),
+        );
+    }
+    painter.text(
+        Pos2::new(rect.center().x, rect.max.y - EDGE_H * 0.5),
+        egui::Align2::CENTER_CENTER,
+        truncate_middle(&d.name, (rect.width() / 7.5) as usize),
+        egui::FontId::proportional(11.0),
+        Color32::from_rgb(200, 190, 170),
+    );
+    painter.line_segment(
+        [rect.right_top(), rect.right_bottom()],
+        egui::Stroke::new(1.0, Color32::from_white_alpha(8)),
+    );
+    resp.on_hover_text(d.path.display().to_string())
 }
 
 enum FrameView<'a> {

@@ -64,7 +64,6 @@ fn annotations(p: &egui::Painter, rect: Rect, picked: bool, stars: u8, edited: b
 
 impl App {
     pub(super) fn contact_grid(&mut self, ui: &mut egui::Ui, visible: &[usize]) {
-        self.prepare_frames();
         let Some(folder) = &mut self.folder else {
             ui.centered_and_justified(|ui| ui.label("Drop a folder of RAW files here."));
             return;
@@ -95,7 +94,9 @@ impl App {
             let (film, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
             let clip = ui.clip_rect();
             if rows == 0 {
-                let note = if folder.entries.is_empty() {
+                let note = if folder.entries.is_empty() && !folder.subdirs.is_empty() {
+                    "Choose a subfolder above"
+                } else if folder.entries.is_empty() {
                     "No RAW files in this folder"
                 } else {
                     "No matching frames"
