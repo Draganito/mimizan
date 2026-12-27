@@ -59,7 +59,7 @@ impl Sheet {
             self.reset_scroll = true;
             self.reveal = None;
             self.note.clear();
-        } else if self.selection.len() > 0 {
+        } else if self.selection.has_selection() {
             // The DNG may have been created or removed outside this window.
             // Only use confirmed pairs, not a shared name stem.
             if let Some(old) = previous {
@@ -191,7 +191,7 @@ impl Sheet {
         if self.reverse {
             visible.reverse();
         }
-        self.selection.restrict(&visible, folder);
+        self.selection.restrict(&self.index);
         visible
     }
 
@@ -212,6 +212,12 @@ impl Sheet {
                 RichText::new(format!("{} / {}   ·   {n} selected", order.len(), folder.entries.len()))
                     .color(AMBER),
             );
+            let pending = self.selection.pending_len();
+            if pending > 0 {
+                ui.weak(format!("{pending} pending")).on_hover_text(
+                    "Only visible selections are used. Frames still being checked return if they match.",
+                );
+            }
             if ui
                 .add(Chip::action("Select all"))
                 .on_hover_text("Only matching frames (Ctrl / Cmd + A)")
@@ -220,7 +226,7 @@ impl Sheet {
                 self.selection.select_all(order, folder);
             }
             if ui
-                .add_enabled(n > 0, Chip::action("Clear"))
+                .add_enabled(self.selection.has_selection(), Chip::action("Clear"))
                 .on_hover_text("Clear the selection (Esc)")
                 .clicked()
             {
@@ -357,7 +363,7 @@ impl Sheet {
                 }
             }
             if i.modifiers.is_none() {
-                if i.key_pressed(Key::Escape) && self.selection.len() > 0 {
+                if i.key_pressed(Key::Escape) && self.selection.has_selection() {
                     self.selection.clear();
                 } else if i.key_pressed(Key::Escape) || i.key_pressed(Key::G) {
                     self.action = Some(Action::Close);

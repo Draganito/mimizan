@@ -37,6 +37,13 @@ pub(super) struct Filter {
     pub picked: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Match {
+    Yes,
+    No,
+    Pending,
+}
+
 impl Filter {
     pub fn active(&self) -> bool {
         !self.query.trim().is_empty() || self.needs_recipe() || self.picked || self.min_stars > 0
@@ -46,15 +53,36 @@ impl Filter {
         self.edited.is_some() || self.medium.is_some()
     }
 
-    fn matches(&self, row: &Row, terms: &[&str]) -> bool {
+    fn matches(&self, row: &Row, terms: &[&str], recipes: bool, metadata: bool) -> Match {
         let mark = row.mark();
-        mark.stars >= self.min_stars
-            && (!self.picked || mark.picked)
-            && self.edited.is_none_or(|edit| row.recipe.edited == Some(edit))
-            && self.medium.is_none_or(|medium| row.recipe.medium == Some(medium))
-            && terms.iter().all(|term| {
-                row.name.contains(term) || row.metadata.as_deref().is_some_and(|s| s.contains(term))
-            })
+        if mark.stars < self.min_stars || (self.picked && !mark.picked) {
+            return Match::No;
+        }
+        // A known exclusion wins even while another field is being read.
+        let mut result = Match::Yes;
+        if self.needs_recipe() {
+            if let Some(recipe) = row.recipe {
+                if self.edited.is_some_and(|edit| recipe.edited != Some(edit))
+                    || self.medium.is_some_and(|medium| recipe.medium != Some(medium))
+                {
+                    return Match::No;
+                }
+            } else if recipes {
+                result = Match::Pending;
+            } else {
+                return Match::No;
+            }
+        }
+        for term in terms {
+            if !row.name.contains(term) {
+                match &row.metadata {
+                    Some(text) if text.contains(term) => {}
+                    None if metadata => return Match::Pending,
+                    _ => return Match::No,
+                }
+            }
+        }
+        result
     }
 }
 
@@ -158,11 +186,12 @@ struct Row {
     name: String,
     original: Option<PathBuf>,
     saved: [Mark; 2],
-    recipe: Sidecar,
+    // A completed but unreadable sidecar is a result, not a pending job.
+    recipe: Option<Sidecar>,
     // None: not yet read; empty: read, but no metadata available.
     metadata: Option<String>,
     // Recheck only the affected rows as each scan batch lands.
-    matched: Option<bool>,
+    matched: Option<Match>,
 }
 
 impl Row {
@@ -199,6 +228,15 @@ impl SheetIndex {
         &self.visible
     }
 
+    pub fn matching(&self, path: &Path) -> Match {
+        let Some(&i) = self.positions.get(path) else { return Match::No };
+        if self.filter.active() {
+            self.rows[i].matched.unwrap_or(Match::No)
+        } else {
+            Match::Yes
+        }
+    }
+
     pub fn scanning(&self) -> bool {
         self.recipes.is_some() || self.metadata.is_some()
     }
@@ -212,7 +250,7 @@ impl SheetIndex {
     }
 
     pub fn edited(&self, path: &Path) -> Option<bool> {
-        self.rows[*self.positions.get(path)?].recipe.edited
+        self.rows[*self.positions.get(path)?].recipe?.edited
     }
 
     pub fn mark(&self, path: &Path) -> Mark {
@@ -277,8 +315,10 @@ impl SheetIndex {
         if let (Some(&i), Some(meta)) = (self.positions.get(&entry.path), &entry.meta) {
             let row = &mut self.rows[i];
             row.metadata = Some(words(meta));
-            row.matched = None;
-            self.dirty |= !self.filter.query.trim().is_empty();
+            if !self.filter.query.trim().is_empty() {
+                row.matched = None;
+                self.dirty = true;
+            }
         }
     }
 
@@ -312,15 +352,17 @@ impl SheetIndex {
                 metadata(path, size, modified, cache.as_deref())
             });
         }
-        poll(&mut self.recipes, ctx, |path, recipe| {
+        let recipes_ended = poll(&mut self.recipes, ctx, |path, recipe| {
             if let Some(&i) = self.positions.get(path) {
                 let row = &mut self.rows[i];
-                row.recipe = recipe;
-                row.matched = None;
-                self.dirty |= filter.needs_recipe();
+                row.recipe = Some(recipe);
+                if filter.needs_recipe() {
+                    row.matched = None;
+                    self.dirty = true;
+                }
             }
         });
-        poll(&mut self.metadata, ctx, |path, text| {
+        let metadata_ended = poll(&mut self.metadata, ctx, |path, text| {
             if let Some(&i) = self.positions.get(path) {
                 let row = &mut self.rows[i];
                 // A thumbnail may already have delivered the full metadata.
@@ -329,8 +371,11 @@ impl SheetIndex {
                 self.dirty = true;
             }
         });
+        // A failed spawn or an early disconnect can leave rows without
+        // results. Only a live worker can keep those matches pending.
+        let ended = (recipes_ended && filter.needs_recipe()) || metadata_ended;
         let new_filter = self.filter != *filter;
-        if self.dirty || new_filter {
+        if self.dirty || new_filter || ended {
             self.filter.clone_from(filter);
             self.dirty = false;
             self.visible.clear();
@@ -340,10 +385,19 @@ impl SheetIndex {
                 let query = filter.query.to_lowercase();
                 let terms: Vec<_> = query.split_whitespace().collect();
                 for (i, row) in self.rows.iter_mut().enumerate() {
-                    if new_filter || row.matched.is_none() {
-                        row.matched = Some(filter.matches(row, &terms));
+                    if changed
+                        || new_filter
+                        || row.matched.is_none()
+                        || (ended && row.matched == Some(Match::Pending))
+                    {
+                        row.matched = Some(filter.matches(
+                            row,
+                            &terms,
+                            self.recipes.is_some(),
+                            self.metadata.is_some(),
+                        ));
                     }
-                    if row.matched == Some(true) {
+                    if row.matched == Some(Match::Yes) {
                         self.visible.push(i);
                     }
                 }
@@ -363,16 +417,13 @@ impl SheetIndex {
                 .get(&entry.path)
                 .and_then(|&j| previous[j].take())
                 .filter(|row| row.original == entry.original);
-            if fresh || self.invalid || old.as_ref().is_none_or(|r| r.recipe.edited.is_none()) {
-                jobs.push((entry.path.clone(), ()));
-            }
             let row = if let Some(mut row) = old {
                 // The strip may have delivered a full reading while the
                 // sheet was closed and not listening for thumbnails.
                 if self.invalid {
+                    row.recipe = None;
                     if let Some(meta) = entry.meta.as_ref() {
                         row.metadata = Some(words(meta));
-                        row.matched = None;
                     }
                 }
                 row
@@ -395,11 +446,14 @@ impl SheetIndex {
                         .as_ref()
                         .map(|m| m.pair(&entry.path, entry.original.as_deref()))
                         .unwrap_or_default(),
-                    recipe: Sidecar::default(),
+                    recipe: None,
                     metadata: entry.meta.as_ref().map(words),
                     matched: None,
                 }
             };
+            if row.recipe.is_none() {
+                jobs.push((entry.path.clone(), ()));
+            }
             self.positions.insert(entry.path.clone(), i);
             self.rows.push(row);
         }
@@ -451,8 +505,9 @@ fn scan<J: Send + 'static, T: Send + 'static>(
     Some(rx)
 }
 
-fn poll<T>(scan: &mut Option<Scan<T>>, ctx: &egui::Context, mut take: impl FnMut(&Path, T)) {
-    let Some(rx) = scan else { return };
+/// True on the frame when the worker disconnects, even without a final batch.
+fn poll<T>(scan: &mut Option<Scan<T>>, ctx: &egui::Context, mut take: impl FnMut(&Path, T)) -> bool {
+    let Some(rx) = scan else { return false };
     for _ in 0..4 {
         match rx.try_recv() {
             Ok(batch) => {
@@ -460,14 +515,15 @@ fn poll<T>(scan: &mut Option<Scan<T>>, ctx: &egui::Context, mut take: impl FnMut
                     take(&path, value);
                 }
             }
-            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => {
                 *scan = None;
-                return;
+                return true;
             }
         }
     }
     ctx.request_repaint();
+    false
 }
 
 fn words(meta: &Meta) -> String {
@@ -693,6 +749,95 @@ mod tests {
             data.extend(n.to_le_bytes());
         }
         data
+    }
+
+    #[test]
+    fn only_confirmed_matches_appear_as_recipe_and_search_batches_arrive() {
+        let dir = Dir::new("pending");
+        let a = dir.0.join("a.nef");
+        let b = dir.0.join("b.nef");
+        let c = dir.0.join("nikon.nef");
+        for raw in [&a, &b, &c] {
+            fs::write(raw, b"").unwrap();
+        }
+        let folder = Folder::scan(&dir.0, Sort::Name, 1).unwrap();
+        let ctx = egui::Context::default();
+        let mut index = SheetIndex::default();
+        finish(&mut index, &folder, &Filter::default());
+        let mut filter = Filter {
+            query: "nikon".into(),
+            edited: Some(true),
+            medium: Some(Medium::Bw),
+            ..Default::default()
+        };
+
+        // Control arrival order without racing actual filesystem workers.
+        index.invalidate();
+        index.relist(&folder, &ctx, false);
+        index.filter = filter.clone();
+        let (recipes, rx) = sync_channel(1);
+        index.recipes = Some(rx);
+        let (metadata, rx) = sync_channel(1);
+        index.metadata = Some(rx);
+        index.update(&folder, &ctx, &filter);
+        assert!(index.visible().is_empty());
+        assert_eq!(index.matching(&a), Match::Pending);
+        assert_eq!(index.matching(&c), Match::Pending);
+
+        let film = Sidecar { edited: Some(true), medium: Some(Medium::Bw) };
+        recipes.send(vec![(a.clone(), film), (b.clone(), Sidecar::default()), (c.clone(), film)]).unwrap();
+        index.update(&folder, &ctx, &filter);
+        assert_eq!(index.visible(), &[2]); // Filename alone confirms the search.
+        assert_eq!(index.matching(&a), Match::Pending);
+        assert_eq!(index.matching(&b), Match::No); // Unreadable is final.
+        assert_eq!(index.matching(&c), Match::Yes);
+        filter.picked = true;
+        index.update(&folder, &ctx, &filter);
+        assert_eq!(index.matching(&a), Match::No);
+        filter.picked = false;
+        metadata.send(vec![(a.clone(), "nikon".into())]).unwrap();
+        index.update(&folder, &ctx, &filter);
+        assert_eq!(index.visible(), &[0, 2]);
+        assert_eq!(index.matching(&a), Match::Yes);
+        assert_eq!(index.matching(&dir.0.join("gone.nef")), Match::No);
+    }
+
+    #[test]
+    fn failed_or_disconnected_scans_do_not_strand_pending_rows() {
+        let dir = Dir::new("disconnect");
+        let raw = dir.0.join("a.nef");
+        fs::write(&raw, b"").unwrap();
+        let folder = Folder::scan(&dir.0, Sort::Name, 1).unwrap();
+        let ctx = egui::Context::default();
+        let mut index = SheetIndex::default();
+        finish(&mut index, &folder, &Filter::default());
+        index.invalidate();
+        index.relist(&folder, &ctx, false);
+        let filter = Filter { edited: Some(false), ..Default::default() };
+        index.recipes = None; // Worker failed to start; do not assume unedited.
+        index.update(&folder, &ctx, &filter);
+        assert_eq!(index.matching(&raw), Match::No);
+
+        let (recipes, rx) = sync_channel(1);
+        index.recipes = Some(rx);
+        let (metadata, rx) = sync_channel(1);
+        index.metadata = Some(rx);
+        let filter = Filter { query: "nikon".into(), ..filter };
+        index.filter = filter.clone();
+        index.rows[0].matched = None;
+        index.dirty = true;
+        index.update(&folder, &ctx, &filter);
+        assert_eq!(index.matching(&raw), Match::Pending);
+        drop(recipes);
+        index.update(&folder, &ctx, &filter);
+        assert_eq!(index.matching(&raw), Match::No);
+        let filter = Filter { edited: None, ..filter };
+        index.update(&folder, &ctx, &filter);
+        assert_eq!(index.matching(&raw), Match::Pending);
+        drop(metadata);
+        index.update(&folder, &ctx, &filter);
+        assert_eq!(index.matching(&raw), Match::No);
+        assert!(index.visible().is_empty() && !index.scanning());
     }
 
     #[test]
