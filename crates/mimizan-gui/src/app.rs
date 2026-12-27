@@ -2066,6 +2066,9 @@ impl App {
                 self.last_wanted.clear();
                 self.listing_unsent = true;
                 self.folder_stored = Some(f.path.clone());
+                if let Some(previous) = &mut self.folder {
+                    f.inherit_metadata(previous);
+                }
                 self.contact.new_listing(&f, self.folder.as_ref());
                 self.folder = Some(f);
                 self.persist();

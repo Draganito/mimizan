@@ -205,6 +205,22 @@ impl Folder {
         Ok(f)
     }
 
+    /// Print previews bypass the strip worker. Keep the exposure details
+    /// that it already read for unchanged files when refreshing a folder.
+    pub fn inherit_metadata(&mut self, previous: &mut Folder) {
+        if self.path != previous.path {
+            return;
+        }
+        let mut known: std::collections::HashMap<_, _> = previous
+            .entries
+            .iter_mut()
+            .filter_map(|e| Some(((e.path.as_path(), e.size, e.modified), e.meta.take()?)))
+            .collect();
+        for e in &mut self.entries {
+            e.meta = known.remove(&(e.path.as_path(), e.size, e.modified));
+        }
+    }
+
     /// Reorder the entries; the thumbnails stay with their files.
     pub fn resort(&mut self, sort: Sort) {
         match sort {
@@ -1361,6 +1377,32 @@ mod tests {
         made.scan(2);
         assert!(made.first(&job(2, "a.nef", 0)));
         assert!(made.first(&job(2, "b.nef", 0)));
+    }
+
+    #[test]
+    fn refresh_preserves_tooltips_only_for_the_same_file_version() {
+        let dir = crate::worker::Scratch::new(&std::env::temp_dir()).unwrap();
+        let raf = dir.0.join("frame.RAF");
+        let dng = dir.0.join("frame.dng");
+        std::fs::write(&raf, test_raf()).unwrap();
+        std::fs::write(&dng, test_dng()).unwrap();
+        let mut first = Folder::scan(&dir.0, Sort::Name, 1).unwrap();
+        first.entries[0].meta = Some(Meta {
+            make: "Fuji".into(),
+            model: "X-T3".into(),
+            exposure: Exposure::default(),
+            width: 6000,
+            height: 4000,
+            xtrans: false,
+        });
+        let mut next = Folder::scan(&dir.0, Sort::Date, 2).unwrap();
+        next.inherit_metadata(&mut first);
+        assert_eq!(next.entries[0].meta.as_ref().unwrap().model, "X-T3");
+        assert_eq!(next.entries[0].original.as_ref(), Some(&raf));
+        let mut changed = Folder::scan(&dir.0, Sort::Name, 3).unwrap();
+        changed.entries[0].size += 1;
+        changed.inherit_metadata(&mut next);
+        assert!(changed.entries[0].meta.is_none());
     }
 
     #[test]
