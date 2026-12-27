@@ -1,0 +1,305 @@
+[book]
+title = "From RAW to Print"
+subtitle = "A digital darkroom for camera RAW files and film negatives"
+audience = "A beginner’s handbook"
+description = "Step-by-step instructions with illustrated examples"
+photo = "Heather in the morning mist   /   andabata   ·   Canon EOS 7D   ·   Plate"
+header = "MIMIZAN LAB    /    HANDBOOK"
+chapter = "CHAPTER"
+contents = "Contents"
+contents_link = "Contents   ›"
+cover = "Cover"
+page = "p."
+
+[contents]
+label = "GETTING STARTED"
+title = "Where would you like to start?"
+intro = "Click a chapter. To come back here, click Contents at the bottom left of any chapter."
+raw = "Camera RAW   /   Page 4"
+film = "Film negative   /   Page 9"
+chapters = [
+    "The darkroom",
+    "Opening your first RAW file",
+    "The film strip and contact sheet",
+    "Printing in black and white",
+    "Printing in colour",
+    "Digitising film negatives",
+    "Cropping and straightening",
+    "Dodging and burning",
+    "Removing dust and scratches",
+    "Choosing a print size and sharpening",
+    "Exporting TIFF and JPEG files",
+    "Developing a series",
+    "Keyboard shortcuts",
+    "Troubleshooting",
+]
+checklist = "Checklist for your first print"
+note = ["For your first print", "Open a photograph you know well. Try adjusting just the brightness and contrast, then export a JPEG. Open it outside Mimizan and compare it with the print you saw in the darkroom."]
+
+[darkroom]
+title = "The darkroom"
+intro = "The picture in the middle is your print. Each of the three panels around it has a different job."
+caption = "The numbers on the picture match the keys on your keyboard. Press 1, 2 or 3 to show or hide that panel."
+steps = [
+    ["Negative   /   Your original", "On the left you’ll find the camera and filename. For a digital photograph you can leave this panel alone. For a film scan, open Development here."],
+    ["Enlarger   /   The look of the print", "In the bottom panel, choose black and white or colour. Use the grey strip below to adjust brightness and contrast across the whole picture."],
+    ["Print   /   The finished picture", "On the right, set the paper size, border and sharpening. The small window shows a detail of the finished print. Click Export to save a new image file."],
+]
+note = ["More room for the photograph", "Press Tab to hide all three panels and Tab again to bring them back. F1 opens the quick guide. If you’re unsure what a control does, rest the pointer over it for a moment."]
+
+[opening]
+title = "Opening your first RAW file"
+intro = "A RAW file holds the readings from your camera’s sensor. Mimizan turns them into a picture."
+steps = [
+    ["Start the darkroom", "Open Mimizan Lab. In the unpacked Windows download, run mimizan-gui.exe. On Linux, run mimizan-gui."],
+    ["Choose a photograph", "Drag a RAW file such as a CR2, NEF, ARW or DNG from your file manager into the window. Wait for the picture to appear."],
+    ["Browse a folder", "You can also drag in a whole folder. Press B to open the film strip, then click a picture once to open it."],
+]
+frame = ["Orange outline", "This is the picture you have open."]
+folder = ["Folder", "Click once to open a subfolder."]
+question = "What happens to my original?"
+answer = "If Mimizan asks when you switch pictures, choose Save to keep your edits. It writes your settings to a recipe beside the RAW file, for example “01 Heath.recipe.json”. Your original stays untouched. Choose Don’t save to discard changes since your last save."
+note = ["A recipe is not a print", "Keep the recipe with the RAW file, even when you move them to another drive. To send someone a picture they can open, export a JPEG from the Print panel (page 15)."]
+
+[contact]
+title = "From film strip to contact sheet"
+intro = "Press G to see the whole folder at a glance. Press G again to return to the darkroom."
+caption = "An orange outline marks each selected frame. Here the counter reads “1 selected”."
+steps = [
+    ["Browse folders", "Click a folder to open it or choose Up one level to go back to its parent. Scroll sideways along the folder row to see more folders. Click Folders to hide the row."],
+    ["Select or open a frame", "Click once to select a frame. Double-click to open it. Shift-click to select a range. Ctrl-click to add or remove individual frames. On a Mac, use Cmd-click."],
+    ["Compare two to four pictures", "Select the frames and click Compare. Zoom with the mouse wheel, then drag to a detail such as an eye. All the pictures move together so you can compare focus."],
+]
+question = "Is a pick the same as a selection?"
+answer = "Press P to circle a favourite in red, or 1 to 5 to give it stars. Use Picks to find your favourites again. You still need to select the ones you want to export."
+note = ["Check the count before exporting", "Ctrl+A selects every frame that matches your filter, including those off screen. Check the number next to “selected”. Clear removes the selection. Folders never appear on the printed sheet."]
+
+[previews]
+title = "A preview or a finished contact sheet?"
+intro = "Print previews changes what you see on screen. Use Export… to save a file."
+quick = "A    /    Quick thumbnails with the negative view switched on"
+prints = "B    /    Print previews showing the same frames as small prints"
+steps = [
+    ["See your edits", "Turn on Print previews at the top. Mimizan makes a small print of each visible frame in turn, using its saved recipe. For the open picture it uses your current edits."],
+    ["Wait or stop", "Previews ready means the pictures on screen are ready. Scroll down to see more. Stop takes you back to quick thumbnails. If any previews fail, click Retry to try those frames again."],
+    ["Save a contact sheet", "Select the pictures, click Export… and choose Contact sheet · JPEG. Set Frames across to the number of pictures you want per row. Choose a subfolder and click Export."],
+]
+note = ["How big is the sheet?", "The sheet is 2480 pixels wide at 300 dpi. With six frames across, each print fits in 374 × 374 pixels. For a large print, export the photograph on its own. You don’t need to run Print previews first."]
+
+[mono]
+title = "Making a black-and-white print"
+intro = "Without the purple, what draws your eye to the heather?"
+left = "Plate   /   Colour"
+right = "Monochrome   /   Shades of grey"
+steps = [
+    ["Start with Monochrome", "Press 2 if the Enlarger is hidden. Choose Monochrome and start with Native. Can you still tell the dark bushes apart?"],
+    ["Adjust brightness and contrast on the grey strip", "Drag right for a lighter print or left for a darker one. With the pointer over the strip, scroll up for more contrast or down for less. The mid-grey stays much the same as the contrast changes."],
+    ["See how colours translate into greys", "Compare Native with Y8 (yellow) or R25 (red). A red filter usually darkens blue skies and lightens red objects. A greyscale scan has no colour information for the filter to work with."],
+]
+note = ["Compare with the starting print", "Double-click the grey strip to see the starting exposure. Double-click again to bring back your settings. Compare the midtones that matter to you first, rather than the brightest patch of sunlight."]
+
+[colour]
+title = "Making a colour print"
+intro = "Choose Plate for colour. The grey strip works just as it does in black and white."
+left = "A    /    Longer exposure, deeper shadows"
+right = "B    /    Shorter exposure, more shadow detail"
+steps = [
+    ["Choose Plate, then Camera", "Camera starts with your camera’s colour rendering. Try Vivid for stronger colours or Documentary for more subdued blues and greens."],
+    ["Compare the exposure times", "The two prints are one stop apart. Look at the heather in the lower left. Drag right on the grey strip until you can make out the fine stems."],
+    ["Correct a colour cast with R and B", "Does a grey object look too blue? Move the lower slider, B, a little to the left. R controls red. Double-click a slider to set just that lamp to zero."],
+]
+note = ["What colour was the light?", "The mist around the sun can stay warm. Look for something that really was neutral in the scene. Adjust one lamp at a time. Double-click again to restore that lamp’s previous setting."]
+
+[film]
+title = "From film to a RAW file"
+intro = "Photograph your negative on a light table or open a RAW scan from a film scanner."
+left = "The scan   /   Light passing through the film"
+right = "The print   /   A shelter under the clouds"
+heading = "How to photograph a negative"
+steps = [
+    ["Prepare the film", "Use a blower to remove loose dust. Keep the film flat over an evenly lit surface. Mask off any light around the edges so it won’t shine into the lens."],
+    ["Keep the camera parallel to the film", "Use a tripod or copy stand. Magnify the camera’s live view and focus on the grain. Check that the corners look as sharp as the centre."],
+    ["Include a little unexposed film", "Leave a narrow strip of clear film in the frame as a reference. Set the exposure so the camera still records detail in this bright edge without clipping the highlights."],
+    ["Open the RAW file directly", "Drag the file into Mimizan without inverting it first. Mimizan exposes the paper through your negative. Where the film lets more light through, the print gets darker."],
+]
+note = ["Check one frame before copying the whole roll", "Look for lettering or a familiar landmark to check that the picture is the right way round. Mimizan 0.99.42 can rotate a picture but cannot mirror it. If necessary, turn the film over and photograph it again."]
+
+[negative]
+title = "Developing the negative"
+intro = "Press 1 to show the Negative panel, then expand Development."
+caption = "Black-and-white film scanned on a Plustek OpticFilm 8100. The dark line at the top is part of the scan."
+steps = [
+    ["Choose the film type", "Set film negative to black-and-white or colour to match your film."],
+    ["Measure the film base", "Mimizan corrects for the orange mask on colour film. To measure the base yourself, click base, then the clear edge of the film."],
+    ["Click Apply", "Mimizan sets contrast and exposure time. For colour, choose Plate in the Enlarger. After cropping, click measure to read the new area."],
+]
+note = ["Switching back to digital photographs", "The film type stays selected for the next frames on the roll. When you open a digital photograph, check film negative. If necessary, set it back to no and click Apply."]
+
+[crop]
+title = "Choosing a crop"
+intro = "The shaded area outside the frame won’t appear in the exported picture."
+caption = "Draft   /   8 × 10 in landscape orientation"
+steps = [
+    ["Open Crop and straighten the picture if needed", "Choose Straighten and drag a line along the horizon or a vertical edge of a building. Mimizan rotates the picture to line it up."],
+    ["Set the frame", "Choose an aspect ratio under Sheet. Drag a corner to make the frame smaller. Drag inside the frame to move it."],
+    ["Keep or discard the crop", "Click Apply crop or press Enter to keep it. Press Esc to discard the draft."],
+]
+note = ["8 × 10 describes the shape here", "The crop sets the proportions of the picture. You’ll choose the actual paper size later in Print. After straightening a picture, check all four corners before you apply the crop."]
+
+[dodge]
+title = "Adjusting the light in one area"
+intro = "Dodging lightens part of the print. Burning makes it darker."
+controls = [
+    ["Shape", "Drag a round handle to fit the oval to the area you want to change."],
+    ["Exposure", "Drag the number up or down. A positive value darkens the area. A negative one lightens it."],
+    ["Soft edge", "Drag the little square. The wider the transition, the less visible the edge."],
+]
+heading = "Try it: tone down a bright corner"
+steps = [
+    ["Set the shape first", "Choose Dodge & burn, then Hand and Shape. Brush is just a heading. Select both and try +0.25 stops. In Shape mode you can adjust the brush without changing the picture."],
+    ["Burn in the corner", "Choose Paint or press Enter. Make a short stroke over the bright corner. Move the pointer away and look at the whole picture. Does the corner still draw your eye?"],
+    ["Check the effect", "Ctrl+Z undoes the last stroke. Press Esc to return to Shape and Esc again to leave the tool. For a straight edge, choose Card instead of Hand."],
+]
+note = ["When should I dodge?", "If a face in shadow is too dark, try a small negative value to lighten just the face. If the whole photograph is too dark, use the grey strip in the Enlarger instead."]
+
+[spotting]
+title = "Removing dust and scratches"
+intro = "With Spotting, you mark the defect. Mimizan uses nearby texture to repair it."
+instructions = "Zoom in with the mouse wheel, then switch on Spotting. Hold the space bar and drag to move around the picture as you look for the next speck."
+ring = "The ring is set to 103 px here to make it easy to see."
+left = "Before   /   A bright speck in the sky"
+right = "After   /   One click with a 14 px brush"
+caption = "Both pictures show the same 44 × 26 pixels from the film scan on page 9, greatly enlarged."
+steps = [
+    ["Fit the ring to the speck", "Hold Shift and turn the mouse wheel until the ring just surrounds the speck and its fringe. A single click uses the 28C brush at diameters from 14 to 42 px, including the default of 24 px."],
+    ["Click or drag?", "Click once in the centre of a dust speck. For a hair or a fine scratch, drag the ring along its length. Work in short strokes where it crosses an edge."],
+    ["Check and correct", "Turn on Show spots to see your repairs. Alt-click a repair to remove it. To resize a single click, adjust the ring and click the same pixel again."],
+]
+note = ["On a digital photograph", "You can remove a bright sensor pixel the same way. Check that it really is a defect first. A catchlight in someone’s eye or a star in the night sky can look just like a hot pixel."]
+
+[printing]
+title = "Preparing a print"
+intro = "Let’s put a landscape photograph on a sheet of A3 paper with a white border."
+steps = [
+    ["Paper size", "Press 3 to show Print. Choose cm and tick free. For A3, enter 42 × 29.7 cm. With free off, the second dimension follows the proportions of the picture."],
+    ["Resolution and border", "Use the resolution your lab asks for, such as 300 dpi. Set border to 10 mm and black to 0 mm for a white border without a black line around the picture."],
+    ["Sharpening", "Drag inside the small preview until you see a fine detail. Compare it with high-pass off and on. If bright halos appear along edges, reduce amount."],
+]
+caption = "Starting settings, before adding a border."
+question = "Why is the border wider at the top and bottom?"
+answer = "A 3:2 picture is a little wider than A3 in proportion. Mimizan fits the whole picture on the paper. With a minimum border of 10 mm, you’ll have about 15 mm above and below. For even borders, crop to the shape of the area inside them."
+note = ["Paper size and screen zoom are different", "The 1:1 button next to size resets the sheet to the picture’s pixel dimensions, with no scaling or border. By comparison, the whole A3 sheet at 300 dpi measures about 4961 × 3508 pixels."]
+
+[export]
+title = "Exporting the finished picture"
+intro = "Use Print to make an image file you can send to a photo lab."
+left = "Top of the panel: file type and colour space."
+right = "Bottom of the panel: the orange Export button."
+heading = "Which format do I need?"
+formats = [
+    ["JPEG", "Sharing or ordering a print", "Compact and easy to open on most devices. For a first colour print, try JPEG with the sRGB colour space."],
+    ["TIFF 8 bit", "When the lab asks for 8 bits", "A larger file without JPEG compression. Ask the lab which colour profile to use."],
+    ["TIFF 16 bit", "Archiving or further editing", "Preserves the finest differences in tone. It takes more space and not every lab accepts it."],
+]
+steps = [
+    ["Match the lab’s requirements", "Choose the format under file. For black and white, grey produces a greyscale file. If the lab asks for RGB, choose RGB instead. The print stays black and white."],
+    ["Click Export and give the file a new name", "Use the orange Export button, not Negative… below it. Try a name such as Heather_A3.jpg. Open the saved file to check it."],
+    ["Check the order preview at the lab", "Check the size and borders. To keep the print as you made it, turn off automatic image corrections and any extra cropping."],
+]
+note = ["What should I keep?", "The exported image includes a colour profile. To change the crop, retouching or exposure later, reopen the RAW file with its recipe. Keep both files as well as the finished print."]
+
+[batch]
+title = "Developing a series"
+intro = "Same light, same roll? Use one print as a starting point for the others."
+confirm = "Before you confirm"
+example = "Here “01 Heath.CR2” is the source. Check its name and the number of frames you’re about to change. Choose Cancel to go back."
+steps = [
+    ["Copy the look", "Develop a representative picture, then press C without Ctrl. Mimizan copies the look, filter, contrast grade, exposure time and lamp settings."],
+    ["Paste it onto the selection", "Press G, select the other frames and press V. To choose which settings to transfer, use Shift+V instead. Confirm with Paste look."],
+    ["Check the pictures individually", "Each frame keeps its own crop, spotting, dodging and burning. Check the lightest and darkest frames before you export the whole series."],
+]
+individual = "One file per picture"
+instructions = "On the contact sheet, click Export… and choose JPEG or TIFF. Enter a destination under Subfolder. For smaller copies, tick Limit long edge and set the maximum length. Mimizan skips existing files."
+caption = "Here JPEG is selected. Choosing Contact sheet · JPEG instead would put all the pictures on a single sheet."
+note = ["Pasting writes recipes", "On the contact sheet, Ctrl+Z undoes the last batch paste in this session. Files you’ve changed since then stay as they are. Try it with two pictures first."]
+
+[shortcuts]
+title = "Essential keyboard shortcuts"
+intro = "On a Mac, use Cmd in place of Ctrl and Option in place of Alt."
+darkroom = "In the darkroom"
+darkroom_keys = [
+    ["B   /   G", "Toggle the film strip or open the contact sheet"],
+    ["1   /   2   /   3", "Show or hide Negative, Enlarger or Print"],
+    ["Tab   /   F1", "Toggle all panels or open the quick guide"],
+    ["P", "Switch between Monochrome and Plate when available"],
+    ["Ctrl+Z   /   Ctrl+Shift+Z", "Undo or redo an edit"],
+    ["C   /   V", "Copy or paste a look, without Ctrl"],
+]
+tools = "On the picture and in the tools"
+tools_keys = [
+    ["Mouse wheel", "Zoom on the picture or adjust contrast on the grey strip"],
+    ["Double-click picture", "Toggle fit view and 1:1 with Spotting off"],
+    ["Enter   /   Esc", "Crop: apply or discard the draft"],
+    ["Enter   /   Esc", "Dodge & burn: start painting or return to Shape"],
+    ["Shift + mouse wheel", "Spotting: adjust the brush diameter"],
+    ["Alt + click", "Spotting: remove a repair"],
+]
+contact = "On the contact sheet"
+contact_keys = [
+    ["G   /   Enter", "Return to the darkroom or open a selected picture"],
+    ["P   /   1 to 5   /   0", "Toggle a pick, give stars or clear the rating"],
+    ["Ctrl+A   /   Esc", "Select all matching frames or clear the selection"],
+    ["Ctrl + mouse wheel", "Resize the thumbnails"],
+    ["Shift+V", "Choose which settings to paste"],
+    ["Ctrl+Z", "Undo the last batch paste in this session"],
+]
+note = ["One key, two meanings", "In the darkroom, P can turn a colour print into a black-and-white one. On the contact sheet, P circles a pick in red. If a shortcut doesn’t work, click outside any search box or number field first."]
+
+[help]
+title = "Troubleshooting"
+intro = "First check which view you’re in and which tool is active."
+question = "Where am I?"
+caption = "The toolbar at the top of the darkroom."
+items = [
+    ["My controls have disappeared.", "On the contact sheet, press G to return to the darkroom. There, Tab shows or hides all three panels. Press 2 for the Enlarger or 3 for Print."],
+    ["My Fuji file is now called a DNG.", "The first time you open an X-Trans RAF, Mimizan takes a little longer to create a lossless 16-bit DNG beside it. A recognised pair appears just once. Hover over the DNG to see the RAF filename. The original stays on disk."],
+    ["The previews have started again.", "The counter is for the pictures on screen. As you scroll, new frames come into view. Click Stop to cancel. If a preview fails, hover over the frame to see why, then click Retry."],
+    ["A digital photograph looks like a negative.", "On the contact sheet, check the negative switch. In the darkroom, open Development in the Negative panel and check that film negative is set to no. Click Apply if you change it."],
+    ["Export is waiting after a repair.", "Mimizan waits for the last repair to finish. If it reports an error, choose Retry in Spotting or press Ctrl+Z to undo the last stroke. Then export again."],
+]
+note = ["Two files with the same name?", "A DNG from another program or a pair Mimizan can’t identify may appear separately. Don’t delete either the RAF or the DNG. A confirmed pair shares one recipe."]
+
+[settings]
+title = "Testing settings safely"
+intro = "These checks are optional. Change one thing at a time and keep your backup."
+photo = "Does it happen with just one picture?"
+steps = [
+    ["Close Mimizan", "Save your work and quit Mimizan. In your file manager, open the folder containing the RAW file. Make sure you can see full filenames, including their extensions."],
+    ["Rename only the recipe", "Add .bak to the end of the matching recipe’s name. Use a name that isn’t taken. Leave the RAW file, any DNG and your finished prints alone."],
+]
+original = "Original name"
+backup = "Backup"
+reopen = ["Reopen the picture", "Without the recipe, you won’t see your earlier edits. Check whether the problem still occurs. Afterwards, restore your backup as described below."]
+app = "Does it affect the whole program?"
+instructions = "Test the application settings separately. Quit Mimizan and temporarily rename gui.json to gui.json.bak. Your picks and star ratings may disappear until you restore the file. The usual locations are:"
+platforms = "Linux and macOS"
+caption = "Store editions may keep this file in the app’s own data folder."
+report = "Report a bug on GitHub   ›"
+details = "Include your version, operating system, steps, expected result and what actually happened. Mention which file you renamed and whether it made a difference."
+note = ["How to get your edits back", "Quit Mimizan. If it created a new file with the original name, give that file a different name first so you won’t overwrite it. Then remove the final .bak from your backup and reopen the picture."]
+
+[checklist]
+label = "CHECKLIST"
+title = "My first print"
+intro = "Check each item before you order. Click a line to go back to the instructions."
+items = [
+    "Is the film setting right for this RAW file or negative?",
+    "Have I checked brightness and contrast on the whole picture?",
+    "Is the horizon straight, and have I checked all four edges?",
+    "Have I checked for dust at high magnification?",
+    "Are the paper size, border, resolution and sharpening right?",
+    "Does the lab accept this file type and colour profile?",
+    "Have I opened the exported picture and backed up the recipe?",
+]
+credit = "A digital darkroom by Dragan Bojovic   ·   Desktop 0.99.42"
+sources = "Cover: “Heather in the morning mist”, andabata, CC0. Film example: “Shelter”, Plustek OpticFilm 8100, CC0. The illustrations show Mimizan Lab and details of its prints. Menus and file locations may vary by system."

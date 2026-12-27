@@ -1,0 +1,305 @@
+[book]
+title = "Vom RAW zum Abzug"
+subtitle = "Eine Dunkelkammer für digitale Aufnahmen und Film"
+audience = "Handbuch für Einsteiger"
+description = "Mit Bildbeispielen und Schritt-für-Schritt-Anleitungen"
+photo = "Heide im Morgennebel   /   andabata   ·   Canon EOS 7D   ·   Plate"
+header = "MIMIZAN LAB    /    HANDBUCH"
+chapter = "KAPITEL"
+contents = "Inhalt"
+contents_link = "Zum Inhalt   ›"
+cover = "Titelseite"
+page = "S."
+
+[contents]
+label = "ORIENTIERUNG"
+title = "Wo möchtest du anfangen?"
+intro = "Klicke auf ein Kapitel. Über «Inhalt» unten links kommst du jederzeit hierher zurück."
+raw = "Kamera-RAW   /   Seite 4"
+film = "Filmnegativ   /   Seite 9"
+chapters = [
+    "Die Dunkelkammer",
+    "Das erste RAW öffnen",
+    "Filmstreifen und Kontaktbogen",
+    "Schwarzweiss entwickeln",
+    "Farbe entwickeln",
+    "Filmnegative digitalisieren",
+    "Zuschneiden und ausrichten",
+    "Abwedeln und nachbelichten",
+    "Staub und Kratzer entfernen",
+    "Schärfen und Druck vorbereiten",
+    "TIFF und JPEG exportieren",
+    "Eine Serie entwickeln",
+    "Tastenkürzel",
+    "Wenn etwas nicht klappt",
+]
+checklist = "Zum Mitnehmen: Checkliste für den ersten Abzug"
+note = ["Für deinen ersten Versuch", "Öffne ein Bild, das du gut kennst. Probiere zuerst nur Helligkeit und Kontrast aus. Speichere einen kleinen Abzug als JPEG. Die englischen Namen im Text findest du so im Programm wieder."]
+
+[darkroom]
+title = "Die Dunkelkammer"
+intro = "Das Bild in der Mitte ist dein Abzug. Die drei Bereiche darum haben je eine Aufgabe."
+caption = "Die Ziffern im Bild entsprechen den Tasten 1, 2 und 3. Jede Taste blendet ihren Bereich ein oder aus."
+steps = [
+    ["Negative   /   Die Aufnahme", "Links siehst du Kamera und Dateinamen. Für ein normales Kamerabild musst du hier nichts ändern. Bei einem Filmscan öffnest du hier Development."],
+    ["Enlarger   /   Der Vergrösserer", "Unten entscheidest du dich für Schwarzweiss oder Farbe. Mit dem Graukeil darunter stellst du die Helligkeit und den Kontrast für das ganze Bild ein."],
+    ["Print   /   Das fertige Bild", "Rechts legst du Format, Rand und Schärfung fest. Das kleine Bild zeigt einen Ausschnitt der Ausgabe. Mit Export schreibst du eine neue Bilddatei."],
+]
+note = ["Mehr Platz für die Fotografie", "Drücke Tab, um alle drei Bereiche auszublenden. Nochmals Tab zeigt alle drei. Mit F1 öffnest du die Kurzhilfe. Bleibt die Maus über einem Regler stehen, erscheint oft eine Erklärung."]
+
+[opening]
+title = "Das erste RAW öffnen"
+intro = "Ein RAW enthält die Messwerte der Kamera. Mimizan macht daraus ein sichtbares Bild."
+steps = [
+    ["Die Dunkelkammer starten", "Öffne Mimizan Lab. Im entpackten Windows-Paket heisst das Programm mimizan-gui.exe, unter Linux mimizan-gui."],
+    ["Eine Aufnahme wählen", "Ziehe eine RAW-Datei aus dem Explorer oder Finder ins Fenster, etwa eine CR2, NEF, ARW oder DNG. Warte, bis dein Bild erscheint."],
+    ["Einen Ordner durchsehen", "Du kannst auch einen ganzen Ordner ins Fenster ziehen. Mit B öffnest du den Filmstreifen. Klicke dort einmal auf ein Bild."],
+]
+frame = ["Orange", "Diese Aufnahme ist gerade geöffnet."]
+folder = ["Ordner", "Ein Klick öffnet den Unterordner."]
+question = "Was passiert mit meiner Datei?"
+answer = "Wenn Mimizan beim Wechseln nachfragt, bewahrt Save deine Bearbeitung auf. Neben dem RAW liegt dann zum Beispiel «01 Heath.recipe.json». Dieses Rezept merkt sich deine Einstellungen. Das Original bleibt unverändert. Mit Don’t save verwirfst du die noch nicht gespeicherten Änderungen."
+note = ["Rezept und Abzug sind zwei verschiedene Dinge", "Bewahre RAW und Rezept zusammen auf, auch beim Umziehen auf eine andere Festplatte. Zum Verschicken brauchst du ein Bild: Wähle dafür unter Print den JPEG-Export (Seite 15)."]
+
+[contact]
+title = "Vom Filmstreifen zum Kontaktbogen"
+intro = "Mit G siehst du den Ordner auf einen Blick. Mit G kommst du auch wieder zurück."
+caption = "Der orange Rahmen zeigt die Auswahl. «1 selected» bedeutet: Eine Aufnahme ist ausgewählt."
+steps = [
+    ["Im Ordner blättern", "Klicke auf einen Ordner oder mit Up one level eine Ebene höher. Bei vielen Ordnern scrollst du über der Ordnerzeile seitwärts. Folders klappt die Zeile ein."],
+    ["Auswählen oder öffnen", "Ein Klick wählt aus, ein Doppelklick öffnet das Bild. Mit Shift und Klick wählst du eine Reihe, mit Strg und Klick einzelne Bilder dazu oder ab. Auf dem Mac nimmst du Cmd."],
+    ["Zwei bis vier Aufnahmen vergleichen", "Wähle die Bilder und klicke auf Compare. Zoome mit dem Mausrad und ziehe den Ausschnitt auf eine wichtige Stelle. Die Bilder bewegen sich gemeinsam."],
+]
+question = "Favorit oder Auswahl?"
+answer = "P setzt den roten Kreis, 1 bis 5 vergeben Sterne. Mit Picks findest du die Favoriten wieder. Zum Export musst du sie noch auswählen."
+note = ["Vorm Export nachzählen", "Strg+A wählt alle Treffer des aktuellen Filters, nicht nur die gerade sichtbare Reihe. Kontrolliere die Zahl neben «selected». Clear hebt die Auswahl auf. Ordner werden nie mitgedruckt."]
+
+[previews]
+title = "Vorschau oder fertiger Kontaktabzug?"
+intro = "«Print previews» verändert nur die Ansicht. Erst «Export…» schreibt eine Datei."
+quick = "A    /    Schnellansicht – hier mit eingeschalteter Negativansicht"
+prints = "B    /    Print previews – dieselben Aufnahmen als kleine Abzüge"
+steps = [
+    ["Die Entwicklung ansehen", "Schalte oben Print previews ein. Mimizan berechnet die sichtbaren Bilder nacheinander aus den Rezepten. Für das offene Bild zählt deine aktuelle Bearbeitung."],
+    ["Warten oder abbrechen", "Previews ready bedeutet: Die sichtbaren Bilder sind fertig. Beim Scrollen kommen neue dazu. Stop bringt dich zu den schnellen Miniaturen zurück. Retry wiederholt fehlgeschlagene Vorschauen."],
+    ["Einen Kontaktabzug speichern", "Wähle die Bilder aus und klicke auf Export… und dann Contact sheet · JPEG. Lege unter Frames across die Bilder pro Zeile fest. Wähle den Unterordner und bestätige mit Export."],
+]
+note = ["Wie gross wird der Bogen?", "Die Datei ist 2480 Pixel breit bei 300 dpi. Sechs Bilder pro Zeile lassen je 374 × 374 Pixel Platz. Für einen grossen Einzelabzug exportierst du das Foto separat. Die Vorschau muss dafür nicht laufen."]
+
+[mono]
+title = "Ein Abzug in Schwarzweiss"
+intro = "Was lenkt deinen Blick auf die Heide, wenn das Violett wegfällt?"
+left = "Plate   /   Farbe"
+right = "Monochrome   /   Grautöne"
+steps = [
+    ["Mit Monochrome beginnen", "Drücke 2, falls der Enlarger fehlt. Wähle Monochrome und zunächst Native. Schau, ob sich die dunklen Büsche noch voneinander abheben."],
+    ["Tonwerte am Graukeil einstellen", "Ziehe im Balken nach rechts für einen helleren, nach links für einen dunkleren Abzug. Drehe darüber das Mausrad nach oben für mehr Kontrast, nach unten für weniger. Das mittlere Grau bleibt beim Kontrastwechsel weitgehend gleich."],
+    ["Farben in Grau übersetzen", "Vergleiche Native mit Y8 (Gelb) oder R25 (Rot). Ein Rotfilter macht einen blauen Himmel meist dunkler und rote Flächen heller. Bei einem reinen Schwarzweissscan fehlen diese Farbinformationen."],
+]
+note = ["Der Vergleich am Graukeil", "Ein Doppelklick auf den Graukeil zeigt die Grundbelichtung, ein zweiter holt deine Einstellung zurück. Beurteile zuerst die wichtigen Mitteltöne, nicht die hellste Stelle in der Sonne."]
+
+[colour]
+title = "Einen Farbabzug machen"
+intro = "Mit Plate wählst du Farbe. Der Graukeil arbeitet genauso wie in Schwarzweiss."
+left = "A    /    Länger belichtet, tiefere Schatten"
+right = "B    /    Kürzer belichtet, mehr Zeichnung"
+steps = [
+    ["Plate und Camera wählen", "Camera verwendet die Farbwiedergabe deiner Kamera als Ausgangspunkt. Probiere zum Vergleich Vivid für kräftige Farben oder Documentary für zurückhaltende Blau- und Grüntöne."],
+    ["Die Belichtungszeit vergleichen", "Zwischen A und B liegt eine Blendenstufe. Schau unten links auf die Heide. Ziehe im Graukeil nach rechts, bis du dort die feinen Zweige erkennst."],
+    ["Mit R und B den Farbstich korrigieren", "Wirkt eine graue Fläche zu blau? Bewege den unteren Regler B ein wenig nach links. R steuert Rot. Ein Doppelklick auf einen Regler setzt nur diese Lampe auf null."],
+]
+note = ["Welche Farbe hatte das Licht?", "Der Nebel neben der Sonne darf warm bleiben. Suche für die Beurteilung etwas, das tatsächlich neutral war. Ändere immer nur eine Lampe und vergleiche mit einem zweiten Doppelklick."]
+
+[film]
+title = "Vom Film zur RAW-Datei"
+intro = "Fotografiere dein Negativ auf dem Leuchttisch oder öffne einen RAW-Scan."
+left = "Der Scan   /   Das Licht durch den Film"
+right = "Der Abzug   /   Die Hütte unter den Wolken"
+heading = "So fotografierst du ein Negativ"
+steps = [
+    ["Film vorbereiten", "Entferne losen Staub mit einem Blasebalg. Lege den Film plan über eine gleichmässig helle Fläche. Decke freies Licht rundherum ab, damit es nicht ins Objektiv streut."],
+    ["Kamera parallel zum Film ausrichten", "Nutze ein Stativ oder ein Reprostativ. Kontrolliere in der vergrösserten Kameraansicht, ob Mitte und Ecken gleich scharf sind. Stelle sorgfältig auf das Filmkorn scharf."],
+    ["Etwas unbelichteten Film mit aufnehmen", "Lass einen schmalen Streifen des klaren Filmrands im Bild. Er dient später als Referenz. Belichte so, dass dieser helle Rand im RAW noch nicht ausfrisst."],
+    ["Das RAW direkt öffnen", "Ziehe die Datei in Mimizan. Kehre die Tonwerte vorher nicht um. Mimizan belichtet das virtuelle Papier durch dein Negativ: Wo mehr Licht durchkommt, wird der Abzug dunkler."],
+]
+note = ["Vor der ganzen Rolle ein Bild prüfen", "Kontrolliere an Schrift oder einem vertrauten Motiv, ob die Aufnahme seitenrichtig ist. Mimizan 0.99.42 kann drehen, aber nicht spiegeln. Wende bei Bedarf den Film und fotografiere ihn erneut."]
+
+[negative]
+title = "Das Negativ entwickeln"
+intro = "Öffne mit 1 den Bereich Negative und klappe Development auf."
+caption = "Schwarzweissfilm, gescannt mit einem Plustek OpticFilm 8100. Der dunkle Rand oben gehört zum Scan."
+steps = [
+    ["Film wählen", "Wähle bei film negative für Schwarzweissfilm black-and-white, für Farbnegative colour."],
+    ["Filmbasis messen", "Bei Farbnegativen gleicht die Automatik die orange Maske aus. Zum Nachmessen klicke auf base, dann auf den klaren Filmrand."],
+    ["Apply drücken", "Mimizan stellt Kontrast und Zeit ein. Für Farbe wählst du im Enlarger Plate. Nach dem Zuschneiden misst du mit measure neu."],
+]
+note = ["Zurück zur Digitalkamera", "Die Filmart bleibt für weitere Aufnahmen der Rolle aktiv. Wenn du eine normale Digitalaufnahme öffnest, prüfe film negative. Stelle es bei Bedarf wieder auf no und drücke Apply."]
+
+[crop]
+title = "Den Ausschnitt bestimmen"
+intro = "Der abgedunkelte Teil ausserhalb des Rahmens fällt beim Export weg."
+caption = "Entwurf   /   8 × 10 im Querformat"
+steps = [
+    ["Crop öffnen und bei Bedarf geraderichten", "Wähle Straighten und ziehe eine Linie am Horizont oder an einer senkrechten Hauskante entlang. Das Bild richtet sich danach aus."],
+    ["Den Rahmen setzen", "Wähle unter Sheet ein Seitenverhältnis. Ziehe an einer Ecke, um den Rahmen zu verkleinern. Ziehe im Rahmen, um ihn zu verschieben."],
+    ["Den Ausschnitt übernehmen", "Klicke auf Apply crop oder drücke Enter. Esc verwirft den Entwurf."],
+]
+note = ["8 × 10 ist hier eine Form, keine Bestellung", "Der Rahmen legt das Verhältnis der Seiten fest, noch nicht die Grösse des Papiers. Stelle das Blatt später unter Print ein. Nach dem Geraderichten lohnt sich ein Blick auf alle vier Ecken."]
+
+[dodge]
+title = "Licht an einer Stelle ändern"
+intro = "Abwedeln macht einen Teil des Abzugs heller. Nachbelichten macht ihn dunkler."
+controls = [
+    ["Form", "Ziehe an einem runden Punkt, um das Oval deiner Bildstelle anzupassen."],
+    ["Belichtung", "Ziehe die Zahl in der Mitte nach oben oder unten. Plus macht dunkler, Minus heller."],
+    ["Übergang", "Ziehe am kleinen Quadrat. Je breiter die weiche Zone, desto weniger fällt der Rand auf."],
+]
+heading = "Übung: Eine helle Ecke zurücknehmen"
+steps = [
+    ["Zuerst die Form einstellen", "Wähle Dodge & burn, dann Hand und Shape. «Brush» ist nur die Überschrift. Probiere +0,25 mit both. Im Modus Shape ändert sich das Bild noch nicht."],
+    ["Dann die Stelle nachbelichten", "Wähle Paint oder drücke Enter. Streiche kurz über die helle Ecke. Nimm die Hand weg und schau auf das ganze Bild. Zieht die Ecke noch immer den Blick an?"],
+    ["Die Wirkung prüfen", "Strg+Z nimmt den letzten Strich zurück. Esc bringt dich zu Shape, noch einmal Esc beendet das Werkzeug. Für einen geraden Übergang kannst du statt Hand die Option Card wählen."],
+]
+note = ["Wann hilft Abwedeln?", "Ist zum Beispiel ein Gesicht im Schatten zu dunkel, probiere einen kleinen negativen Wert. Bleibt die ganze Aufnahme zu dunkel, verwende besser den Graukeil im Enlarger."]
+
+[spotting]
+title = "Staub und Kratzer entfernen"
+intro = "Mit Spotting bestimmst du die Stelle. Mimizan nutzt die Struktur aus der Nachbarschaft."
+instructions = "Zoome zuerst mit dem Mausrad ins Bild. Schalte dann Spotting ein. Halte die Leertaste gedrückt und ziehe, um die nächste Stelle zu suchen."
+ring = "Der Ring ist hier zur Illustration sehr gross eingestellt (103 px)."
+left = "Vorher   /   Heller Punkt im Himmel"
+right = "Nachher   /   Ein Klick mit 14 px"
+caption = "Stark vergrössert: derselbe Ausschnitt des Filmscans von Seite 9, jeweils 44 × 26 Bildpunkte."
+steps = [
+    ["Den Ring knapp anpassen", "Halte Shift gedrückt und drehe am Mausrad, bis der Ring den Fleck samt Saum knapp umfasst. Bei 14 bis 42 px (Standard: 24 px) nutzt ein einzelner Klick den 28C-Pinsel."],
+    ["Punkt oder Linie?", "Klicke einmal in die Mitte eines Staubkorns. Ziehe bei einem Haar oder einem feinen Kratzer den Ring an der Spur entlang. Arbeite an Kanten in kurzen Abschnitten."],
+    ["Kontrollieren und korrigieren", "Show spots zeigt die bearbeiteten Stellen. Mit Alt und Klick entfernst du eine Reparatur. Zum Ändern der Grösse kannst du mit neuem Durchmesser auf denselben Pixel klicken."],
+]
+note = ["Bei einem digitalen Foto", "Auch einen einzelnen hellen Sensorpunkt kannst du so entfernen. Prüfe vorher, ob es wirklich ein Fehler ist. Ein Reflex im Auge oder ein Stern ist schnell mit einem defekten Pixel verwechselt."]
+
+[printing]
+title = "Ein Blatt für den Druck vorbereiten"
+intro = "Beispiel: Du möchtest ein Foto im Querformat auf einem A3-Blatt mit weissem Rand."
+steps = [
+    ["Blattgrösse", "Öffne Print mit 3. Wähle cm und aktiviere free. Gib für A3 die Seiten 42 und 29,7 cm ein. Ohne free folgt die zweite Seite dem Bildverhältnis."],
+    ["Auflösung und Rand", "Nimm die vom Labor verlangte Auflösung, etwa 300 dpi. Stelle border auf 10 mm und black auf 0 mm. So erhältst du einen weissen Rand ohne schwarze Linie um das Foto."],
+    ["Druckdetail", "Ziehe im kleinen Bild, bis du ein feines Detail siehst. Vergleiche high-pass aus und ein. Wenn Kanten helle Säume bekommen, reduziere amount."],
+]
+caption = "Ausgangsstellung ohne Rand."
+question = "Warum ist der Rand nicht überall gleich?"
+answer = "Ein Foto im Verhältnis 3:2 ist etwas breiter als A3. Mimizan passt es vollständig auf das Blatt ein. Bei 10 mm Mindestrand bleiben oben und unten etwa 15 mm Weiss. Für gleich breite Ränder muss der Ausschnitt zur Fläche innerhalb des Rands passen."
+note = ["Nicht mit dem Bildschirmzoom verwechseln", "Die Schaltfläche 1:1 unter size setzt das Blatt auf die Bildpixel zurück, ohne Skalierung und ohne Rand. A3 mit 300 dpi ergibt dagegen rund 4961 × 3508 Pixel für das ganze Blatt."]
+
+[export]
+title = "Die fertige Datei exportieren"
+intro = "Print erzeugt eine Bilddatei, die du an ein Fotolabor schicken kannst."
+left = "Oben: Dateityp und Farbraum."
+right = "Unten: der orange Exportknopf."
+heading = "Welches Format brauche ich?"
+formats = [
+    ["JPEG", "Weitergeben oder bestellen", "Kompakt und fast überall lesbar. Für einen ersten Farbabzug ist JPEG mit sRGB ein guter Ausgangspunkt."],
+    ["TIFF 8 bit", "Wenn das Labor 8 Bit verlangt", "Eine grössere Datei ohne JPEG-Kompression. Frage beim Labor nach dem gewünschten Farbprofil."],
+    ["TIFF 16 bit", "Archiv oder weitere Bearbeitung", "Bewahrt die feinsten Tonwertabstufungen. Die Datei braucht mehr Platz und nicht jedes Labor nimmt sie an."],
+]
+steps = [
+    ["Die Vorgaben einstellen", "Wähle oben unter file dein Format. Für Schwarzweiss ist grey eine Graustufendatei. Verlangt der Anbieter RGB, wähle die RGB-Ausgabe. Der Abzug bleibt schwarzweiss."],
+    ["Export anklicken und einen neuen Dateinamen wählen", "Zum Beispiel Heide_A3.jpg. Verwende den orangefarbenen Knopf Export, nicht Negative… darunter. Öffne die gespeicherte Datei zur Kontrolle."],
+    ["Im Bestellfenster des Labors nachsehen", "Prüfe Format und Rand. Wenn du den fertigen Abzug genau so behalten möchtest, deaktiviere automatische Bildoptimierung und zusätzlichen Beschnitt."],
+]
+note = ["Was du aufbewahren solltest", "Das exportierte Bild enthält ein Farbprofil. Zum späteren Ändern von Zuschnitt, Retusche oder Belichtung öffnest du wieder das RAW mit seinem Rezept. Bewahre beides zusätzlich zur Druckdatei auf."]
+
+[batch]
+title = "Eine Serie entwickeln"
+intro = "Gleiches Licht, gleiche Rolle? Übertrage die Einstellungen eines Bildes auf die anderen."
+confirm = "Vor dem Bestätigen"
+example = "Im Beispiel ist «01 Heath.CR2» die Vorlage. Prüfe den Namen und die Zahl der Zielbilder. Cancel bricht ab."
+steps = [
+    ["Das Vorbild kopieren", "Öffne deine beste Aufnahme, entwickle sie und drücke C ohne Strg. Mimizan merkt sich unter anderem Filter, Kontrast, Belichtungszeit und Lampen."],
+    ["Auf die Auswahl übertragen", "Drücke G, markiere die Zielbilder und drücke V. Wenn du nur einzelne Einstellungen übernehmen möchtest, nimm Shift+V. Bestätige mit Paste look."],
+    ["Die Bilder einzeln prüfen", "Der Zuschnitt, die Staubretusche und die lokalen Belichtungen bleiben bei jedem Bild. Prüfe die hellste und die dunkelste Aufnahme, bevor du die ganze Serie exportierst."],
+]
+individual = "Eine Datei pro Bild"
+instructions = "Klicke im Kontaktbogen auf Export… und wähle JPEG oder TIFF. Gib unter Subfolder den Zielordner an. Limit long edge begrenzt die lange Seite für kleinere Kopien. Vorhandene Dateien werden übersprungen."
+caption = "Im Dialog ist JPEG aktiv. «Contact sheet · JPEG» würde stattdessen einen einzigen Bogen erzeugen."
+note = ["Das Einfügen schreibt Rezepte", "Im Kontaktbogen nimmt Strg+Z die letzte Serienübertragung dieser Sitzung zurück. Inzwischen geänderte Dateien bleiben unberührt. Probiere den Ablauf zuerst mit zwei Aufnahmen."]
+
+[shortcuts]
+title = "Die wichtigsten Tastenkürzel"
+intro = "Auf dem Mac verwendest du Cmd statt Strg. Shift ist die Umschalttaste."
+darkroom = "In der Dunkelkammer"
+darkroom_keys = [
+    ["B   /   G", "Filmstreifen einblenden oder Kontaktbogen öffnen"],
+    ["1   /   2   /   3", "Negative, Enlarger oder Print ein- und ausblenden"],
+    ["Tab   /   F1", "Alle Bereiche umschalten oder Kurzhilfe anzeigen"],
+    ["P", "Monochrome und Plate wechseln, sofern verfügbar"],
+    ["Strg+Z   /   Strg+Shift+Z", "Bearbeitung zurücknehmen oder wiederholen"],
+    ["C   /   V", "Entwicklung kopieren oder einfügen, jeweils ohne Strg"],
+]
+tools = "Im Bild und an den Werkzeugen"
+tools_keys = [
+    ["Mausrad", "Im Bild zoomen; über dem Graukeil Kontrast ändern"],
+    ["Doppelklick ins Bild", "Zwischen Gesamtansicht und 1:1 wechseln, ohne Spotting"],
+    ["Enter   /   Esc", "Bei Crop: übernehmen oder abbrechen"],
+    ["Enter   /   Esc", "Bei Dodge & burn: malen oder zurück zur Pinselform"],
+    ["Shift + Mausrad", "Bei Spotting: Durchmesser ändern"],
+    ["Alt + Klick", "Bei Spotting: eine Reparatur entfernen"],
+]
+contact = "Im Kontaktbogen"
+contact_keys = [
+    ["G   /   Enter", "Zurück zur Dunkelkammer oder ein gewähltes Bild öffnen"],
+    ["P   /   1 bis 5   /   0", "Favorit umschalten, Sterne setzen oder Sterne entfernen"],
+    ["Strg+A   /   Esc", "Alle Treffer auswählen oder die Auswahl aufheben"],
+    ["Strg + Mausrad", "Grösse der Miniaturen ändern"],
+    ["Shift+V", "Festlegen, welche Einstellungen eingefügt werden"],
+    ["Strg+Z", "Die letzte Serienübertragung der Sitzung zurücknehmen"],
+]
+note = ["Eine Taste, zwei Bedeutungen", "P macht in der Dunkelkammer aus einem Farbbild einen Schwarzweissabzug. Im Kontaktbogen setzt es einen roten Kreis. Falls eine Taste nicht reagiert, klicke zuerst aus dem Such- oder Zahlenfeld heraus."]
+
+[help]
+title = "Wenn etwas nicht klappt"
+intro = "Prüfe zuerst, in welcher Ansicht du bist und welches Werkzeug gerade aktiv ist."
+question = "Wo bin ich?"
+caption = "Die obere Leiste der Dunkelkammer."
+items = [
+    ["Ich sehe keine Regler mehr.", "Im Kontaktbogen bringt G dich zurück. In der Dunkelkammer blendet Tab die drei Bereiche ein oder aus. Drücke 2 für den Vergrösserer, 3 für den Druck."],
+    ["Meine Fuji-Datei heisst plötzlich DNG.", "Beim ersten Öffnen eines X-Trans-RAF rechnet Mimizan länger. Es speichert daneben ein verlustfreies 16-Bit-DNG. Ein erkanntes Paar erscheint nur einmal. Halte die Maus über das DNG, um den RAF-Namen zu sehen. Das Original bleibt erhalten."],
+    ["Die Vorschauen fangen wieder an.", "Der Zähler gilt für die sichtbaren Bilder. Wenn du weiterblätterst, kommen neue dazu. Stop bricht die Berechnung ab. Bei einem Fehler zeigt die Maus über dem Bild den Grund. Versuche es danach mit Retry."],
+    ["Ein Kamerabild sieht wie ein Negativ aus.", "Im Kontaktbogen prüfst du den Schalter negative. In der Dunkelkammer prüfst du unter Negative und Development, ob film negative auf no steht. Bestätige eine Änderung mit Apply."],
+    ["Der Export wartet nach der Retusche.", "Mimizan wartet auf die letzte Reparatur. Wird ein Fehler angezeigt, wähle in Spotting die Option Retry oder nimm den letzten Strich mit Strg+Z zurück. Exportiere danach erneut."],
+]
+note = ["Zwei Dateien mit demselben Namen?", "Ein fremdes DNG oder ein nicht eindeutig erkanntes Paar darf getrennt erscheinen. Lösche deshalb weder das RAF noch das DNG. Das bestätigte Paar verwendet ein gemeinsames Rezept."]
+
+[settings]
+title = "Einstellungen sicher prüfen"
+intro = "Diese Schritte sind optional. Probiere immer nur eine Änderung und behalte die Sicherung."
+photo = "Betrifft es nur ein Foto?"
+steps = [
+    ["Mimizan schliessen", "Speichere zuerst deine Arbeit. Öffne dann im Dateimanager den Ordner mit dem RAW. Lass dir die vollständigen Dateinamen einschliesslich der Endungen anzeigen."],
+    ["Nur das Rezept umbenennen", "Hänge an das passende Rezept .bak an. Wähle einen noch freien Namen. Das RAW, ein mögliches DNG und fertige Abzüge bleiben unberührt."],
+]
+original = "Bisher"
+backup = "Sicherung"
+reopen = ["Bild neu öffnen", "Ohne das Rezept fehlen deine bisherigen Bearbeitungen in der Ansicht. Prüfe, ob der Fehler noch auftritt. Stelle danach die Sicherung wie unten beschrieben wieder her."]
+app = "Betrifft es das ganze Programm?"
+instructions = "Teste getrennt davon die Programmeinstellungen. Beende Mimizan und benenne gui.json vorübergehend in gui.json.bak um. Dabei können auch Favoriten und Sterne vorübergehend fehlen. Die üblichen Speicherorte sind:"
+platforms = "Linux und macOS"
+caption = "Bei Store-Versionen kann die Datei im eigenen Datenbereich der App liegen."
+report = "Fehler auf GitHub melden   ›"
+details = "Nenne Version, Betriebssystem, Schritte, erwartetes und tatsächliches Ergebnis. Schreibe dazu, ob der Test geholfen hat und welche Datei du umbenannt hast."
+note = ["So holst du deine Bearbeitung zurück", "Schliesse Mimizan. Benenne eine inzwischen neu angelegte Datei zuerst anders, damit du sie nicht überschreibst. Entferne erst dann das angehängte .bak von deiner Sicherung und öffne das Bild erneut."]
+
+[checklist]
+label = "ZUM MITNEHMEN"
+title = "Mein erster Abzug"
+intro = "Prüfe vor der Bestellung jeden Punkt. Ein Klick bringt dich zur passenden Seite."
+items = [
+    "Kamera-RAW oder Filmnegativ richtig eingestellt?",
+    "Helligkeit und Kontrast am ganzen Bild beurteilt?",
+    "Horizont, Ausrichtung und Bildränder kontrolliert?",
+    "Staubstellen bei hoher Vergrösserung geprüft?",
+    "Blattgrösse, Rand, Auflösung und Schärfung passend?",
+    "Dateityp und Farbprofil mit dem Labor abgestimmt?",
+    "Exportierte Datei geöffnet und das Rezept gesichert?",
+]
+credit = "Digitale Dunkelkammer von Dragan Bojovic   ·   Desktop 0.99.42"
+sources = "Titelbild: «Heather in the morning mist», andabata, CC0. Filmbeispiel: «Shelter», Plustek OpticFilm 8100, CC0. Die Abbildungen zeigen Mimizan Lab und Ausschnitte seiner Abzüge. Menüs und Dateipfade können je nach System abweichen."

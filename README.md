@@ -6,7 +6,8 @@ The name comes from the beach where I had the idea. I’m an analog photographer
 
 [Download for Linux, Windows or macOS](#get-it) · [Film negatives](#developing-film-negatives) · [Contact sheet](#the-contact-sheet) · [How it works](#how-it-works)
 
-**[Vom RAW zum Abzug – bebildertes Handbuch für Einsteiger (Deutsch · PDF, 20 Seiten)](docs/Mimizan-Lab-Handbuch-DE.pdf)**
+**[From RAW to Print](docs/Mimizan-Lab-Handbook-EN.pdf)** — Illustrated beginner’s handbook (English · PDF, 20 pages)<br>
+**[Vom RAW zum Abzug](docs/Mimizan-Lab-Handbuch-DE.pdf)** — Bebildertes Handbuch für Einsteiger (Deutsch · PDF, 20 Seiten)
 
 > [!NOTE]
 > **Mimizan Lab now has all the tools I wanted in my darkroom.** From here on, I’m concentrating on making them faster and more reliable, and on fixing bugs.

@@ -1,8 +1,14 @@
-# Vom RAW zum Abzug
+# From RAW to Print · Vom RAW zum Abzug
 
-[Handbuch für Einsteiger herunterladen](../Mimizan-Lab-Handbuch-DE.pdf) · Mimizan Lab Desktop 0.99.42
+[English handbook](../Mimizan-Lab-Handbook-EN.pdf) · [Deutsches Handbuch](../Mimizan-Lab-Handbuch-DE.pdf) · Mimizan Lab Desktop 0.99.42
 
-## Das PDF neu erstellen
+## Building the PDFs · PDFs neu erstellen
+
+From the repository root on Linux, use Python 3.12, Fontconfig (`fc-match`)
+and the TrueType fonts Inter (Regular and Bold) and Liberation Serif (Regular
+and Italic). Each build replaces only the selected PDF. The default is German.
+Edit the text in `en.toml` or `de.toml`. The layout and images are shared.
+No RAW files or Mimizan installation are needed.
 
 Benötigt werden Python 3.12, Fontconfig (`fc-match`) sowie die TrueType-Schriften
 Inter (Regular und Bold) und Liberation Serif (Regular und Italic). Im Stammordner
@@ -11,12 +17,14 @@ des Projekts unter Linux:
 ```sh
 python3 -m venv /tmp/mimizan-handbuch
 /tmp/mimizan-handbuch/bin/python -m pip install Pillow==13.0.0 reportlab==5.2.0
-/tmp/mimizan-handbuch/bin/python docs/handbuch/build.py
+/tmp/mimizan-handbuch/bin/python docs/handbuch/build.py en
+/tmp/mimizan-handbuch/bin/python docs/handbuch/build.py de
 ```
 
-Das Skript ersetzt `docs/Mimizan-Lab-Handbuch-DE.pdf`. Es braucht weder das
-Programm noch die RAW-Dateien. Texte, Seitenfolge und Pfeilpositionen stehen
-in `build.py`, die Satzfunktionen in `layout.py`. Alle Masse sind in Punkten
+Das Skript ersetzt nur das gewählte PDF (ohne Angabe: Deutsch). Es braucht
+weder das Programm noch die RAW-Dateien. Die Texte stehen in `de.toml` und
+`en.toml`, die gemeinsame Seitenfolge und die Pfeilpositionen in `build.py`,
+die Satzfunktionen in `layout.py`. Alle Masse sind in Punkten
 ab der linken oberen Ecke angegeben. Die Ausschnitte der drei `docs/gui-*.png`
 beziehen sich auf ein Fenster von 1024 × 640 logischen Pixeln.
 

@@ -15,7 +15,6 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
 HERE = Path(__file__).resolve().parent
-PDF = HERE.parent / "Mimizan-Lab-Handbuch-DE.pdf"
 W, H = A4
 L, R = 44, W - 44
 FULL = R - L
@@ -48,13 +47,15 @@ def width(s, size, face):
 
 
 class Book:
-    def __init__(self):
+    def __init__(self, pdf, language, labels):
         rl_config.useA85 = False  # Keep JPEG data binary instead of expanding it to ASCII.
         fonts()
-        self.c = Canvas(str(PDF), pagesize=A4, invariant=True, pageCompression=True, lang="de-CH")
-        self.c.setTitle("Mimizan Lab | Vom RAW zum Abzug")
+        self.language = language
+        self.labels = labels
+        self.c = Canvas(str(pdf), pagesize=A4, invariant=True, pageCompression=True, lang=language)
+        self.c.setTitle(f'Mimizan Lab | {labels["title"]}')
         self.c.setAuthor("Mimizan Lab")
-        self.c.setSubject("Handbuch für Einsteiger · Desktop 0.99.42")
+        self.c.setSubject(f'{labels["audience"]} · Desktop 0.99.42')
         self.c.showOutline()
         self.n = 0
         self.used = set()
@@ -107,7 +108,7 @@ class Book:
         if self.n == 1:
             return
         self.rect(L, 31, 8, 8, GOLD)
-        self.text(L + 15, 39, "MIMIZAN LAB    /    HANDBUCH", 9, "Bold")
+        self.text(L + 15, 39, self.labels["header"], 9, "Bold")
         self.text(R, 39, label, 9, "Bold", RUST, "right")
         self.line(L, 49, R, 49)
         self.text(L, 85, title, 31, "Serif")
@@ -115,9 +116,9 @@ class Book:
         if intro:
             assert self.para(L, 108, intro, size=13.5, leading=16, face="Italic", color=GREY) <= 124
         self.line(L, 793, R, 793)
-        self.text(L, 811, "Inhalt" if self.n > 2 else "Titelseite", 9, "Bold", TEAL)
+        self.text(L, 811, self.labels["contents" if self.n > 2 else "cover"], 9, "Bold", TEAL)
         self.link(L, 795, 55, 22, 2 if self.n > 2 else 1)
-        self.text(W / 2, 811, chapter or "Vom RAW zum Abzug", 9, "Sans", GREY, "center")
+        self.text(W / 2, 811, chapter or self.labels["title"], 9, "Sans", GREY, "center")
         self.text(R, 811, f"{self.n:02}", 10, "Bold", align="right")
 
     def picture(self, name, x, y, w=FULL, h=None, crop=None):
