@@ -122,7 +122,7 @@ steps = [
     ["Include a little unexposed film", "Leave a narrow strip of clear film in the frame as a reference. Set the exposure so the camera still records detail in this bright edge without clipping the highlights."],
     ["Open the RAW file directly", "Drag the file into Mimizan without inverting it first. Mimizan exposes the paper through your negative. Where the film lets more light through, the print gets darker."],
 ]
-note = ["Check one frame before copying the whole roll", "Look for lettering or a familiar landmark to check that the picture is the right way round. Mimizan 0.99.42 can rotate a picture but cannot mirror it. If necessary, turn the film over and photograph it again."]
+note = ["Check one frame before copying the whole roll", "Look for lettering or a familiar landmark to check that the picture is the right way round. Mimizan 0.99.43 can rotate a picture but cannot mirror it. If necessary, turn the film over and photograph it again."]
 
 [negative]
 title = "Developing the negative"
@@ -301,5 +301,5 @@ items = [
     "Does the lab accept this file type and colour profile?",
     "Have I opened the exported picture and backed up the recipe?",
 ]
-credit = "A digital darkroom by Dragan Bojovic   ·   Desktop 0.99.42"
+credit = "A digital darkroom by Dragan Bojovic   ·   Desktop 0.99.43"
 sources = "Cover: “Heather in the morning mist”, andabata, CC0. Film example: “Shelter”, Plustek OpticFilm 8100, CC0. The illustrations show Mimizan Lab and details of its prints. Menus and file locations may vary by system."

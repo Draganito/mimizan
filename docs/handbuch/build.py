@@ -25,7 +25,7 @@ def cover(b, texts):
     b.page("", t["title"])
     b.rect(L, 43, 12, 12, GOLD)
     b.text(L + 21, 54, "MIMIZAN LAB", 14, "Bold")
-    b.text(R, 54, "DESKTOP     /     0.99.42", 10, "Bold", GREY, "right")
+    b.text(R, 54, "DESKTOP     /     0.99.43", 10, "Bold", GREY, "right")
     b.line(L, 71, R, 71, INK)
     b.text(L - 2, 143, t["title"], 53, "Serif")
     b.text(L, 177, t["subtitle"], 20, "Italic")

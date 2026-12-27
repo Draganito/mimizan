@@ -122,7 +122,7 @@ steps = [
     ["Etwas unbelichteten Film mit aufnehmen", "Lass einen schmalen Streifen des klaren Filmrands im Bild. Er dient später als Referenz. Belichte so, dass dieser helle Rand im RAW noch nicht ausfrisst."],
     ["Das RAW direkt öffnen", "Ziehe die Datei in Mimizan. Kehre die Tonwerte vorher nicht um. Mimizan belichtet das virtuelle Papier durch dein Negativ: Wo mehr Licht durchkommt, wird der Abzug dunkler."],
 ]
-note = ["Vor der ganzen Rolle ein Bild prüfen", "Kontrolliere an Schrift oder einem vertrauten Motiv, ob die Aufnahme seitenrichtig ist. Mimizan 0.99.42 kann drehen, aber nicht spiegeln. Wende bei Bedarf den Film und fotografiere ihn erneut."]
+note = ["Vor der ganzen Rolle ein Bild prüfen", "Kontrolliere an Schrift oder einem vertrauten Motiv, ob die Aufnahme seitenrichtig ist. Mimizan 0.99.43 kann drehen, aber nicht spiegeln. Wende bei Bedarf den Film und fotografiere ihn erneut."]
 
 [negative]
 title = "Das Negativ entwickeln"
@@ -301,5 +301,5 @@ items = [
     "Dateityp und Farbprofil mit dem Labor abgestimmt?",
     "Exportierte Datei geöffnet und das Rezept gesichert?",
 ]
-credit = "Digitale Dunkelkammer von Dragan Bojovic   ·   Desktop 0.99.42"
+credit = "Digitale Dunkelkammer von Dragan Bojovic   ·   Desktop 0.99.43"
 sources = "Titelbild: «Heather in the morning mist», andabata, CC0. Filmbeispiel: «Shelter», Plustek OpticFilm 8100, CC0. Die Abbildungen zeigen Mimizan Lab und Ausschnitte seiner Abzüge. Menüs und Dateipfade können je nach System abweichen."

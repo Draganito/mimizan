@@ -1,6 +1,6 @@
 # From RAW to Print · Vom RAW zum Abzug
 
-[English handbook](../Mimizan-Lab-Handbook-EN.pdf) · [Deutsches Handbuch](../Mimizan-Lab-Handbuch-DE.pdf) · Mimizan Lab Desktop 0.99.42
+[English handbook](../Mimizan-Lab-Handbook-EN.pdf) · [Deutsches Handbuch](../Mimizan-Lab-Handbuch-DE.pdf) · Mimizan Lab Desktop 0.99.43
 
 ## Building the PDFs · PDFs neu erstellen
 
