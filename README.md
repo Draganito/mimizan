@@ -47,6 +47,8 @@ Clicking the same pixel again does not build up a correction. To change the size
 
 The brush looks for nearby texture and follows lines visible on both sides of the repair. It can match grain and colour, but it can’t recover unique detail hidden by the dust.
 
+Export waits for the last stroke. If a repair fails, Mimizan stops before writing the print. Choose *Retry* in Spotting or undo the stroke, then export again.
+
 Existing recipes do not switch to 28C when you reopen them. To redo an old spot with the new brush, remove it and click again. Once you save a new click, open that recipe with a version that supports 28C. Older versions, including 0.99.38, cannot read the new click marker.
 
 In *Print*, set the size and resolution, choose the width of the white border and black film edge, and decide whether to sharpen the print. Export an 8-bit or 16-bit TIFF for the lab, or a JPEG. Both formats include the ICC profile.
@@ -55,7 +57,7 @@ In *Print*, set the size and resolution, choose the width of the white border an
 
 Press **G** or choose *Contact sheet* on the film strip to see the whole folder. Double-click a frame to develop it, or press **G** again to return to the darkroom.
 
-Click a folder above the pictures to open it, or choose *Up one level* to go back to its parent. Click *Folders* to fold the row away. Folders are never selected or printed with the pictures.
+Click a folder above the pictures to open it, or choose *Up one level* to go back to its parent. Click *Folders* to fold the row away. Folders are never selected or printed with the pictures. While a folder is being read, the film strip and arrow keys won’t open a picture from the previous folder. If the read fails, you can use the previous folder again.
 
 At first you see the quick thumbnails from the strip. Turn on *Print previews* to see small prints of the visible frames, one at a time. Mimizan uses their saved recipes and your current edits for the open picture. The switch changes only the screen, not the export.
 
@@ -67,7 +69,7 @@ For these previews and the JPEG contact sheet, Mimizan groups sensor samples by 
 
 - **Find.** Search by filename, camera, date or exposure. An amber dot means a recipe is saved. Film filters use the saved development settings rather than guessing from the RAW file.
 - **Mark.** Press **P** to circle a pick in red, **1–5** to give stars and **0** to clear them. Mimizan keeps these marks in its settings, separate from the recipes.
-- **Select.** Shift-click for a range, or Ctrl-click (Cmd-click on Mac) to add or remove a frame. **Ctrl+A** or **Cmd+A** selects only the current matches. Filtering a frame out also removes it from the selection.
+- **Select.** Shift-click for a range, or Ctrl-click (Cmd-click on Mac) to add or remove a frame. **Ctrl+A** or **Cmd+A** selects only the current matches. While a filter is being checked, *pending* frames return to your selection only if they match. They aren’t printed, marked or edited while pending. *Clear* also clears pending selections.
 - **Compare.** Select two to four frames and choose *Compare* to zoom and move the prints together.
 - **Export.** Save the selection as individual JPEGs or TIFFs, or choose *Contact sheet · JPEG* for one sheet with filenames, in the order you see. The sheet is 2480 pixels wide at 300 dpi. With six frames across, each print fits in 374 × 374 pixels. Choose a subfolder and an optional prefix. Existing files are skipped.
 
@@ -76,6 +78,8 @@ For these previews and the JPEG contact sheet, Mimizan groups sensor samples by 
 When you have one print the way you want it, press **C** to copy the look, filter, grade, time and lamp settings. Press **V** to paste them onto another picture, or select several frames in the contact sheet and press **V**. Confirm to write the recipes. The source is skipped even with *Select all*, and each frame keeps its own crop, spotting, dodging and burning.
 
 Use **Shift+V** to choose which settings to copy. For the same film under the same scanning light, you can also carry over a measured film base. In the contact sheet, **Ctrl+Z** or **Cmd+Z** undoes the last batch paste in this session, leaving files changed since then alone.
+
+An original Fuji RAF and its confirmed Mimizan DNG share one recipe. You can paste a look before conversion and undo it afterwards. If you stop an undo partway through, use the same command again to continue with the remaining frames.
 
 ## Medium Reality
 
