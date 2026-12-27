@@ -631,6 +631,7 @@ fn peak_held_after_redevelopment(held: bool, at_measured: bool) -> bool {
 /// are, and the resample of a straighten.
 #[derive(Clone, PartialEq)]
 struct PeakRead {
+    session: u64,
     weights: Weights,
     orientation: u16,
     place: f64,
@@ -1194,11 +1195,8 @@ pub struct App {
     peak_held: bool,
     /// Start one measurement on the next frame. Cleared when it starts.
     peak_arm: bool,
-    /// The measurement in flight. A new file or a loaded recipe drops it.
-    peak_measure: Option<PeakMeasure>,
-    /// What `peak_measure` reads. A reset compares it with the development
-    /// the reset leaves, and does not start another when they agree.
-    peak_read: Option<PeakRead>,
+    /// The measurement in flight and the exact print it is reading.
+    peak_measure: Option<(PeakRead, PeakMeasure)>,
     /// Radius and amount Peak measured on this negative, in negative pixels.
     /// The fields may have been moved; reset puts these back.
     peak_measured: Option<(f64, f64)>,
@@ -1350,9 +1348,9 @@ pub struct App {
     /// coordinates. It is a spot of the recipe when the button comes up.
     spot_drag: Option<Vec<[f64; 2]>>,
     spotter: Spotter,
-    /// The session (`Session::id`) a change of its spots is being worked
-    /// out on. One at a time: the next starts from what this one leaves.
-    spot_sent: Option<u64>,
+    /// Keep the exact request until we hear back, even on disconnect:
+    /// a failure must not be attributed to a more recent stroke.
+    spot_sent: Option<(u64, Vec<Spot>)>,
     /// A change worked out and not yet laid on the planes: a thread still
     /// reads them.
     spot_plan: Option<SpotPlan>,
@@ -1601,7 +1599,6 @@ impl App {
             peak_held: false,
             peak_arm: false,
             peak_measure: None,
-            peak_read: None,
             peak_measured: None,
             cross_drag: false,
             loupe: Loupe::spawn(ctx.clone()),
@@ -3507,11 +3504,16 @@ impl App {
         self.spot_px.clamp(SPOT_PX_MIN, self.spot_px_limit())
     }
 
-    /// The spots the recipe has are not yet the spots the negative has.
+    fn spots_differ(&self) -> bool {
+        self.session.as_ref().is_some_and(|s| s.spots.list() != self.edit.recipe.spots)
+    }
+
+    fn spots_failed(&self) -> bool {
+        self.spot_refused.as_ref() == Some(&self.edit.recipe.spots) && self.spots_differ()
+    }
+
     fn spots_unsettled(&self) -> bool {
-        let want = &self.edit.recipe.spots;
-        self.session.as_ref().is_some_and(|s| s.spots.list() != &want[..])
-            && self.spot_refused.as_ref() != Some(want)
+        self.spots_differ() && self.spot_refused.as_ref() != Some(&self.edit.recipe.spots)
     }
 
     /// A change of the spots is worked out and waits for the planes.
@@ -3532,7 +3534,16 @@ impl App {
                 self.spot_sent = None;
                 self.spot_plan = Some(plan);
             }
-            SpotPoll::Lost => self.spot_sent = None,
+            SpotPoll::Lost => {
+                if let Some((session, spots)) = self.spot_sent.take() {
+                    self.spot_plan = Some(SpotPlan {
+                        session,
+                        spots,
+                        change: Err("spotting worker stopped".into()),
+                        ms: 0,
+                    });
+                }
+            }
             SpotPoll::Waiting => {}
         }
         let Some(id) = self.session.as_ref().map(|s| s.id) else {
@@ -3557,7 +3568,14 @@ impl App {
             ));
             self.release_save();
         }
-        if let Some(plan) = self.spot_plan.take().filter(|plan| plan.session == id) {
+        if self.spot_refused.as_ref().is_some_and(|spots| *spots != self.edit.recipe.spots) {
+            self.spot_refused = None;
+        }
+        // Undo can overtake the brush even after it returns a plan, while
+        // another reader holds the planes. Never lay or refuse an old edit.
+        if let Some(plan) =
+            self.spot_plan.take().filter(|plan| plan.session == id && plan.spots == self.edit.recipe.spots)
+        {
             let SpotPlan { session, spots, change, ms } = plan;
             match change {
                 Err(e) => {
@@ -3602,7 +3620,7 @@ impl App {
         // A file being written holds the negative until it is whole.
         if self.spot_sent.is_none() && !self.heavy.writing() {
             if let Some(s) = &self.session {
-                self.spot_sent = Some(s.id);
+                self.spot_sent = Some((s.id, self.edit.recipe.spots.clone()));
                 self.spotter
                     .request(SpotRequest { session: Arc::clone(s), spots: self.edit.recipe.spots.clone() });
             }
@@ -4017,6 +4035,15 @@ impl App {
         }
         // The file is the negative as the recipe has it: spots still on
         // their way are taken off first, and the export starts after.
+        if self.spots_failed() {
+            self.busy = None;
+            self.release_save();
+            self.log(format!(
+                "Export stopped: spotting failed. Retry or undo the change before writing {}",
+                path.display()
+            ));
+            return;
+        }
         if self.spots_unsettled() {
             if let Some(s) = &self.session {
                 self.busy = Some("exporting".into());
@@ -4333,7 +4360,7 @@ impl App {
         // another. A fresh file arms its own after this. One that has
         // landed stays.
         let running = self.peak_measure.is_some();
-        let same = running && self.peak_read.as_ref().is_some_and(|was| was == &self.peak_inputs());
+        let same = self.peak_measure.as_ref().is_some_and(|(was, _)| self.peak_current(was));
         if fresh || peak_rearm_after_reset(running, same) {
             self.peak_measure = None;
             self.peak_arm = !fresh
@@ -4782,11 +4809,11 @@ impl App {
                     self.xtrans_ours = xtrans_ours;
                     self.xtrans_mosaic = xtrans_mosaic;
                     self.session = Some(s);
+                    self.spot_refused = None;
                     if fresh {
                         // The panel shows this file's development, not
                         // the one the file before was left with.
                         self.show_development(developed_with);
-                        self.spot_refused = None;
                         self.cross_drag = false;
                         self.sharpen_at = Some([0.5, 0.5]);
                         self.loupe_key = None;
@@ -4939,6 +4966,26 @@ impl App {
             }
             self.shown_generation = r.generation;
             if let Some(msg) = r.failed {
+                if r.generation != self.generation
+                    || !self.session.as_ref().is_some_and(|s| s.id == r.session)
+                {
+                    continue;
+                }
+                if self.shown_picture != self.preview_picture || self.held_dress.is_some() {
+                    // Never leave the previous photograph under the new
+                    // name. Retry must ask for a full picture, not a patch.
+                    self.preview.forget();
+                    self.texture = None;
+                    self.detail_texture = None;
+                    self.detail_rect = None;
+                    self.shown_picture = None;
+                    self.held_dress = None;
+                }
+                if self.screenshot_to.is_some() {
+                    tracing::error!("screenshot: preview failed: {msg}");
+                    self.screenshot_state = 3;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
                 self.log(format!("preview failed: {msg}"));
                 continue;
             }
@@ -5546,7 +5593,13 @@ impl App {
             if n > 0 {
                 toolbar::note(ui, &spots_text(n));
             }
-            if self.spots_unsettled() {
+            if self.spots_failed() {
+                ui.colored_label(crate::paper_strip::AMBER, "Spotting failed");
+                if ui.small_button("Retry").clicked() {
+                    self.spot_refused = None;
+                    ui.ctx().request_repaint();
+                }
+            } else if self.spots_unsettled() {
                 toolbar::pending(ui, "taking off").on_hover_text(
                     "The film around each spot is being read. The picture follows when it is done.",
                 );
@@ -6486,17 +6539,20 @@ impl App {
         }
         let answer = self.card_answer.get_or_insert_with(|| {
             let answer = Arc::new(OnceLock::new());
-            let (told, ctx) = (Arc::clone(&answer), self.ctx.clone());
-            std::thread::spawn(move || {
-                let _ = told.set(mimizan_cli::xtrans_dng::card());
-                ctx.request_repaint();
-            });
+            let told = Arc::clone(&answer);
+            if let Err(e) = crate::worker::background("mimizan-card", &self.ctx, move || {
+                let result = std::panic::catch_unwind(mimizan_cli::xtrans_dng::card)
+                    .unwrap_or_else(|_| Err("graphics card check stopped".into()));
+                let _ = told.set(result);
+            }) {
+                let _ = answer.set(Err(e.to_string()));
+            }
             answer
         });
         let line = match answer.get() {
             None => "Asking the system for its graphics card.".to_owned(),
             Some(Ok(name)) => name.clone(),
-            Some(Err(why)) => format!("No graphics card answers: {why}. The processor does the work."),
+            Some(Err(why)) => format!("Graphics card check failed: {why}."),
         };
         ui.label(RichText::new(line).weak());
     }
@@ -7890,46 +7946,65 @@ impl App {
 
     /// What a measurement started now would read. The size, the rings,
     /// the sharpening and the peak are set aside inside the measurement.
-    fn peak_inputs(&self) -> PeakRead {
-        let recipe = self.print_recipe();
+    fn peak_inputs(&self, session: &Session, recipe: &Recipe) -> PeakRead {
         PeakRead {
+            session: session.id,
             weights: self.weights(),
             orientation: self.export_orientation(),
             place: recipe.place,
-            curve: recipe.curve,
+            curve: recipe.curve.clone(),
             resample: recipe.resample,
             angle: recipe.angle,
             crop: recipe.crop,
-            burns: recipe.burns,
+            burns: recipe.burns.clone(),
         }
     }
 
+    fn peak_current(&self, was: &PeakRead) -> bool {
+        self.session.as_ref().is_some_and(|s| *was == self.peak_inputs(s, &self.print_recipe()))
+    }
+
     fn start_peak_tune(&mut self, ctx: &egui::Context) {
+        if !self.peak_arm || self.busy.is_some() || self.spots_differ() || ctx.input(|i| i.pointer.any_down())
+        {
+            return;
+        }
         let Some(session) = self.session.clone() else { return };
-        let inputs = self.peak_inputs();
-        let mut recipe = self.print_recipe();
-        recipe.sharpen = Sharpen::Off;
-        recipe.peak.on = false;
-        self.peak_read = Some(inputs);
-        self.peak_measure =
-            Some(PeakMeasure::start(ctx.clone(), session, self.weights(), recipe, self.export_orientation()));
+        self.peak_arm = false;
+        let recipe = self.print_recipe();
+        let inputs = self.peak_inputs(&session, &recipe);
+        let measure = PeakMeasure::start(ctx.clone(), session, inputs.weights, recipe, inputs.orientation);
+        self.peak_measure = Some((inputs, measure));
     }
 
     fn poll_peak(&mut self) {
-        let poll = self.peak_measure.as_ref().map(PeakMeasure::poll);
-        match poll {
-            Some(PeakPoll::Ready(result)) => {
+        let Some((inputs, measure)) = &self.peak_measure else { return };
+        // Let the brush have the planes first. A finished result can also
+        // belong to an earlier crop, exposure or mix. Only replace an
+        // interrupted measurement; a settled one stays put during edits.
+        if self.spots_unsettled() {
+            self.peak_measure = None;
+            self.peak_arm = true;
+            return;
+        }
+        match measure.poll() {
+            PeakPoll::Ready(result) => {
+                let current = self.peak_current(inputs);
                 self.peak_measure = None;
+                if !current {
+                    self.peak_arm = true;
+                    return;
+                }
                 self.peak_measured = Some((result.radius, result.amount));
                 if !self.peak_held {
                     self.apply_measured_peak(result.radius, result.amount, result.found);
                 }
             }
-            Some(PeakPoll::Lost) => {
+            PeakPoll::Lost => {
                 self.peak_measure = None;
                 self.log("peak measure failed");
             }
-            Some(PeakPoll::Waiting) | None => {}
+            PeakPoll::Waiting => {}
         }
     }
 
@@ -8081,7 +8156,16 @@ impl App {
         let Some(tex) = self.texture.as_ref().map(|t| t.id()) else {
             let painter = ui.painter_at(stage);
             painter.rect_filled(stage, 0.0, Color32::from_gray(28));
-            if self.session.is_none() {
+            if self.session.is_some()
+                && self.busy.is_none()
+                && self.last_view.is_some()
+                && self.shown_generation == self.generation
+            {
+                let rect = Rect::from_center_size(stage.center(), Vec2::new(140., 28.));
+                if ui.put(rect, egui::Button::new("Retry preview")).clicked() {
+                    self.last_view = None;
+                }
+            } else if self.session.is_none() {
                 painter.text(
                     stage.center(),
                     egui::Align2::CENTER_CENTER,
@@ -9902,12 +9986,7 @@ impl eframe::App for App {
         if self.loupe_open {
             self.request_loupe();
         }
-        if self.peak_arm && self.spot_plan.is_none() {
-            self.peak_arm = false;
-            // Always measure. A saved peak stays in the fields (`peak_held`);
-            // the result is kept beside them so reset can put it back.
-            self.start_peak_tune(&ctx);
-        }
+        self.start_peak_tune(&ctx);
         self.strip_keys(&ctx);
         self.finish_frame(&ctx);
     }
