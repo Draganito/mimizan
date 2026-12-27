@@ -40,6 +40,7 @@ use mimizan_core::print::{self as pr, FileOptions, PrintParams, PrintSource};
 use mimizan_core::recipe::{CropRect, Develop, Recipe, Sharpen};
 use mimizan_core::spot::Spot;
 use mimizan_core::tone::Tone;
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
@@ -49,6 +50,107 @@ use std::time::Instant;
 use tracing::info;
 
 pub(crate) mod sheet;
+
+// Simulate an OS refusing thread creation without exhausting the machine
+// or affecting tests on other threads.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static REFUSE_SPAWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Wake the window *after* the task drops its senders, including on an
+/// unwind. Otherwise a poll during the last repaint can see an empty
+/// channel and sleep through the disconnection.
+pub(crate) fn background(
+    name: &'static str,
+    ctx: &egui::Context,
+    run: impl FnOnce() + Send + 'static,
+) -> std::io::Result<()> {
+    struct Wake(egui::Context);
+    impl Drop for Wake {
+        fn drop(&mut self) {
+            self.0.request_repaint();
+        }
+    }
+    #[cfg(test)]
+    if REFUSE_SPAWN.get() {
+        return Err(std::io::Error::other("thread creation refused"));
+    }
+    let ctx = ctx.clone();
+    thread::Builder::new().name(name.into()).spawn(move || {
+        let _wake = Wake(ctx);
+        run();
+    })?;
+    Ok(())
+}
+
+pub(crate) type Channels<Q, R> = (Sender<Q>, Receiver<R>);
+
+/// A failed start leaves the worker dormant. Only a new request can try
+/// again, never an idle poll. Keep replies and local failures in order
+/// across restarts, including when a send discovers the disconnect first.
+pub(crate) struct Worker<Q, R> {
+    ctx: egui::Context,
+    channels: Option<Channels<Q, R>>,
+    ready: VecDeque<R>,
+}
+
+impl<Q, R> Worker<Q, R> {
+    pub(crate) fn new(ctx: egui::Context, channels: std::io::Result<Channels<Q, R>>) -> Self {
+        let channels = channels.inspect_err(|e| tracing::error!("worker not started: {e}")).ok();
+        Self { ctx, channels, ready: VecDeque::new() }
+    }
+
+    /// Cancellation has nothing to do if there is no worker.
+    pub(crate) fn send_if_running(&self, request: Q) {
+        if let Some((tx, _)) = &self.channels {
+            let _ = tx.send(request);
+        }
+    }
+
+    pub(crate) fn send(
+        &mut self,
+        mut request: Q,
+        start: impl FnOnce(&egui::Context, &mut VecDeque<R>) -> std::io::Result<Channels<Q, R>>,
+        failed: impl FnOnce(Q, String, &mut VecDeque<R>),
+    ) {
+        if let Some((tx, rx)) = &self.channels {
+            match tx.send(request) {
+                Ok(()) => return,
+                Err(e) => request = e.0,
+            }
+            self.ready.extend(rx.try_iter());
+            self.channels = None;
+        }
+        let message = match start(&self.ctx, &mut self.ready) {
+            Ok((tx, rx)) => match tx.send(request) {
+                Ok(()) => {
+                    self.channels = Some((tx, rx));
+                    return;
+                }
+                Err(e) => {
+                    request = e.0;
+                    "worker stopped before receiving the job".to_owned()
+                }
+            },
+            Err(e) => format!("could not start worker: {e}"),
+        };
+        failed(request, message, &mut self.ready);
+        self.ctx.request_repaint();
+    }
+
+    pub(crate) fn poll(&mut self) -> Result<R, TryRecvError> {
+        if let Some(r) = self.ready.pop_front() {
+            return Ok(r);
+        }
+        let (_, rx) = self.channels.as_ref().ok_or(TryRecvError::Empty)?;
+        let result = rx.try_recv();
+        if matches!(result, Err(TryRecvError::Disconnected)) {
+            self.channels = None;
+        }
+        result
+    }
+}
 
 /// What the Development panel has for a file that opens
 /// ([`develop_for_open`]).
@@ -195,26 +297,48 @@ type Queued = (Job, Option<WritingOne>);
 
 /// Handle to the `Heavy` thread; restarted if it ever dies.
 pub struct Heavy {
-    tx: Sender<Queued>,
-    rx: Receiver<Event>,
-    ctx: egui::Context,
+    worker: Worker<Queued, Event>,
+    pending: usize,
     writing: Writing,
+}
+
+/// Each job needs one terminal event, even if its queue was lost. Never
+/// replay a queued export: the worker may already have written the file.
+fn settle_lost_jobs(pending: usize, ready: &mut VecDeque<Event>) {
+    let done = ready.iter().filter(|e| !matches!(e, Event::Status(_))).count();
+    for _ in done..pending {
+        ready.push_back(Event::Failed("open or export worker stopped".into()));
+    }
 }
 
 impl Heavy {
     /// Start the thread.
     pub fn spawn(ctx: egui::Context) -> Self {
-        let (tx, rx) = start_heavy(&ctx);
-        Self { tx, rx, ctx, writing: Writing::default() }
+        let channels = start_heavy(&ctx);
+        Self { worker: Worker::new(ctx, channels), pending: 0, writing: Writing::default() }
     }
 
     /// Queue a job.
     pub fn send(&mut self, job: Job) {
         let writing = job.is_export().then(|| self.writing.begin());
-        if let Err(std::sync::mpsc::SendError(queued)) = self.tx.send((job, writing)) {
-            self.restart();
-            let _ = self.tx.send(queued);
-        }
+        self.worker.send(
+            (job, writing),
+            |ctx, ready| {
+                settle_lost_jobs(self.pending, ready);
+                start_heavy(ctx)
+            },
+            |(job, writing), message, ready| {
+                drop(writing);
+                let path = match &job {
+                    Job::Open { path, .. } | Job::Export { path, .. } | Job::ExportLinear { path, .. } => {
+                        path
+                    }
+                    Job::Redevelop { source, .. } => &source.path,
+                };
+                ready.push_back(Event::Failed(format!("{}: {message}", path.display())));
+            },
+        );
+        self.pending += 1;
     }
 
     /// An export is queued or being written. False again by the time its
@@ -225,50 +349,44 @@ impl Heavy {
 
     /// The next event, if one is waiting.
     pub fn poll(&mut self) -> Option<Event> {
-        match self.rx.try_recv() {
-            Ok(e) => Some(e),
-            Err(TryRecvError::Empty) => None,
+        let event = match self.worker.poll() {
+            Ok(e) => e,
+            Err(TryRecvError::Empty) => return None,
             Err(TryRecvError::Disconnected) => {
-                self.restart();
-                None
+                settle_lost_jobs(self.pending, &mut self.worker.ready);
+                self.worker.ready.pop_front()?
             }
+        };
+        if !matches!(event, Event::Status(_)) {
+            self.pending -= 1;
         }
-    }
-
-    fn restart(&mut self) {
-        tracing::error!("open and export stopped; starting them again");
-        let (tx, rx) = start_heavy(&self.ctx);
-        self.tx = tx;
-        self.rx = rx;
+        Some(event)
     }
 }
 
-fn start_heavy(ctx: &egui::Context) -> (Sender<Queued>, Receiver<Event>) {
+fn start_heavy(ctx: &egui::Context) -> std::io::Result<Channels<Queued, Event>> {
     let (tx, jobs) = channel::<Queued>();
     let (events, rx) = channel::<Event>();
-    let ctx = ctx.clone();
-    thread::Builder::new()
-        .name("mimizan-heavy".into())
-        .spawn(move || {
-            while let Ok((job, writing)) = jobs.recv() {
-                let outcome =
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_heavy(job, &events, &ctx)));
-                let ev = match outcome {
-                    Ok(Ok(ev)) => ev,
-                    Ok(Err(e)) => Event::Failed(format!("{e:#}")),
-                    Err(payload) => Event::Failed(format!("stopped: {}", panic_message(&payload))),
-                };
-                // The file is closed: no longer counted before the UI
-                // hears of it.
-                drop(writing);
-                if events.send(ev).is_err() {
-                    break;
-                }
-                ctx.request_repaint();
+    let window = ctx.clone();
+    background("mimizan-heavy", ctx, move || {
+        while let Ok((job, writing)) = jobs.recv() {
+            let outcome =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_heavy(job, &events, &window)));
+            let ev = match outcome {
+                Ok(Ok(ev)) => ev,
+                Ok(Err(e)) => Event::Failed(format!("{e:#}")),
+                Err(payload) => Event::Failed(format!("stopped: {}", panic_message(&payload))),
+            };
+            // The file is closed: no longer counted before the UI
+            // hears of it.
+            drop(writing);
+            if events.send(ev).is_err() {
+                break;
             }
-        })
-        .expect("spawn heavy worker");
-    (tx, rx)
+            window.request_repaint();
+        }
+    })?;
+    Ok((tx, rx))
 }
 
 fn run_heavy(job: Job, events: &Sender<Event>, ctx: &egui::Context) -> Result<Event> {
@@ -1163,26 +1281,25 @@ impl PeakMeasure {
         let (tx, rx) = channel();
         let stop = Arc::new(AtomicBool::new(false));
         let stop_for_thread = Arc::clone(&stop);
-        thread::Builder::new()
-            .name("mimizan-peak".into())
-            .spawn(move || {
-                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    measure_peak(&session, &weights, recipe, orientation, &stop_for_thread)
-                }));
-                // The session's planes are the memory a let-go was waiting
-                // on. They go before the window is asked to paint.
-                drop(session);
-                match outcome {
-                    Ok(Ok(Some((radius, amount, found)))) => {
-                        let _ = tx.send(PeakMeasured { radius, amount, found });
-                    }
-                    Ok(Ok(None)) => {}
-                    Ok(Err(e)) => tracing::error!("peak measure failed: {e:#}"),
-                    Err(_) => tracing::error!("peak measure stopped"),
+        if let Err(e) = background("mimizan-peak", &ctx, move || {
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                measure_peak(&session, &weights, recipe, orientation, &stop_for_thread)
+            }));
+            // The session's planes are the memory a let-go was waiting
+            // on. They go before the window is asked to paint.
+            drop(session);
+            match outcome {
+                Ok(Ok(Some((radius, amount, found)))) => {
+                    let _ = tx.send(PeakMeasured { radius, amount, found });
                 }
-                ctx.request_repaint();
-            })
-            .expect("spawn peak measure");
+                Ok(Ok(None)) => {}
+                Ok(Err(e)) => tracing::error!("peak measure failed: {e:#}"),
+                Err(_) => tracing::error!("peak measure stopped"),
+            }
+        }) {
+            tracing::error!("peak measure not started: {e}");
+            ctx.request_repaint();
+        }
         Self { rx, stop }
     }
 
@@ -1428,8 +1545,14 @@ pub struct PreviewResult {
     /// Full-resolution histograms of this request, sent after the picture.
     pub histograms: Option<PreviewHistograms>,
     pub ms: u128,
-    /// Set when this request panicked. The picture stays as it was.
+    /// Set when this request failed. The picture stays as it was.
     pub failed: Option<String>,
+}
+
+impl PreviewResult {
+    fn failed(generation: u64, session: u64, ms: u128, message: String) -> Self {
+        Self { generation, session, image: None, detail: None, histograms: None, ms, failed: Some(message) }
+    }
 }
 
 /// A forget carries nothing. The request is moved once along the channel
@@ -1442,9 +1565,7 @@ enum PreviewMsg {
 }
 
 pub struct Preview {
-    tx: Sender<PreviewMsg>,
-    rx: Receiver<PreviewResult>,
-    ctx: egui::Context,
+    worker: Worker<PreviewMsg, PreviewResult>,
     /// The newest generation asked for. The worker reads it between its
     /// stages and drops what no one wants any more.
     latest: Arc<AtomicU64>,
@@ -1453,50 +1574,34 @@ pub struct Preview {
 impl Preview {
     pub fn spawn(ctx: egui::Context) -> Self {
         let latest = Arc::new(AtomicU64::new(0));
-        let (tx, rx) = start_preview(&ctx, Arc::clone(&latest));
-        Self { tx, rx, ctx, latest }
+        let channels = start_preview(&ctx, Arc::clone(&latest));
+        Self { worker: Worker::new(ctx, channels), latest }
     }
 
     pub fn request(&mut self, r: PreviewRequest) {
         self.latest.store(r.generation, Ordering::Relaxed);
-        if let Err(std::sync::mpsc::SendError(msg)) = self.tx.send(PreviewMsg::Request(r)) {
-            self.restart();
-            let _ = self.tx.send(msg);
-        }
+        self.worker.send(
+            PreviewMsg::Request(r),
+            |ctx, _| start_preview(ctx, Arc::clone(&self.latest)),
+            |msg, message, ready| {
+                if let PreviewMsg::Request(r) = msg {
+                    ready.push_back(PreviewResult::failed(r.generation, r.session.id, 0, message));
+                }
+            },
+        );
     }
 
     /// The session was let go. The thread drops what it kept. A picture
     /// it is already painting finishes first. One that has not been
     /// started is not started, and the next picture is taken after that.
     pub fn forget(&mut self) {
-        if self.tx.send(PreviewMsg::Forget).is_err() {
-            // The thread is gone, and the new one keeps nothing.
-            self.restart();
-        }
+        self.worker.send_if_running(PreviewMsg::Forget);
     }
 
     /// All finished results since the last poll, oldest first (an image and
     /// a window may arrive as separate results).
     pub fn poll(&mut self) -> Vec<PreviewResult> {
-        let mut all = Vec::new();
-        loop {
-            match self.rx.try_recv() {
-                Ok(r) => all.push(r),
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    self.restart();
-                    break;
-                }
-            }
-        }
-        all
-    }
-
-    fn restart(&mut self) {
-        tracing::error!("preview stopped; starting it again");
-        let (tx, rx) = start_preview(&self.ctx, Arc::clone(&self.latest));
-        self.tx = tx;
-        self.rx = rx;
+        std::iter::from_fn(|| self.worker.poll().ok()).collect()
     }
 }
 
@@ -1624,45 +1729,39 @@ fn deliver_preview(
 fn start_preview(
     ctx: &egui::Context,
     latest: Arc<AtomicU64>,
-) -> (Sender<PreviewMsg>, Receiver<PreviewResult>) {
+) -> std::io::Result<Channels<PreviewMsg, PreviewResult>> {
     let (tx, reqs) = channel::<PreviewMsg>();
     let (results, rx) = channel::<PreviewResult>();
-    let ctx = ctx.clone();
-    thread::Builder::new()
-        .name("mimizan-preview".into())
-        .spawn(move || {
-            let mut hold = PreviewHold::default();
-            while let Ok(first) = reqs.recv() {
-                let send = |r: PreviewResult| {
-                    let _ = results.send(r);
-                    ctx.request_repaint();
-                };
-                deliver_preview(&mut hold, first, &reqs, |hold, req| {
-                    let generation = req.generation;
-                    let session = req.session.id;
-                    let started = Instant::now();
-                    let stale = || latest.load(Ordering::Relaxed) != generation;
-                    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        paint_preview(hold, req, &stale, &send)
-                    }));
-                    if let Err(payload) = outcome {
-                        // The hold may be half updated. Drop it and start clean.
-                        *hold = PreviewHold::default();
-                        send(PreviewResult {
-                            generation,
-                            session,
-                            image: None,
-                            detail: None,
-                            histograms: None,
-                            ms: started.elapsed().as_millis(),
-                            failed: Some(format!("stopped: {}", panic_message(&payload))),
-                        });
-                    }
-                });
-            }
-        })
-        .expect("spawn preview worker");
-    (tx, rx)
+    let window = ctx.clone();
+    background("mimizan-preview", ctx, move || {
+        let mut hold = PreviewHold::default();
+        while let Ok(first) = reqs.recv() {
+            let send = |r: PreviewResult| {
+                let _ = results.send(r);
+                window.request_repaint();
+            };
+            deliver_preview(&mut hold, first, &reqs, |hold, req| {
+                let generation = req.generation;
+                let session = req.session.id;
+                let started = Instant::now();
+                let stale = || latest.load(Ordering::Relaxed) != generation;
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    paint_preview(hold, req, &stale, &send)
+                }));
+                if let Err(payload) = outcome {
+                    // The hold may be half updated. Drop it and start clean.
+                    *hold = PreviewHold::default();
+                    send(PreviewResult::failed(
+                        generation,
+                        session,
+                        started.elapsed().as_millis(),
+                        format!("stopped: {}", panic_message(&payload)),
+                    ));
+                }
+            });
+        }
+    })?;
+    Ok((tx, rx))
 }
 
 /// The held window's samples may be reused only while they sit on the same
@@ -2058,92 +2157,77 @@ pub struct LoupeResult {
 }
 
 pub struct Loupe {
-    tx: Sender<LoupeRequest>,
-    rx: Receiver<LoupeResult>,
-    ctx: egui::Context,
+    worker: Worker<LoupeRequest, LoupeResult>,
 }
 
 impl Loupe {
     pub fn spawn(ctx: egui::Context) -> Self {
-        let (tx, rx) = start_loupe(&ctx);
-        Self { tx, rx, ctx }
+        let channels = start_loupe(&ctx);
+        Self { worker: Worker::new(ctx, channels) }
     }
 
     pub fn request(&mut self, r: LoupeRequest) {
-        if let Err(std::sync::mpsc::SendError(r)) = self.tx.send(r) {
-            self.restart();
-            let _ = self.tx.send(r);
-        }
+        self.worker.send(
+            r,
+            |ctx, _| start_loupe(ctx),
+            |r, message, ready| {
+                tracing::error!("print box: {message}");
+                ready.push_back(LoupeResult { generation: r.generation, image: failed_loupe() });
+            },
+        );
     }
 
     /// The newest finished box since the last poll. Older ones are dropped:
     /// a slider drag may have completed several, and only the latest matches
     /// the controls.
     pub fn poll(&mut self) -> Option<LoupeResult> {
-        let mut last = None;
-        loop {
-            match self.rx.try_recv() {
-                Ok(r) => last = Some(r),
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    self.restart();
-                    break;
-                }
-            }
-        }
-        last
-    }
-
-    fn restart(&mut self) {
-        tracing::error!("print box stopped; starting it again");
-        let (tx, rx) = start_loupe(&self.ctx);
-        self.tx = tx;
-        self.rx = rx;
+        std::iter::from_fn(|| self.worker.poll().ok()).last()
     }
 }
 
-fn start_loupe(ctx: &egui::Context) -> (Sender<LoupeRequest>, Receiver<LoupeResult>) {
+fn failed_loupe() -> SharpenLoupe {
+    SharpenLoupe { gray: Vec::new(), rgb: None, width: 0, height: 0 }
+}
+
+fn start_loupe(ctx: &egui::Context) -> std::io::Result<Channels<LoupeRequest, LoupeResult>> {
     let (tx, reqs) = channel::<LoupeRequest>();
     let (results, rx) = channel::<LoupeResult>();
-    let ctx = ctx.clone();
-    thread::Builder::new()
-        .name("mimizan-loupe".into())
-        .spawn(move || {
-            while let Ok(mut req) = reqs.recv() {
-                while let Ok(newer) = reqs.try_recv() {
-                    req = newer;
-                }
-                let generation = req.generation;
-                // A panic used to kill this thread. The box then kept the
-                // last texture forever, and every later size, dpi or kernel
-                // change looked frozen.
-                let rendered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    render_sharpen_loupe(
-                        &req.session,
-                        &req.weights,
-                        req.plate.as_ref(),
-                        &req.recipe,
-                        req.orientation,
-                        req.nx,
-                        req.ny,
-                        req.view,
-                    )
-                }));
-                let image = match rendered {
-                    Ok(image) => image,
-                    Err(payload) => {
-                        tracing::error!("loupe render failed: {}", panic_message(&payload));
-                        SharpenLoupe { gray: Vec::new(), rgb: None, width: 0, height: 0 }
-                    }
-                };
-                if results.send(LoupeResult { generation, image }).is_err() {
-                    break;
-                }
-                ctx.request_repaint();
+    let window = ctx.clone();
+    background("mimizan-loupe", ctx, move || {
+        while let Ok(mut req) = reqs.recv() {
+            while let Ok(newer) = reqs.try_recv() {
+                req = newer;
             }
-        })
-        .expect("spawn loupe worker");
-    (tx, rx)
+            let generation = req.generation;
+            // A panic used to kill this thread. The box then kept the
+            // last texture forever, and every later size, dpi or kernel
+            // change looked frozen.
+            let rendered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                render_sharpen_loupe(
+                    &req.session,
+                    &req.weights,
+                    req.plate.as_ref(),
+                    &req.recipe,
+                    req.orientation,
+                    req.nx,
+                    req.ny,
+                    req.view,
+                )
+            }));
+            let image = match rendered {
+                Ok(image) => image,
+                Err(payload) => {
+                    tracing::error!("loupe render failed: {}", panic_message(&payload));
+                    failed_loupe()
+                }
+            };
+            if results.send(LoupeResult { generation, image }).is_err() {
+                break;
+            }
+            window.request_repaint();
+        }
+    })?;
+    Ok((tx, rx))
 }
 
 /// The spots the open picture is to have, for the `Spotter` thread.
@@ -2167,7 +2251,7 @@ pub struct SpotPlan {
 pub enum SpotPoll {
     Waiting,
     Ready(SpotPlan),
-    /// The thread ended and was started again; what it was asked is lost.
+    /// The thread ended without answering. The next request starts it again.
     Lost,
 }
 
@@ -2176,72 +2260,65 @@ pub enum SpotPoll {
 /// for the hundreds a recipe may bring. One request at a time: the next
 /// is worked out on the negative the last one left.
 pub struct Spotter {
-    tx: Sender<SpotRequest>,
-    rx: Receiver<SpotPlan>,
-    ctx: egui::Context,
+    worker: Worker<SpotRequest, SpotPlan>,
 }
 
 impl Spotter {
     pub fn spawn(ctx: egui::Context) -> Self {
-        let (tx, rx) = start_spotter(&ctx);
-        Self { tx, rx, ctx }
+        let channels = start_spotter(&ctx);
+        Self { worker: Worker::new(ctx, channels) }
     }
 
     pub fn request(&mut self, r: SpotRequest) {
-        if let Err(std::sync::mpsc::SendError(r)) = self.tx.send(r) {
-            self.restart();
-            let _ = self.tx.send(r);
-        }
+        self.worker.send(
+            r,
+            |ctx, _| start_spotter(ctx),
+            |r, message, ready| {
+                ready.push_back(SpotPlan {
+                    session: r.session.id,
+                    spots: r.spots,
+                    change: Err(message),
+                    ms: 0,
+                });
+            },
+        );
     }
 
     pub fn poll(&mut self) -> SpotPoll {
-        match self.rx.try_recv() {
+        match self.worker.poll() {
             Ok(plan) => SpotPoll::Ready(plan),
             Err(TryRecvError::Empty) => SpotPoll::Waiting,
-            Err(TryRecvError::Disconnected) => {
-                self.restart();
-                SpotPoll::Lost
-            }
+            Err(TryRecvError::Disconnected) => SpotPoll::Lost,
         }
-    }
-
-    fn restart(&mut self) {
-        tracing::error!("spotting stopped; starting it again");
-        let (tx, rx) = start_spotter(&self.ctx);
-        self.tx = tx;
-        self.rx = rx;
     }
 }
 
-fn start_spotter(ctx: &egui::Context) -> (Sender<SpotRequest>, Receiver<SpotPlan>) {
+fn start_spotter(ctx: &egui::Context) -> std::io::Result<Channels<SpotRequest, SpotPlan>> {
     let (tx, reqs) = channel::<SpotRequest>();
     let (results, rx) = channel::<SpotPlan>();
-    let ctx = ctx.clone();
-    thread::Builder::new()
-        .name("mimizan-spot".into())
-        .spawn(move || {
-            while let Ok(SpotRequest { session, spots }) = reqs.recv() {
-                let t = Instant::now();
-                let id = session.id;
-                let outcome =
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| session.spot_change(&spots)));
-                // The view lays the change on the planes, and can only
-                // when nothing else holds them: let go before it hears.
-                drop(session);
-                let change = match outcome {
-                    Ok(Ok(change)) => Ok(change),
-                    Ok(Err(e)) => Err(e.to_string()),
-                    Err(payload) => Err(format!("stopped: {}", panic_message(&payload))),
-                };
-                let plan = SpotPlan { session: id, spots, change, ms: t.elapsed().as_millis() };
-                if results.send(plan).is_err() {
-                    break;
-                }
-                ctx.request_repaint();
+    let window = ctx.clone();
+    background("mimizan-spot", ctx, move || {
+        while let Ok(SpotRequest { session, spots }) = reqs.recv() {
+            let t = Instant::now();
+            let id = session.id;
+            let outcome =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| session.spot_change(&spots)));
+            // The view lays the change on the planes, and can only
+            // when nothing else holds them: let go before it hears.
+            drop(session);
+            let change = match outcome {
+                Ok(Ok(change)) => Ok(change),
+                Ok(Err(e)) => Err(e.to_string()),
+                Err(payload) => Err(format!("stopped: {}", panic_message(&payload))),
+            };
+            let plan = SpotPlan { session: id, spots, change, ms: t.elapsed().as_millis() };
+            if results.send(plan).is_err() {
+                break;
             }
-        })
-        .expect("spawn spot worker");
-    (tx, rx)
+            window.request_repaint();
+        }
+    })?;
+    Ok((tx, rx))
 }
 
 /// The text of a caught panic, for the log and the status line.
@@ -2254,6 +2331,9 @@ pub(crate) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
         "unknown panic".to_string()
     }
 }
+
+#[cfg(test)]
+pub(crate) use tests::grey_session;
 
 #[cfg(test)]
 mod tests {
@@ -2312,7 +2392,7 @@ mod tests {
     }
 
     /// A small Bayer session of a grey ramp, top to bottom.
-    fn grey_session() -> Session {
+    pub(crate) fn grey_session() -> Session {
         let (w, h) = (40usize, 24usize);
         let raw: Vec<u16> =
             (0..w * h).map(|i| (150.0 + 700.0 * ((i / w) as f64 / h as f64)) as u16).collect();
@@ -2425,6 +2505,139 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_refused_start_finishes_each_export_and_releases_its_session() {
+        let session = Arc::new(grey_session());
+        let dir = Scratch::new(&std::env::temp_dir()).unwrap();
+        REFUSE_SPAWN.set(true);
+        let mut heavy = Heavy::spawn(egui::Context::default());
+        for file in ["a.tif", "b.tif"] {
+            heavy.send(export_job(&session, dir.0.join(file)));
+            assert!(!heavy.writing());
+            assert_eq!(Arc::strong_count(&session), 1);
+        }
+        REFUSE_SPAWN.set(false);
+        for file in ["a.tif", "b.tif"] {
+            assert!(matches!(heavy.poll(), Some(Event::Failed(msg)) if msg.contains(file)));
+            assert!(!dir.0.join(file).exists());
+        }
+        assert!(heavy.poll().is_none());
+        assert!(heavy.worker.channels.is_none(), "poll must not restart the worker");
+    }
+
+    #[test]
+    fn a_lost_queue_keeps_completed_events_and_fails_only_unanswered_jobs() {
+        let session = Arc::new(grey_session());
+        for poll_first in [false, true] {
+            let (tx, jobs) = channel();
+            let (events, rx) = channel();
+            let worker = Worker::new(egui::Context::default(), Ok((tx, rx)));
+            let mut heavy = Heavy { worker, pending: 0, writing: Writing::default() };
+            heavy.send(export_job(&session, "a.tif".into()));
+            heavy.send(export_job(&session, "b.tif".into()));
+            events.send(Event::Status("writing".into())).unwrap();
+            events.send(Event::Exported { path: "a.tif".into(), width: 1, height: 1, ms: 1 }).unwrap();
+            drop(jobs);
+            drop(events);
+            if poll_first {
+                assert!(matches!(heavy.poll(), Some(Event::Status(_))));
+                assert!(matches!(heavy.poll(), Some(Event::Exported { .. })));
+                assert!(matches!(heavy.poll(), Some(Event::Failed(_))));
+            }
+            REFUSE_SPAWN.set(true);
+            heavy.send(export_job(&session, "c.tif".into()));
+            REFUSE_SPAWN.set(false);
+            if !poll_first {
+                assert!(matches!(heavy.poll(), Some(Event::Status(_))));
+                assert!(matches!(heavy.poll(), Some(Event::Exported { .. })));
+                assert!(matches!(heavy.poll(), Some(Event::Failed(_))));
+            }
+            assert!(matches!(heavy.poll(), Some(Event::Failed(msg)) if msg.contains("c.tif")));
+            assert!(heavy.poll().is_none());
+            assert!(!heavy.writing());
+        }
+    }
+
+    #[test]
+    fn refused_spots_and_measurement_do_not_hold_the_planes_or_retry() {
+        let ctx = egui::Context::default();
+        let session = Arc::new(grey_session());
+        let spots = vec![Spot { adaptive: false, ordered: true, d: 0.01, points: vec![[0.2, 0.4]] }];
+        REFUSE_SPAWN.set(true);
+        let mut spotter = Spotter::spawn(ctx.clone());
+        spotter.request(SpotRequest { session: session.clone(), spots: spots.clone() });
+        let peak = PeakMeasure::start(ctx, session.clone(), Weights::default(), Recipe::on_paper(), 1);
+        REFUSE_SPAWN.set(false);
+        assert_eq!(Arc::strong_count(&session), 1);
+        let SpotPoll::Ready(plan) = spotter.poll() else { panic!("missing failed plan") };
+        assert_eq!(plan.session, session.id);
+        assert_eq!(plan.spots, spots);
+        assert!(plan.change.is_err());
+        assert!(matches!(spotter.poll(), SpotPoll::Waiting));
+        assert!(spotter.worker.channels.is_none());
+        assert!(matches!(peak.poll(), PeakPoll::Lost));
+    }
+
+    #[test]
+    fn dropping_a_measurement_signals_stop_and_rejects_a_late_result() {
+        let (tx, rx) = channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let peak = PeakMeasure { rx, stop: stop.clone() };
+        assert!(matches!(peak.poll(), PeakPoll::Waiting));
+        drop(peak);
+        assert!(stop.load(Ordering::Relaxed));
+        assert!(tx.send(PeakMeasured { radius: 1., amount: 1., found: true }).is_err());
+    }
+
+    #[test]
+    fn refused_previews_and_print_boxes_keep_their_generation() {
+        let ctx = egui::Context::default();
+        let session = Arc::new(grey_session());
+        REFUSE_SPAWN.set(true);
+        let mut preview = Preview::spawn(ctx.clone());
+        let mut loupe = Loupe::spawn(ctx);
+        preview.request(PreviewRequest {
+            session: session.clone(),
+            generation: 11,
+            detail: None,
+            inspect: None,
+            view: ViewParams {
+                weights: Weights::default(),
+                tone: Tone::paper(),
+                place: 0.,
+                rotation: 0,
+                angle: 0.,
+                crop: None,
+                burns: Vec::new(),
+                burn_live: false,
+                plate: None,
+            },
+        });
+        loupe.request(LoupeRequest {
+            session: session.clone(),
+            weights: Weights::default(),
+            plate: None,
+            recipe: Recipe::on_paper(),
+            orientation: 1,
+            nx: 0.5,
+            ny: 0.5,
+            view: 32,
+            generation: 7,
+        });
+        REFUSE_SPAWN.set(false);
+        assert_eq!(Arc::strong_count(&session), 1);
+        let replies = preview.poll();
+        assert_eq!(replies.len(), 1);
+        assert_eq!((replies[0].generation, replies[0].session), (11, session.id));
+        assert!(replies[0].failed.is_some());
+        preview.forget();
+        assert!(preview.worker.channels.is_none());
+        let r = loupe.poll().unwrap();
+        assert_eq!((r.generation, r.image.width, r.image.height), (7, 0, 0));
+        assert!(loupe.poll().is_none());
+        assert!(loupe.worker.channels.is_none());
+    }
+
     /// The white balance and the mask belong to the file: the panel still
     /// shows what the file before was developed with, and the next one
     /// must not take that. It opens as the recipe beside it says, or with
@@ -2500,7 +2713,8 @@ mod tests {
         // A queue nobody works on: what is sent stays in it.
         let (tx, jobs) = channel::<Queued>();
         let (_events, rx) = channel::<Event>();
-        let mut heavy = Heavy { tx, rx, ctx: egui::Context::default(), writing: Writing::default() };
+        let worker = Worker::new(egui::Context::default(), Ok((tx, rx)));
+        let mut heavy = Heavy { worker, pending: 0, writing: Writing::default() };
         assert!(!heavy.writing());
         heavy.send(Job::Open {
             path: "none.nef".into(),

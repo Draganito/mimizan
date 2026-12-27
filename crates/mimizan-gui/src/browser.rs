@@ -12,6 +12,7 @@
 //! RAF is the camera's JPEG instead (`fuji`). The listing, not a
 //! thumbnail, pairs it with a DNG this program wrote.
 
+use crate::worker::{background, Channels, Worker};
 use mimizan_core::calib::CameraFile;
 use mimizan_core::decode::Exposure;
 use mimizan_core::plate::{PlateFilters, PlateSpace};
@@ -19,8 +20,7 @@ use mimizan_core::thumb::{binned, browser_plate, Thumb};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, Receiver, Sender};
-use std::thread;
+use std::sync::mpsc::{channel, Receiver};
 use std::time::{Instant, SystemTime};
 
 /// Long edge of a thumbnail in pixels: enough for a 160-point tile on a
@@ -83,7 +83,7 @@ pub struct Meta {
 pub enum ThumbState {
     Pending,
     Ready,
-    /// rawler could not read it; the tile stays, opening will show why.
+    /// The thumbnail could not be made; the tile can still be opened.
     Failed,
 }
 
@@ -312,16 +312,15 @@ pub struct Listed {
 /// returns.
 pub fn list(generation: u64, path: PathBuf, sort: Sort, ctx: egui::Context) -> Receiver<Listed> {
     let (tx, rx) = channel();
-    thread::Builder::new()
-        .name("mimizan-folder".into())
-        .spawn(move || {
-            let asked = path.clone();
-            let path = readable_path(&path);
-            let result = Folder::scan(&path, sort, generation);
-            let _ = tx.send(Listed { generation, asked, path, result });
-            ctx.request_repaint();
-        })
-        .ok();
+    if let Err(e) = background("mimizan-folder", &ctx, move || {
+        let asked = path.clone();
+        let path = readable_path(&path);
+        let result = Folder::scan(&path, sort, generation);
+        let _ = tx.send(Listed { generation, asked, path, result });
+    }) {
+        tracing::error!("folder listing not started: {e}");
+        ctx.request_repaint();
+    }
     rx
 }
 
@@ -410,18 +409,19 @@ pub fn count_raws(
     ctx: egui::Context,
 ) -> Receiver<(u64, PathBuf, usize)> {
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::Builder::new()
-        .name("mimizan-dir-count".into())
-        .spawn(move || {
-            for d in dirs {
-                let n = picture_count(&d).unwrap_or(0);
-                if tx.send((generation, d, n)).is_err() {
-                    return;
-                }
-                ctx.request_repaint();
+    let window = ctx.clone();
+    if let Err(e) = background("mimizan-dir-count", &ctx, move || {
+        for d in dirs {
+            let n = picture_count(&d).unwrap_or(0);
+            if tx.send((generation, d, n)).is_err() {
+                return;
             }
-        })
-        .ok();
+            window.request_repaint();
+        }
+    }) {
+        tracing::error!("folder counts not started: {e}");
+        ctx.request_repaint();
+    }
     rx
 }
 
@@ -606,113 +606,105 @@ pub struct ThumbResult {
     pub ms: u128,
 }
 
-/// Handle to the thumbnail thread. The thread is restarted if it ever
-/// dies, so the strip never stays blank.
+/// Handle to the thumbnail thread. A new list can restart a stopped worker.
 pub struct Thumbs {
-    tx: Sender<Vec<ThumbJob>>,
-    rx: Receiver<ThumbResult>,
-    ctx: egui::Context,
+    worker: Worker<Vec<ThumbJob>, ThumbResult>,
     cameras_dir: PathBuf,
 }
 
 impl Thumbs {
     /// Start the thread.
     pub fn spawn(ctx: egui::Context, cameras_dir: PathBuf) -> Self {
-        let (tx, rx) = start_thumbs(&ctx, &cameras_dir);
-        Self { tx, rx, ctx, cameras_dir }
+        let channels = start_thumbs(&ctx, &cameras_dir);
+        Self { worker: Worker::new(ctx, channels), cameras_dir }
     }
 
     /// Replace the worker's list: the first entries are wanted first.
     pub fn want(&mut self, jobs: Vec<ThumbJob>) {
-        if let Err(std::sync::mpsc::SendError(jobs)) = self.tx.send(jobs) {
-            self.restart();
-            let _ = self.tx.send(jobs);
+        if jobs.is_empty() {
+            self.worker.send_if_running(jobs);
+            return;
         }
+        self.worker.send(
+            jobs,
+            |ctx, _| start_thumbs(ctx, &self.cameras_dir),
+            |jobs, message, ready| {
+                ready.extend(jobs.into_iter().map(|job| ThumbResult {
+                    generation: job.generation,
+                    path: job.path,
+                    ask: job.ask,
+                    result: Err(message.clone()),
+                    ms: 0,
+                }));
+            },
+        );
     }
 
     /// Every result that arrived since the last poll.
     pub fn poll(&mut self) -> Vec<ThumbResult> {
-        let mut all = Vec::new();
-        loop {
-            match self.rx.try_recv() {
-                Ok(r) => all.push(r),
-                Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.restart();
-                    break;
-                }
-            }
-        }
-        all
-    }
-
-    fn restart(&mut self) {
-        tracing::error!("thumbnails stopped; starting them again");
-        let (tx, rx) = start_thumbs(&self.ctx, &self.cameras_dir);
-        self.tx = tx;
-        self.rx = rx;
+        std::iter::from_fn(|| self.worker.poll().ok()).collect()
     }
 }
 
-fn start_thumbs(ctx: &egui::Context, cameras_dir: &Path) -> (Sender<Vec<ThumbJob>>, Receiver<ThumbResult>) {
+fn start_thumbs(
+    ctx: &egui::Context,
+    cameras_dir: &Path,
+) -> std::io::Result<Channels<Vec<ThumbJob>, ThumbResult>> {
     let (tx, queues) = channel::<Vec<ThumbJob>>();
     let (results, rx) = channel::<ThumbResult>();
-    let ctx = ctx.clone();
+    let window = ctx.clone();
     let cameras_dir = cameras_dir.to_path_buf();
     let cache = cache_dir();
-    thread::Builder::new()
-        .name("mimizan-thumbs".into())
-        .spawn(move || {
-            let mut queue: Vec<ThumbJob> = Vec::new();
-            let mut made = Made::default();
-            loop {
-                // Newest list wins; block only when there is nothing to do.
-                let newest = if queue.is_empty() {
-                    match queues.recv() {
-                        Ok(q) => Some(q),
-                        Err(_) => return,
-                    }
-                } else {
-                    None
-                };
-                let mut latest = newest;
-                while let Ok(q) = queues.try_recv() {
-                    latest = Some(q);
+    background("mimizan-thumbs", ctx, move || {
+        let mut queue: Vec<ThumbJob> = Vec::new();
+        let mut made = Made::default();
+        loop {
+            // Newest list wins; block only when there is nothing to do.
+            let newest = if queue.is_empty() {
+                match queues.recv() {
+                    Ok(q) => Some(q),
+                    Err(_) => return,
                 }
-                if let Some(q) = latest {
-                    if let Some(first) = q.first() {
-                        made.scan(first.generation);
-                    }
-                    queue = q;
-                    queue.reverse(); // pop() takes the front
-                }
-                let Some(job) = queue.pop() else { continue };
-                if !made.first(&job) {
-                    continue;
-                }
-                let t = Instant::now();
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    make_thumb(&job, cache.as_deref(), &cameras_dir)
-                }));
-                let result = match result {
-                    Ok(r) => r,
-                    Err(payload) => Err(format!("stopped: {}", crate::worker::panic_message(&payload))),
-                };
-                let r = ThumbResult {
-                    generation: job.generation,
-                    path: job.path,
-                    ask: job.ask,
-                    result,
-                    ms: t.elapsed().as_millis(),
-                };
-                if results.send(r).is_err() {
-                    return;
-                }
-                ctx.request_repaint();
+            } else {
+                None
+            };
+            let mut latest = newest;
+            while let Ok(q) = queues.try_recv() {
+                latest = Some(q);
             }
-        })
-        .expect("spawn thumbs worker");
-    (tx, rx)
+            if let Some(q) = latest {
+                if let Some(first) = q.first() {
+                    made.scan(first.generation);
+                }
+                queue = q;
+                queue.reverse(); // pop() takes the front
+            }
+            let Some(job) = queue.pop() else { continue };
+            if !made.first(&job) {
+                continue;
+            }
+            let t = Instant::now();
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                make_thumb(&job, cache.as_deref(), &cameras_dir)
+            }));
+            let result = match result {
+                Ok(r) => r,
+                Err(payload) => Err(format!("stopped: {}", crate::worker::panic_message(&payload))),
+            };
+            let r = ThumbResult {
+                generation: job.generation,
+                path: job.path,
+                ask: job.ask,
+                result,
+                ms: t.elapsed().as_millis(),
+            };
+            if results.send(r).is_err() {
+                return;
+            }
+            window.request_repaint();
+        }
+    })?;
+    Ok((tx, rx))
 }
 
 /// Cache hit, or decode and bin the file and cache the result. An
@@ -1088,6 +1080,68 @@ impl Persisted {
 mod tests {
     use super::*;
     use crate::fuji::{test_dng, test_raf};
+    use crate::worker::REFUSE_SPAWN;
+
+    #[test]
+    fn failed_folder_threads_disconnect_and_wake_the_window() {
+        let ctx = egui::Context::default();
+        let (tx, wake) = channel();
+        ctx.set_request_repaint_callback(move |_| {
+            let _ = tx.send(());
+        });
+        for listing in [true, false] {
+            // Let the initial paints settle before asking the worker.
+            for _ in 0..3 {
+                ctx.run_ui(Default::default(), |_| {}).textures_delta.clear();
+            }
+            wake.try_iter().for_each(drop);
+            REFUSE_SPAWN.set(true);
+            if listing {
+                let rx = list(1, "folder".into(), Sort::Name, ctx.clone());
+                assert!(matches!(rx.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected)));
+            } else {
+                let rx = count_raws(1, vec!["folder".into()], ctx.clone());
+                assert!(matches!(rx.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected)));
+            }
+            REFUSE_SPAWN.set(false);
+            assert!(wake.try_recv().is_ok());
+        }
+    }
+
+    #[test]
+    fn a_failed_thumbnail_thread_settles_only_the_tiles_that_asked() {
+        let dir = crate::worker::Scratch::new(&std::env::temp_dir()).unwrap();
+        for name in ["one.NEF", "two.NEF"] {
+            std::fs::write(dir.0.join(name), b"raw").unwrap();
+        }
+        let mut folder = Folder::scan(&dir.0, Sort::Name, 7).unwrap();
+        let jobs = folder
+            .entries
+            .iter()
+            .map(|e| ThumbJob {
+                generation: folder.generation,
+                path: e.path.clone(),
+                size: e.size,
+                modified: e.modified,
+                ask: e.ask,
+            })
+            .collect();
+        REFUSE_SPAWN.set(true);
+        let mut thumbs = Thumbs::spawn(egui::Context::default(), PathBuf::new());
+        thumbs.want(jobs);
+        REFUSE_SPAWN.set(false);
+        folder.entries[1].ask = folder.next_ask();
+        let replies = thumbs.poll();
+        assert_eq!(replies.len(), 2);
+        for reply in replies {
+            assert!(reply.result.is_err());
+            folder.take_thumb(reply);
+        }
+        assert_eq!(folder.entries[0].state, ThumbState::Failed);
+        assert_eq!(folder.entries[1].state, ThumbState::Pending);
+        thumbs.want(Vec::new());
+        assert!(thumbs.poll().is_empty());
+    }
 
     #[test]
     fn a_scan_pairs_before_any_thumbnails_and_counts_pictures() {
