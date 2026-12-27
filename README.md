@@ -55,7 +55,11 @@ In *Print*, set the size and resolution, choose the width of the white border an
 
 Press **G** or choose *Contact sheet* on the film strip to see the whole folder. Double-click a frame to develop it, or press **G** again to return to the darkroom.
 
+Click a folder above the pictures to open it, or choose *Up one level* to go back to its parent. Click *Folders* to fold the row away. Folders are never selected or printed with the pictures.
+
 At first you see the quick thumbnails from the strip. Turn on *Print previews* to see small prints of the visible frames, one at a time. Mimizan uses their saved recipes and your current edits for the open picture. The switch changes only the screen, not the export.
+
+The counter at the bottom is for the frames on screen. *Previews ready* means they are done. Scroll to see more; recent prints stay in memory so you can scroll back without starting over. *Stop* returns to the quick thumbnails. If a preview fails, hover over the frame for the reason and use *Retry* to try the failed frames again.
 
 For these previews and the JPEG contact sheet, Mimizan groups sensor samples by colour before making the print, when there is enough resolution. This saves developing every pixel of the roll. The small prints can differ slightly in colour and fine detail from a full development. A tight crop, a small original or a picture with spotting uses the full development when needed. Use *Compare* to inspect detail: it and individual JPEG and TIFF exports still use the selected development method.
 
@@ -98,6 +102,8 @@ The separation builds on the work of [Alleysson, Süsstrunk and Hérault](https:
 Fujifilm’s X-Trans pattern repeats every 6 × 6 pixels instead of Bayer’s 2 × 2. I start with the same idea of separating luminance and colour, but here I estimate colours the sensor didn’t measure. This part is a demosaicer. The darkroom that follows is the same.
 
 The first time you open an X-Trans RAF, the conversion can take a while. Mimizan writes a lossless 16-bit DNG beside the original RAF and opens that DNG on subsequent visits.
+
+The film strip and contact sheet show a recognised pair once, under the DNG name. Hover over it to see the name of the original RAF, or search for either filename. The RAF stays on disk. A DNG from another program, or a pair Mimizan cannot identify, stays separate.
 
 ## Measurements and research
 
