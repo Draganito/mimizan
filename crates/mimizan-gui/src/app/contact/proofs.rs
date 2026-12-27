@@ -74,7 +74,7 @@ impl Drop for Worker {
 
 impl Worker {
     fn start(
-        ctx: egui::Context,
+        ctx: &egui::Context,
         renderer: sheet_export::Renderer,
         target: sheet_export::Target,
         checks: Vec<(PathBuf, Option<Inputs>)>,
@@ -83,7 +83,8 @@ impl Worker {
         let (tx, answer) = mpsc::sync_channel(1);
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
-        std::thread::Builder::new().name("contact-proofs".into()).spawn(move || {
+        let window = ctx.clone();
+        crate::worker::background("contact-proofs", ctx, move || {
             if !checks.is_empty() {
                 let mut stale = Vec::new();
                 for (path, before) in checks {
@@ -97,7 +98,7 @@ impl Worker {
                 if tx.send(Answer::Checked(stale)).is_err() {
                     return;
                 }
-                ctx.request_repaint();
+                window.request_repaint();
             }
             while let Ok(path) = paths.recv() {
                 if flag.load(Ordering::Relaxed) {
@@ -111,7 +112,7 @@ impl Worker {
                 if tx.send(Answer::Rendered(image, inputs)).is_err() {
                     break;
                 }
-                ctx.request_repaint();
+                window.request_repaint();
             }
         })?;
         Ok(Self { request, answer, stop })
@@ -135,6 +136,7 @@ pub(super) struct Proofs {
     progress: Progress,
     checking: bool,
     recheck: bool,
+    disconnected: bool,
 }
 
 impl Proofs {
@@ -181,8 +183,10 @@ impl Proofs {
         } else {
             Vec::new()
         };
-        self.checking = !checks.is_empty();
-        self.worker = Some(Worker::start(ctx.clone(), renderer.clone(), target, checks)?);
+        let checking = !checks.is_empty();
+        self.worker = Some(Worker::start(ctx, renderer.clone(), target, checks)?);
+        self.checking = checking;
+        self.disconnected = false;
         self.renderer = Some(renderer);
         self.recheck = false;
         Ok(())
@@ -203,9 +207,11 @@ impl Proofs {
             Ok(Answer::Rendered(result, inputs)) => (result, inputs),
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => {
+                self.disconnected = true;
                 if self.checking {
                     self.tiles.clear();
                     self.checking = false;
+                    ctx.request_repaint();
                 }
                 (Err("Print worker stopped".into()), None)
             }
@@ -227,6 +233,7 @@ impl Proofs {
             if self.worker.as_ref()?.request.try_send(path.to_owned()).is_ok() {
                 self.current = Some((path.to_owned(), Instant::now()));
             } else {
+                self.disconnected = true;
                 self.tiles.insert(
                     path.to_owned(),
                     Tile { proof: Proof::Failed("Print worker stopped".into()), inputs: None, seen: 0 },
@@ -277,6 +284,15 @@ impl Proofs {
         }
     }
 
+    fn retry_visible(&mut self) {
+        self.tiles.retain(|_, t| t.seen != self.frame || !matches!(t.proof, Proof::Failed(_)));
+        // Only an explicit retry should restart a stopped thread. Leaving
+        // it active would send the same paths to the dead channel again.
+        if self.disconnected {
+            self.pause(false);
+        }
+    }
+
     pub fn status(&mut self, ui: &mut egui::Ui) -> bool {
         let Progress { total, done, failed } = self.progress;
         if self.checking {
@@ -288,7 +304,8 @@ impl Proofs {
                 ui.weak(format!("Previews {done}/{total}"));
             }
             if failed > 0 && ui.small_button(format!("Retry {failed} failed")).clicked() {
-                self.tiles.retain(|_, t| t.seen != self.frame || !matches!(t.proof, Proof::Failed(_)));
+                self.retry_visible();
+                ui.ctx().request_repaint();
             }
         }
         if let Some((path, started)) = &self.current {
@@ -304,6 +321,36 @@ impl Proofs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancelled_workers_cannot_supply_a_late_print_and_failure_waits_for_retry() {
+        let ctx = egui::Context::default();
+        let mut proofs = Proofs::default();
+        let path = Path::new("frame.dng");
+        for _ in 0..100 {
+            let (request, jobs) = mpsc::sync_channel(1);
+            let (results, answer) = mpsc::sync_channel(1);
+            let stop = Arc::new(AtomicBool::new(false));
+            proofs.worker = Some(Worker { request, answer, stop: stop.clone() });
+            proofs.poll(&ctx);
+            assert!(proofs.get(path).is_none());
+            assert_eq!(jobs.try_recv().unwrap(), path);
+            proofs.pause(false);
+            assert!(stop.load(Ordering::Relaxed));
+            assert!(results.send(Answer::Rendered(Err("late".into()), None)).is_err());
+            assert!(proofs.tiles.is_empty());
+        }
+        let (request, _) = mpsc::sync_channel(1);
+        let (_, answer) = mpsc::sync_channel(1);
+        proofs.worker = Some(Worker { request, answer, stop: Arc::default() });
+        for _ in 0..100 {
+            proofs.poll(&ctx);
+            assert!(matches!(proofs.get(path), Some(Proof::Failed(_))));
+            assert!(proofs.active() && !proofs.developing(path));
+        }
+        proofs.retry_visible();
+        assert!(!proofs.active() && proofs.tiles.is_empty());
+    }
 
     // Drive the real request and result channels with deterministic answers,
     // including one bad file. A repeated request would exceed the frame limit.
