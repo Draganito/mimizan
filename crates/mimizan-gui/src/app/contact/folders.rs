@@ -7,11 +7,7 @@ const HEIGHT: f32 = 84.0;
 impl App {
     pub(super) fn contact_folders(&mut self, ui: &mut egui::Ui) {
         let Some(folder) = &self.folder else { return };
-        let enabled = self.folder_list.is_none()
-            && !self.question_open()
-            && !self.dialog_is_open()
-            && !self.heavy.writing()
-            && self.export_waiting.is_none();
+        let enabled = self.folder_list.is_none() && self.can_browse_sheet();
         let chosen = ui
             .add_enabled_ui(enabled, |ui| folder_row(ui, folder, sandboxed(), self.grant_root().as_deref()));
         if let Some(path) = chosen.inner {
@@ -43,7 +39,7 @@ fn folder_row(ui: &mut egui::Ui, folder: &Folder, sandbox: bool, root: Option<&P
                     ui.data_mut(|d| d.insert_temp(id, !expanded));
                 }
             }
-            let up = ui.add_enabled(parent.is_some(), Chip::action("↑ Up one level"));
+            let up = ui.add_enabled(parent.is_some(), Chip::action("Up one level"));
             if let Some(path) = parent {
                 if up.on_hover_text(path.display().to_string()).clicked() {
                     chosen = Some(path.to_path_buf());

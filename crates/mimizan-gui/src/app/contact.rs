@@ -87,6 +87,12 @@ impl Sheet {
         self.proofs.invalidate(&[raf.to_owned(), dng.to_owned()]);
     }
 
+    pub fn folder_error(&mut self, path: &Path) {
+        if self.open {
+            self.note = format!("Cannot read folder: {}", path.display());
+        }
+    }
+
     fn annotations(&self, entry: &browser::Entry) -> (bool, u8, bool) {
         let mark = self.index.mark(&entry.path);
         (mark.picked, mark.stars, self.index.edited(&entry.path) == Some(true))
@@ -395,6 +401,13 @@ impl Sheet {
 }
 
 impl App {
+    pub(super) fn can_browse_sheet(&self) -> bool {
+        !self.question_open()
+            && !self.dialog_is_open()
+            && !self.heavy.writing()
+            && self.export_waiting.is_none()
+    }
+
     pub(super) fn contact_sheet(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         if self.contact.comparison.is_some() {
@@ -413,7 +426,7 @@ impl App {
             ui.spacing_mut().item_spacing = Vec2::new(4., 4.);
             ui.spacing_mut().interact_size.y = toolbar::FIELD_H;
             self.contact.header(ui);
-            self.strip_bar(ui);
+            ui.add_enabled_ui(self.can_browse_sheet(), |ui| self.strip_bar(ui));
             self.prepare_frames();
             self.contact_folders(ui);
             if let Some(folder) = &self.folder {

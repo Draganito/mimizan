@@ -2033,6 +2033,7 @@ impl App {
         let Some(listed) = outcome else {
             // The thread ended without an answer, or was never started.
             if let Some(path) = self.folder_asked.clone() {
+                self.contact.folder_error(&path);
                 self.log(format!("folder {}: could not be read", path.display()));
             }
             self.keep_shown_folder();
@@ -2073,6 +2074,7 @@ impl App {
                 }
             }
             Err(e) => {
+                self.contact.folder_error(&listed.path);
                 self.log(format!("folder {}: {e}", listed.path.display()));
                 // The unread path is not stored. An open in it asks again:
                 // the folder may be readable by then.
@@ -4937,7 +4939,8 @@ impl App {
         }
         let dropped: Vec<PathBuf> =
             ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
-        if let Some(p) = dropped.into_iter().next().filter(|_| !self.contact.modal()) {
+        if let Some(p) = dropped.into_iter().next().filter(|_| !self.contact.open || self.can_browse_sheet())
+        {
             if p.is_dir() {
                 self.hold_grant(&p);
                 self.set_folder(&p);
