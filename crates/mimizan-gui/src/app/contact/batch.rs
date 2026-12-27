@@ -3,13 +3,13 @@
 use super::*;
 use anyhow::{ensure, Context, Result};
 use sheet_export::{Batch, Kind, Options};
-use sheet_look::{Change, Parts, Source};
+use sheet_look::{Change, Parts, Source, Target};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 enum Question {
-    Paste { paths: Vec<PathBuf>, parts: Parts, choose: bool },
+    Paste { targets: Vec<Target>, parts: Parts, choose: bool },
     Export(Vec<PathBuf>),
     Undo,
     Report(Vec<String>),
@@ -72,7 +72,7 @@ enum Message {
 }
 
 enum Work {
-    Paste { paths: Vec<PathBuf>, source: Box<Source>, parts: Parts, panel: Panel },
+    Paste { targets: Vec<Target>, source: Box<Source>, parts: Parts, panel: Panel },
     Undo(Vec<Arc<Change>>),
     Export(Box<Batch>),
 }
@@ -81,6 +81,8 @@ struct Outcome {
     note: String,
     errors: Vec<String>,
     undo: Option<Vec<Arc<Change>>>,
+    // Both names of each confirmed pair, so the preview and the open
+    // edit refresh even if neither uses the original selection's path.
     touched: Vec<PathBuf>,
 }
 
@@ -88,6 +90,7 @@ impl Work {
     fn run(self, cancel: &AtomicBool, progress: impl Fn(usize, usize, String)) -> Result<Outcome> {
         let mut errors = Vec::new();
         let mut touched = Vec::new();
+        let mut count = 0;
         let mut changes = Vec::new();
         let stopped = || cancel.load(Ordering::Relaxed);
         let undoing = matches!(self, Self::Undo(_));
@@ -104,23 +107,31 @@ impl Work {
                 );
                 return Ok(Outcome { note, errors: r.errors, undo: None, touched });
             }
-            Self::Paste { paths, source, parts, panel } => {
-                for (i, path) in paths.iter().enumerate() {
+            Self::Paste { targets, source, parts, panel } => {
+                let frames = Frames::read(targets.first().map(|t| t.raw.as_path()), cancel)?;
+                for (i, target) in targets.iter().enumerate() {
                     if stopped() {
                         break;
                     }
-                    progress(i, paths.len(), file_label(path));
-                    match sheet_look::apply(path, &source, parts, &panel) {
-                        Ok(Some(change)) => {
+                    let path = &target.raw;
+                    progress(i, targets.len(), file_label(path));
+                    match frames
+                        .peer(path)
+                        .and_then(|peer| Ok((sheet_look::apply(target, &source, parts, &panel)?, peer)))
+                    {
+                        Ok((Some(change), peer)) => {
+                            count += 1;
                             touched.push(path.clone());
+                            touched.extend(peer.cloned());
                             changes.push(Arc::new(change));
                         }
-                        Ok(None) => {}
+                        Ok((None, _)) => {}
                         Err(e) => errors.push(format!("{}: {e:#}", file_label(path))),
                     }
                 }
             }
             Self::Undo(undo) => {
+                let frames = Frames::read(undo.first().map(|c| c.raw()), cancel)?;
                 let total = undo.len();
                 for (i, change) in undo.into_iter().enumerate() {
                     if stopped() {
@@ -128,8 +139,15 @@ impl Work {
                         continue;
                     }
                     progress(i, total, file_label(change.raw()));
-                    match change.undo() {
-                        Ok(()) => touched.push(change.raw().to_owned()),
+                    match frames.peer(change.raw()).and_then(|peer| {
+                        change.undo()?;
+                        Ok(peer)
+                    }) {
+                        Ok(peer) => {
+                            count += 1;
+                            touched.push(change.raw().to_owned());
+                            touched.extend(peer.cloned());
+                        }
                         Err(e) => {
                             errors.push(format!("{}: {e:#}", file_label(change.raw())));
                             changes.push(change);
@@ -140,28 +158,86 @@ impl Work {
         }
         let verb = if undoing { "Restored" } else { "Changed" };
         let prefix = if stopped() { "Cancelled. " } else { "" };
-        let note = format!("{prefix}{verb} {} recipes. {} failed.", touched.len(), errors.len());
+        let note = format!("{prefix}{verb} {count} recipes. {} failed.", errors.len());
         let undo = (undoing || !touched.is_empty()).then_some(changes);
         Ok(Outcome { note, errors, undo, touched })
     }
 }
 
-/// Each stem has exactly one sidecar. In particular, never write a
-/// selected file's recipe on behalf of another, unselected RAW.
-fn unique_targets<'a>(listing: impl Iterator<Item = &'a Path>, targets: &[PathBuf]) -> Result<()> {
-    let key = |p: &Path| p.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
-    let mut counts = HashMap::new();
-    for path in listing {
-        *counts.entry(key(path)).or_insert(0) += 1;
+fn key(path: &Path) -> String {
+    path.file_stem().unwrap_or_default().to_string_lossy().to_lowercase()
+}
+
+/// A common sidecar alone does not make two paths the same picture.
+fn same_frame(a: &Path, b: &Path) -> bool {
+    a == b
+        || [(a, b), (b, a)].into_iter().any(|(dng, raf)| {
+            crate::fuji::pair_names(dng, raf) && crate::fuji::raf_beside(dng).as_deref() == Some(raf)
+        })
+}
+
+/// Snapshot the actual selected entries, not just a matching stem.
+fn unique_targets(folder: &Folder, paths: Vec<PathBuf>) -> Result<Vec<Target>> {
+    let mut listed = HashMap::new();
+    for e in &folder.entries {
+        listed.entry(key(&e.path)).and_modify(|v| *v = None).or_insert(Some(e));
     }
-    for path in targets {
-        ensure!(
-            counts.get(&key(path)) == Some(&1),
-            "{} is missing or shares a recipe with another frame. Deselect it first.",
-            file_label(path)
-        );
+    paths
+        .into_iter()
+        .map(|raw| {
+            let entry = listed.remove(&key(&raw)).flatten().filter(|e| e.path == raw).with_context(|| {
+                format!(
+                    "{} is missing or shares a recipe with another frame. Deselect it first.",
+                    file_label(&raw)
+                )
+            })?;
+            Ok(Target { raw, size: entry.size, modified: entry.modified })
+        })
+        .collect()
+}
+
+/// A conversion or a conflicting RAW may have arrived since the scan
+/// or paste. Read the names once per batch on the worker. Verify the
+/// headers only when about to use a pair, never from a cached tile.
+#[derive(Default)]
+struct Frames(HashMap<String, Vec<PathBuf>>);
+
+impl Frames {
+    fn read(first: Option<&Path>, cancel: &AtomicBool) -> Result<Self> {
+        let mut frames = Self::default();
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(frames);
+        }
+        let Some(dir) = first.and_then(Path::parent) else { return Ok(frames) };
+        for entry in std::fs::read_dir(dir)? {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            let entry = entry?;
+            let path = entry.path();
+            if !browser::is_raw(&path) {
+                continue;
+            }
+            let kind = entry.file_type()?;
+            if kind.is_file() || (kind.is_symlink() && path.is_file()) {
+                frames.0.entry(key(&path)).or_default().push(path);
+            }
+        }
+        Ok(frames)
     }
-    Ok(())
+
+    fn peer(&self, path: &Path) -> Result<Option<&PathBuf>> {
+        match self.0.get(&key(path)).map(Vec::as_slice) {
+            Some([only]) if only == path => Ok(None),
+            Some([a, b])
+                if (a == path || b == path)
+                    && (crate::fuji::stands_in(a, b) || crate::fuji::stands_in(b, a)) =>
+            {
+                Ok(Some(if a == path { b } else { a }))
+            }
+            _ => anyhow::bail!("missing RAW or shared recipe; refresh the folder"),
+        }
+    }
 }
 
 impl App {
@@ -174,7 +250,7 @@ impl App {
             Action::Copy => {
                 ensure!(paths.len() == 1, "Select one developed frame to copy its look.");
                 let raw = paths.remove(0);
-                let source = if self.developed_path() == Some(&raw) {
+                let source = if self.developed_path().is_some_and(|open| same_frame(open, &raw)) {
                     Source::from_recipe(&self.recipe_for_file())
                 } else {
                     sheet_look::load(&raw).context("Open and develop this frame before copying")?
@@ -185,18 +261,17 @@ impl App {
             }
             Action::Paste(choose) => {
                 let (raw, _) = self.copied_look.as_ref().context("Copy a look first (C).")?;
-                paths.retain(|p| p != raw);
+                paths.retain(|p| !same_frame(p, raw));
                 ensure!(!paths.is_empty(), "Select frames other than the source.");
                 let folder = self.folder.as_ref().context("Open a folder first.")?;
-                unique_targets(folder.entries.iter().map(|e| e.path.as_path()), &paths)?;
-                self.check_targets(&paths)?;
+                let targets = unique_targets(folder, paths)?;
+                self.check_targets(targets.iter().map(|t| t.raw.as_path()))?;
                 self.contact.batch.question =
-                    Some(Question::Paste { paths, parts: Parts::default(), choose });
+                    Some(Question::Paste { targets, parts: Parts::default(), choose });
             }
             Action::Undo => {
                 ensure!(self.contact.batch.can_undo(), "No batch paste to undo.");
-                let targets: Vec<_> = self.contact.batch.undo.iter().map(|c| c.raw().to_owned()).collect();
-                self.check_targets(&targets)?;
+                self.check_targets(self.contact.batch.undo.iter().map(|c| c.raw()))?;
                 self.contact.batch.question = Some(Question::Undo);
             }
             Action::Export => {
@@ -211,10 +286,13 @@ impl App {
         Ok(())
     }
 
-    fn check_targets(&self, paths: &[PathBuf]) -> Result<()> {
-        ensure!(paths.iter().all(|p| self.may_write_beside(p)), "Open the folder with write access first.");
-        if let Some(open) = self.developed_path() {
-            if paths.iter().any(|p| sidecar_of(p) == sidecar_of(open)) {
+    fn check_targets<'a>(&self, paths: impl Iterator<Item = &'a Path>) -> Result<()> {
+        let open = self.developed_path();
+        let recipe = open.and_then(sidecar_of);
+        for path in paths {
+            ensure!(self.may_write_beside(path), "Open the folder with write access first.");
+            if let Some(open) = open.filter(|_| sidecar_of(path) == recipe) {
+                ensure!(same_frame(path, open), "Another frame shares the open picture's recipe.");
                 ensure!(
                     !self.should_ask_to_save()
                         && self.unread_recipe.is_none()
@@ -255,9 +333,9 @@ impl App {
         egui::Modal::new(egui::Id::new("contact-dialog")).show(ctx, |ui| {
             ui.set_width(410.);
             let (button,enabled) = match q {
-                Question::Paste {paths,parts,choose} => {
+                Question::Paste {targets,parts,choose} => {
                     let (raw,source) = self.copied_look.as_ref().expect("paste has a source");
-                    ui.heading(format!("Paste look to {} frames?",paths.len()));
+                    ui.heading(format!("Paste look to {} frames?",targets.len()));
                     ui.label(format!("From {}",file_label(raw)));
                     ui.add_space(8.);
                     ui.label("Writes recipes beside the RAWs. Crops, retouching and local exposures stay with each picture.");
@@ -314,16 +392,19 @@ impl App {
 
     fn start_batch(&mut self, q: Question) -> Result<()> {
         let work = match q {
-            Question::Paste { paths, parts, .. } => {
-                self.check_targets(&paths)?;
+            Question::Paste { targets, parts, .. } => {
+                self.check_targets(targets.iter().map(|t| t.raw.as_path()))?;
                 Work::Paste {
-                    paths,
+                    targets,
                     parts,
                     source: Box::new(self.copied_look.as_ref().unwrap().1.clone()),
                     panel: Panel { own: None, bands: self.bands_kept, film: self.film_kept },
                 }
             }
-            Question::Undo => Work::Undo(self.contact.batch.undo.clone()),
+            Question::Undo => {
+                self.check_targets(self.contact.batch.undo.iter().map(|c| c.raw()))?;
+                Work::Undo(self.contact.batch.undo.clone())
+            }
             Question::Export(paths) => {
                 let options = self.contact.batch.options.clone();
                 if self.unlock.locked() && options.kind == Kind::Tiff {
@@ -452,29 +533,152 @@ fn export_ui(ui: &mut egui::Ui, options: &mut Options, dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fuji::{test_dng, test_raf};
+    use crate::worker::Scratch;
+    use std::fs;
+
+    fn paste(paths: &[PathBuf]) -> Work {
+        let folder = Folder::scan(paths[0].parent().unwrap(), Sort::Name, 1).unwrap();
+        Work::Paste {
+            targets: unique_targets(&folder, paths.to_vec()).unwrap(),
+            source: Box::new(Source::from_recipe(&Recipe { place: 1.25, ..Recipe::on_paper() })),
+            parts: Parts::default(),
+            panel: Panel::default(),
+        }
+    }
+
+    fn run(job: Work) -> Outcome {
+        job.run(&AtomicBool::new(false), |_, _, _| {}).unwrap()
+    }
+
     #[test]
     fn an_unselected_frame_can_share_the_target_recipe() {
-        let listing = [Path::new("roll/a.nef"), Path::new("roll/A.dng"), Path::new("roll/b.cr2")];
-        assert!(unique_targets(listing.into_iter(), &["roll/a.nef".into()]).is_err());
-        assert!(unique_targets(listing.into_iter(), &["roll/b.cr2".into()]).is_ok());
+        let dir = Scratch::new(&std::env::temp_dir()).unwrap();
+        for name in ["a.nef", "A.dng", "b.cr2"] {
+            fs::write(dir.0.join(name), b"raw").unwrap();
+        }
+        let folder = Folder::scan(&dir.0, Sort::Name, 1).unwrap();
+        assert!(unique_targets(&folder, vec![dir.0.join("a.nef")]).is_err());
+        assert!(unique_targets(&folder, vec![dir.0.join("b.dng")]).is_err());
+        assert!(unique_targets(&folder, vec![dir.0.join("b.cr2")]).is_ok());
+    }
+
+    #[test]
+    fn copy_uses_the_open_edit_and_skips_the_source_across_a_conversion() {
+        let dir = Scratch::new(&std::env::temp_dir()).unwrap();
+        let [raf, dng, other] = ["one.RaF", "one.dNg", "two.nef"].map(|name| dir.0.join(name));
+        fs::write(&raf, test_raf()).unwrap();
+        fs::write(&other, b"raw").unwrap();
+        let mut app = App::with_settings(&egui::Context::default(), &Persisted::default(), true);
+        app.screenshot_to = None;
+        app.folder = Some(Folder::scan(&dir.0, Sort::Name, 1).unwrap());
+        fs::write(&dng, test_dng()).unwrap();
+        app.released = Some(Released { path: dng.clone(), develop: None, mono: false });
+        app.recipe_baseline = app.recipe_for_file();
+        app.edit.recipe.place = 1.25;
+        assert!(app.check_targets([raf.as_path()].into_iter()).is_err());
+        // The listing still shows the RAF. There is no saved recipe to copy.
+        app.sheet_command(Action::Copy, vec![raf.clone()]).unwrap();
+        let expected = Source::from_recipe(&app.recipe_for_file());
+        assert_eq!(app.copied_look.as_ref().unwrap().1.copied_look(), expected.copied_look());
+        app.folder = Some(Folder::scan(&dir.0, Sort::Name, 2).unwrap());
+        app.sheet_command(Action::Paste(false), vec![dng.clone(), other.clone()]).unwrap();
+        let Some(Question::Paste { targets, .. }) = app.contact.batch.question.take() else { panic!() };
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].raw, other);
+        assert!(same_frame(&raf, &dng) && same_frame(&dng, &raf));
+        let elsewhere = Scratch::new(&std::env::temp_dir()).unwrap();
+        let stranger = elsewhere.0.join("one.dNg");
+        fs::write(&stranger, test_dng()).unwrap();
+        assert!(!same_frame(&raf, &stranger));
+        fs::write(&dng, b"foreign DNG").unwrap();
+        assert!(!same_frame(&raf, &dng));
+        assert!(!same_frame(&raf, &dir.0.join("one.nef")));
+    }
+
+    #[test]
+    fn a_surviving_dng_alone_cannot_authorize_undo_for_a_missing_raf() {
+        let dir = Scratch::new(&std::env::temp_dir()).unwrap();
+        let raf = dir.0.join("one.raf");
+        fs::write(&raf, test_raf()).unwrap();
+        let pasted = run(paste(std::slice::from_ref(&raf)));
+        let sidecar = sidecar_of(&raf).unwrap();
+        let after = fs::read(&sidecar).unwrap();
+        fs::write(raf.with_extension("dng"), test_dng()).unwrap();
+        fs::remove_file(&raf).unwrap();
+        let undo = run(Work::Undo(pasted.undo.unwrap()));
+        assert_eq!(undo.errors.len(), 1);
+        assert!(undo.touched.is_empty());
+        assert_eq!(undo.undo.unwrap()[0].raw(), raf);
+        assert_eq!(fs::read(sidecar).unwrap(), after);
+    }
+
+    #[test]
+    fn undo_after_conversion_invalidates_both_names_but_restores_one_recipe() {
+        let dir = Scratch::new(&std::env::temp_dir()).unwrap();
+        let [raf, dng, second] = ["one.RAF", "one.DnG", "two.nef"].map(|name| dir.0.join(name));
+        fs::write(&raf, test_raf()).unwrap();
+        fs::write(&second, b"raw").unwrap();
+        let path = sidecar_of(&raf).unwrap();
+        let before = serde_json::to_vec(&Recipe::on_paper()).unwrap();
+        fs::write(&path, &before).unwrap();
+        let pasted = run(paste(&[raf.clone(), second.clone()]));
+        fs::write(&dng, test_dng()).unwrap();
+        let cancel = AtomicBool::new(false);
+        let restored = Work::Undo(pasted.undo.unwrap())
+            .run(&cancel, |_, _, _| cancel.store(true, Ordering::Relaxed))
+            .unwrap();
+        assert_eq!(restored.touched, [raf, dng]);
+        assert!(restored.note.starts_with("Cancelled. Restored 1 "));
+        assert_eq!(fs::read(path).unwrap(), before);
+        let remaining = restored.undo.unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].raw(), second);
+        assert_eq!(run(Work::Undo(remaining)).touched, [second]);
+    }
+
+    #[test]
+    fn a_stale_listing_never_authorizes_writes_to_changed_or_ambiguous_files() {
+        let dir = Scratch::new(&std::env::temp_dir()).unwrap();
+        let paths = ["one.raf", "two.raf", "three.nef", "four.raf"].map(|name| dir.0.join(name));
+        for path in &paths {
+            fs::write(path, test_raf()).unwrap();
+        }
+        let job = paste(&paths);
+        let dng = paths[0].with_extension("dng");
+        fs::write(&dng, test_dng()).unwrap();
+        fs::write(paths[1].with_extension("dng"), b"unrelated").unwrap();
+        fs::write(&paths[2], b"different RAW").unwrap();
+        fs::remove_file(&paths[3]).unwrap();
+        let pasted = run(job);
+        assert_eq!(pasted.errors.len(), 3);
+        assert_eq!(pasted.touched, [paths[0].clone(), dng.clone()]);
+        for path in &paths[1..] {
+            assert!(!sidecar_of(path).unwrap().exists());
+        }
+        let sidecar = sidecar_of(&dng).unwrap();
+        let bytes = fs::read(&sidecar).unwrap();
+        fs::write(&dng, b"not the conversion anymore").unwrap();
+        let failed = run(Work::Undo(pasted.undo.unwrap()));
+        assert!(failed.touched.is_empty());
+        assert_eq!(failed.errors.len(), 1);
+        assert_eq!(fs::read(&sidecar).unwrap(), bytes);
+        fs::remove_file(dng).unwrap();
+        fs::write(&paths[0], b"another negative").unwrap();
+        let failed = run(Work::Undo(failed.undo.unwrap()));
+        assert!(failed.touched.is_empty());
+        assert_eq!(failed.undo.unwrap().len(), 1);
+        assert_eq!(fs::read(sidecar).unwrap(), bytes);
     }
 
     #[test]
     fn interrupted_paste_and_conflicting_undo_keep_only_the_remaining_work() {
-        use mimizan_core::recipe::Recipe;
-        use std::fs;
-        let dir = crate::worker::Scratch::new(&std::env::temp_dir()).unwrap();
+        let dir = Scratch::new(&std::env::temp_dir()).unwrap();
         let paths = ["one.nef", "two.nef", "three.nef"].map(|name| dir.0.join(name));
         for path in &paths {
             fs::write(path, b"raw").unwrap();
         }
-        let source = Source::from_recipe(&Recipe { place: 1.25, ..Recipe::on_paper() });
-        let job = Work::Paste {
-            paths: paths.to_vec(),
-            source: Box::new(source),
-            parts: Parts::default(),
-            panel: Panel::default(),
-        };
+        let job = paste(&paths);
         let cancel = AtomicBool::new(false);
         let pasted = job
             .run(&cancel, |i, _, _| {

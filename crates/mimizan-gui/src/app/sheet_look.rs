@@ -12,6 +12,7 @@ use serde_json::Value;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Parts {
@@ -177,22 +178,40 @@ pub(super) fn load(raw: &Path) -> Result<Source> {
     Ok(Source::from_recipe(&recipe))
 }
 
+/// Keep the version selected in the listing, even if a later scan
+/// replaces its tile with the conversion. Never redirect a write to
+/// another file just because it now has the old file's name.
+#[derive(Clone, Debug)]
+pub(super) struct Target {
+    pub raw: PathBuf,
+    pub size: u64,
+    pub modified: SystemTime,
+}
+
+impl Target {
+    fn recipe_path(&self) -> Result<PathBuf> {
+        let meta = self.raw.metadata().context("missing RAW")?;
+        ensure!(meta.len() == self.size && meta.modified()? == self.modified, "RAW changed");
+        path_for(&self.raw)
+    }
+}
+
 /// The exact bytes on each side of one write. Absence before a paste
 /// means undo removes only the file that paste created.
 #[derive(Debug)]
 pub(super) struct Change {
-    raw: PathBuf,
+    target: Target,
     before: Option<Vec<u8>>,
     after: Vec<u8>,
 }
 
 impl Change {
     pub fn raw(&self) -> &Path {
-        &self.raw
+        &self.target.raw
     }
 
     pub fn undo(&self) -> Result<()> {
-        let path = path_for(&self.raw)?;
+        let path = self.target.recipe_path()?;
         if let Some(bytes) = &self.before {
             replace(&path, Some(&self.after), |temp| Ok(outfile::write_bytes(temp, bytes)?))?;
         } else {
@@ -225,14 +244,14 @@ fn replace(path: &Path, expected: Option<&[u8]>, write: impl FnOnce(&Path) -> Re
     Ok(bytes)
 }
 
-pub(super) fn apply(raw: &Path, source: &Source, parts: Parts, panel: &Panel) -> Result<Option<Change>> {
-    let path = path_for(raw)?;
+pub(super) fn apply(target: &Target, source: &Source, parts: Parts, panel: &Panel) -> Result<Option<Change>> {
+    let path = target.recipe_path()?;
     let before = snapshot(&path)?;
     let mut recipe = before.as_deref().map(parse).transpose()?.unwrap_or_else(Recipe::on_paper);
     // A new file is the next frame of the roll. An old recipe without
     // a development keeps inheriting it unless we must store a base.
     if recipe.develop.is_none() && (before.is_none() || parts.base) {
-        recipe.develop = Some(develop_for_open(panel, raw, || None));
+        recipe.develop = Some(develop_for_open(panel, &target.raw, || None));
     }
     let mut pasted = recipe.clone();
     source.paste(&mut pasted, parts)?;
@@ -242,7 +261,7 @@ pub(super) fn apply(raw: &Path, source: &Source, parts: Parts, panel: &Panel) ->
         return Ok(None);
     }
     let after = replace(&path, before.as_deref(), |temp| Ok(pasted.save(temp)?))?;
-    Ok(Some(Change { raw: raw.to_path_buf(), before, after }))
+    Ok(Some(Change { target: target.clone(), before, after }))
 }
 
 #[cfg(test)]
@@ -257,6 +276,12 @@ mod tests {
     use mimizan_core::recipe::{CropRect, Develop, Sharpen};
     use mimizan_core::spot::Spot;
     use mimizan_core::tone::Tone;
+
+    fn apply(raw: &Path, source: &Source, parts: Parts, panel: &Panel) -> Result<Option<Change>> {
+        let meta = raw.metadata()?;
+        let target = Target { raw: raw.to_owned(), size: meta.len(), modified: meta.modified()? };
+        super::apply(&target, source, parts, panel)
+    }
 
     struct Folder(PathBuf);
 
