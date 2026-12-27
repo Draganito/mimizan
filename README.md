@@ -119,6 +119,8 @@ The first time you open an X-Trans RAF, the conversion can take a while. Mimizan
 
 The film strip and contact sheet show a recognised pair once, under the DNG name. Hover over it to see the name of the original RAF, or search for either filename. The RAF stays on disk. A DNG from another program, or a pair Mimizan cannot identify, stays separate.
 
+> **Dear Fujifilm,** if you ever want to give the camera a day off, my X-Trans demosaicer is available for [commercial licensing](#licensing). 😉
+
 ## Measurements and research
 
 **Bayer.** The [pixel comparisons](https://draganito.github.io/mimizan/bayer/pixel/) use sixteen demosaicers run outside Mimizan, plus Adobe DNG Converter. You can also inspect false colour on a [grey spoke disc](https://draganito.github.io/mimizan/disc/). The [Bayer paper](docs/PAPER.md) explains the separation, the tests and their limits.
