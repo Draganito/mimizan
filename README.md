@@ -6,6 +6,13 @@ The name comes from the beach where I had the idea. I’m an analog photographer
 
 [Download for Linux, Windows or macOS](#get-it) · [Film negatives](#developing-film-negatives) · [Contact sheet](#the-contact-sheet) · [How it works](#how-it-works)
 
+> [!NOTE]
+> **Mimizan Lab now has all the tools I wanted in my darkroom.** From here on, I’m concentrating on making them faster and more reliable, and on fixing bugs.
+>
+> If you find a bug, please [tell me in GitHub Issues](https://github.com/Draganito/mimizan/issues). Include your Mimizan Lab version, operating system, the steps to reproduce it, what you expected and what happened.
+>
+> After an update, it can also help to [try fresh settings](#trying-fresh-settings). **Rename the files rather than deleting them.**
+
 ![Heather in the morning mist in Mimizan Lab. The colour print sits above the enlarger, with a detail at actual size on the right. Photograph by andabata (CC0), Canon EOS 7D.](docs/gui-darkroom.png)
 
 ## The digital darkroom
@@ -166,9 +173,18 @@ With a stable Rust toolchain:
 cargo run --release -p mimizan-gui
 ```
 
-## Ideas
+## Trying fresh settings
 
-Mimizan Lab is one person’s vision, and I build it alone. So I don’t take pull requests, patches or code from issues. Please don’t take that personally. Ideas are welcome, and I read every one of them. If one fits the darkroom, I build it myself, in my own way. If it doesn’t, I leave it out, and that says nothing against the idea. The code is GPL, so you are free to change your own copy as you like.
+This check is optional. Close Mimizan Lab first. Try one file at a time and choose a backup name that isn’t already in use.
+
+- **One photograph:** Add `.bak` to the name of its `<name>.recipe.json` file beside the RAW. This file holds your edits, including cropping and spotting. Leave the RAW and any DNG alone.
+- **The whole program:** Rename `gui.json` to `gui.json.bak` to try the default preferences. The usual locations are `%APPDATA%\mimizan\gui.json` on Windows and `~/.config/mimizan/gui.json` on Linux and macOS. Store editions may keep the file inside the app’s own container.
+
+Reopen Mimizan Lab and try again. To restore your settings, close the program, move aside any new file it created and give the backup its original name. Even if the problem goes away, please mention which file made the difference in your [bug report](https://github.com/Draganito/mimizan/issues).
+
+## Contributing
+
+I build Mimizan Lab myself. Bug reports are welcome, but I don’t take pull requests, patches or code from issues. The code is GPL, so you’re free to change your own copy as you like.
 
 ## License
 
