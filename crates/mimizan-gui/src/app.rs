@@ -2570,7 +2570,7 @@ impl App {
 
     /// What the screen shows the print's values as: the samples of the
     /// file the print would be written to. The picture comes from the
-    /// worker so; the sheet's frames and rings are painted here.
+    /// worker so; the paper strip and the print's rings are painted here.
     fn screen(&self) -> Screen {
         Screen::of(&self.edit.recipe.curve, self.plate_view().as_ref())
     }
@@ -6936,8 +6936,7 @@ impl App {
         ui.advance_cursor_after_rect(used);
     }
 
-    /// The picture on the stage, as a name for what the thumbnail and the lamp
-    /// bars remember of it: its file.
+    /// The paper strip and lamp bars remember their settings by file.
     fn picture_id(&self) -> egui::Id {
         egui::Id::new(self.session.as_ref().map(|s| s.path.as_path()))
     }
@@ -11355,7 +11354,7 @@ mod crop_drag_tests {
     #[test]
     fn the_room_is_measured_for_the_file_that_opens() {
         // The folder listing knows the next file is 61 MP: that is the need, not the
-        // 24 MP picture on the stage. Without the sheet's size the session's
+        // 24 MP picture on the stage. Without the listing's size the session's
         // own stands in; without either there is nothing to go by.
         let small = develop_memory_of_size(6048, 4032);
         let big = opening_memory(Some((9504, 6336, false)), Some(small), false, false, false, false).unwrap();
