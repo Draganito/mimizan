@@ -87,7 +87,7 @@ fn the_save_dialog_owns_the_arrow_key_even_on_its_opening_frame() {
         repeat: false,
         modifiers: egui::Modifiers::NONE,
     });
-    let _ = ctx.run_ui(input, |_| {
+    let mut output = ctx.run_ui(input, |_| {
         app.handle_dialog(&ctx);
         app.dialog.config_mut().initial_directory = dir.0.clone();
         app.dialog.save_file();
@@ -96,6 +96,7 @@ fn the_save_dialog_owns_the_arrow_key_even_on_its_opening_frame() {
         assert_eq!(app.current_path.as_deref(), app.developed_path());
         assert!(app.busy.is_none() && app.pending_leave.is_none());
     });
+    output.textures_delta.clear();
 }
 
 fn with_negative() -> App {
