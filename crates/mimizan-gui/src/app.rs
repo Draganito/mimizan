@@ -2733,7 +2733,10 @@ impl App {
 
     /// The dress the edit asks for: its rings and its crosshair.
     fn dress(&self) -> StageDress {
-        StageDress { rings: self.rings(), cross: self.sharpen_at }
+        // The loupe starts right over the hand's exposure handle. It
+        // must not take the press from the handle or from a paint stroke.
+        let cross = if self.burn_on { None } else { self.sharpen_at };
+        StageDress { rings: self.rings(), cross }
     }
 
     /// The dress to paint now: the held one while the stage still shows
@@ -3087,6 +3090,7 @@ impl App {
             self.close_crop();
         }
         self.close_spot();
+        self.cross_drag = false;
         self.burn_on = true;
         self.burn_drag = None;
         self.burn_locked = self.brush_set;
@@ -5476,8 +5480,13 @@ impl App {
     fn toolbar_tools(&mut self, ui: &mut egui::Ui) {
         const NO_FILE: &str = "Open a file first.";
         let has = self.session.is_some();
+        let turn = if ui.available_width() < 880.0 {
+            Chip::icon_only(Icon::Turn, "Rotate 90° clockwise")
+        } else {
+            Chip::action("90°").icon(Icon::Turn)
+        };
         if ui
-            .add_enabled(has, Chip::action("90°").icon(Icon::Turn))
+            .add_enabled(has, turn)
             .on_hover_text("Rotate the picture 90° clockwise (preview and export)")
             .on_disabled_hover_text(NO_FILE)
             .clicked()
@@ -5783,6 +5792,9 @@ impl App {
                 .drag_value_speed(brush::STOPS_STEP)
                 .fixed_decimals(2)
                 .custom_formatter(|v, _| format!("{v:+.2}"))
+                .custom_parser(|s| {
+                    s.trim().replace('−', "-").replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite())
+                })
                 .suffix(" EV"),
         )
         .on_hover_text(

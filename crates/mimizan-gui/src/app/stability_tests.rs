@@ -280,20 +280,24 @@ fn toolbar_text(shapes: &[egui::epaint::ClippedShape], label: &str) -> Rect {
 #[test]
 fn brush_exposure_fits_the_smallest_window() {
     let mut app = with_negative();
+    frame(&mut app, vec![]);
     app.arm_burn();
-    app.brush.set_stops(-4.0);
-    for width in [820., 900., 1024., 1360.] {
+    app.brush.set_stops(4.0);
+    for width in [820., 900., 1024., 1030., 1360.] {
         let shapes = frame_at_width(&mut app, vec![], width);
-        let value = toolbar_text(&shapes, "-4.00 EV");
-        let clear = toolbar_text(&shapes, if width < 960. { "Clear" } else { "Clear strokes" });
-        assert!(clear.right() < width && value.right() < clear.left(), "{width}: {value:?} {clear:?}");
+        let value = toolbar_text(&shapes, "+4.00").union(toolbar_text(&shapes, " EV"));
+        let clear = toolbar_text(&shapes, if width <= 1024. { "Clear" } else { "Clear strokes" });
+        assert!(clear.right() < width && value.right() + 14. < clear.left(), "{width}: {value:?} {clear:?}");
     }
 }
 
 #[test]
 fn brush_strength_can_be_set_without_a_wheel_before_and_during_paint() {
     let mut app = with_negative();
+    frame(&mut app, vec![]);
+    app.sharpen_at = Some([0.5, 0.5]);
     app.arm_burn();
+    assert!(app.dress().cross.is_none());
     let choose = |app: &mut App, label| {
         let pos = toolbar_text(&frame(app, vec![]), label).center();
         click(app, pos);
@@ -306,8 +310,8 @@ fn brush_strength_can_be_set_without_a_wheel_before_and_during_paint() {
     app.edit.recipe.burns.push(first.clone());
     choose(&mut app, "Burn");
     assert_eq!(app.brush.stops(), 0.25);
-    choose(&mut app, "+0.25 EV");
-    frame(&mut app, vec![InputEvent::Text("-0.75".into())]);
+    choose(&mut app, "+0.25");
+    frame(&mut app, vec![InputEvent::Text("-0,75".into())]);
     press(&mut app, Key::Enter);
     assert_eq!(app.brush.stops(), -0.75);
     assert!(app.burn_locked);
@@ -317,7 +321,15 @@ fn brush_strength_can_be_set_without_a_wheel_before_and_during_paint() {
     assert_eq!(app.brush.stops(), -0.5);
     choose(&mut app, "Hand");
     assert_eq!(app.brush.stops(), -0.75);
+    let shapes = frame(&mut app, vec![]);
+    let value = toolbar_text(&shapes, "-0.75");
+    let burn = toolbar_text(&shapes, "Burn");
+    // Press on the positive half of the slider with the brush locked.
+    click(&mut app, Pos2::new(value.left() - 40., burn.center().y));
+    assert!(app.brush.stops() > 0.0 && app.burn_locked);
     assert_eq!(app.edit.recipe.burns, [first]);
+    app.close_burn();
+    assert_eq!(app.dress().cross, Some([0.5, 0.5]));
 }
 
 #[test]
