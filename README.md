@@ -53,6 +53,10 @@ For a colour negative, Mimizan balances on the clear film to remove the orange m
 
 Whether you started with film or a digital photograph, you can crop, straighten, dodge and burn, and spot dust off the print. I do all of that in the darkroom too.
 
+In *Crop*, choose **6×4.5** (4:3) under *Sheet* for a medium-format negative, or **Free** to fit the exposed area exactly. Switching to *Free* keeps the frame you have. Drag an edge or corner to trim it, drag inside to move it, then press **Enter** to apply.
+
+In *Dodge & burn*, choose **Dodge** to lighten (−) or **Burn** to darken (+). Drag the slider with the mouse or pen, or click the EV number and type a value. You can change the strength in *Shape* or between strokes in *Paint*. Strokes already on the print stay as they were.
+
 With *Spotting*, hold **Shift** and turn the mouse wheel to make the ring a little wider than the speck, including its fringe. Click once, or draw along a hair.
 
 New clicks from **14 to 42 pixels across** (including the default 24) use the 28C brush on film and digital photographs, in colour and black and white. It estimates the defect from the original, matches the surrounding texture and protects neighbouring repairs. It only writes inside the ring. Drawn strokes and other sizes use the existing tools. Everything runs locally.

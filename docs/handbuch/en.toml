@@ -142,7 +142,7 @@ intro = "The shaded area outside the frame won’t appear in the exported pictur
 caption = "Draft   /   8 × 10 in landscape orientation"
 steps = [
     ["Open Crop and straighten the picture if needed", "Choose Straighten and drag a line along the horizon or a vertical edge of a building. Mimizan rotates the picture to line it up."],
-    ["Set the frame", "Choose an aspect ratio under Sheet. Drag a corner to make the frame smaller. Drag inside the frame to move it."],
+    ["Set the frame", "Under Sheet, choose a ratio such as 6×4.5 or select Free to drag each edge separately. Drag a corner to resize the frame or drag inside to move it."],
     ["Keep or discard the crop", "Click Apply crop or press Enter to keep it. Press Esc to discard the draft."],
 ]
 note = ["8 × 10 describes the shape here", "The crop sets the proportions of the picture. You’ll choose the actual paper size later in Print. After straightening a picture, check all four corners before you apply the crop."]
@@ -157,8 +157,8 @@ controls = [
 ]
 heading = "Try it: tone down a bright corner"
 steps = [
-    ["Set the shape first", "Choose Dodge & burn, then Hand and Shape. Brush is just a heading. Select both and try +0.25 stops. In Shape mode you can adjust the brush without changing the picture."],
-    ["Burn in the corner", "Choose Paint or press Enter. Make a short stroke over the bright corner. Move the pointer away and look at the whole picture. Does the corner still draw your eye?"],
+    ["Set the shape first", "Choose Dodge & burn, then Hand and Shape. Select both and Burn. Drag the slider with a pen or mouse, or click the EV value and type +0.25."],
+    ["Burn in the corner", "Choose Paint or press Enter. Make a short stroke over the bright corner. You can change the strength or switch to Dodge between strokes without altering earlier ones."],
     ["Check the effect", "Ctrl+Z undoes the last stroke. Press Esc to return to Shape and Esc again to leave the tool. For a straight edge, choose Card instead of Hand."],
 ]
 note = ["When should I dodge?", "If a face in shadow is too dark, try a small negative value to lighten just the face. If the whole photograph is too dark, use the grey strip in the Enlarger instead."]

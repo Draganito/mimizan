@@ -142,7 +142,7 @@ intro = "Der abgedunkelte Teil ausserhalb des Rahmens fällt beim Export weg."
 caption = "Entwurf   /   8 × 10 im Querformat"
 steps = [
     ["Crop öffnen und bei Bedarf geraderichten", "Wähle Straighten und ziehe eine Linie am Horizont oder an einer senkrechten Hauskante entlang. Das Bild richtet sich danach aus."],
-    ["Den Rahmen setzen", "Wähle unter Sheet ein Seitenverhältnis. Ziehe an einer Ecke, um den Rahmen zu verkleinern. Ziehe im Rahmen, um ihn zu verschieben."],
+    ["Den Rahmen setzen", "Wähle unter Sheet ein Format wie 6×4.5 oder Free, um jede Kante einzeln zu ziehen. Ziehe an einer Ecke, um die Grösse zu ändern, und innen, um den Rahmen zu verschieben."],
     ["Den Ausschnitt übernehmen", "Klicke auf Apply crop oder drücke Enter. Esc verwirft den Entwurf."],
 ]
 note = ["8 × 10 ist hier eine Form, keine Bestellung", "Der Rahmen legt das Verhältnis der Seiten fest, noch nicht die Grösse des Papiers. Stelle das Blatt später unter Print ein. Nach dem Geraderichten lohnt sich ein Blick auf alle vier Ecken."]
@@ -157,8 +157,8 @@ controls = [
 ]
 heading = "Übung: Eine helle Ecke zurücknehmen"
 steps = [
-    ["Zuerst die Form einstellen", "Wähle Dodge & burn, dann Hand und Shape. «Brush» ist nur die Überschrift. Probiere +0,25 mit both. Im Modus Shape ändert sich das Bild noch nicht."],
-    ["Dann die Stelle nachbelichten", "Wähle Paint oder drücke Enter. Streiche kurz über die helle Ecke. Nimm die Hand weg und schau auf das ganze Bild. Zieht die Ecke noch immer den Blick an?"],
+    ["Zuerst die Form einstellen", "Wähle Dodge & burn, dann Hand und Shape. Wähle both und Burn. Ziehe den Regler mit Stift oder Maus oder klicke auf den EV-Wert und gib +0,25 ein."],
+    ["Dann die Stelle nachbelichten", "Wähle Paint oder drücke Enter. Streiche kurz über die helle Ecke. Du kannst die Stärke ändern oder auf Dodge wechseln. Frühere Striche bleiben unverändert."],
     ["Die Wirkung prüfen", "Strg+Z nimmt den letzten Strich zurück. Esc bringt dich zu Shape, noch einmal Esc beendet das Werkzeug. Für einen geraden Übergang kannst du statt Hand die Option Card wählen."],
 ]
 note = ["Wann hilft Abwedeln?", "Ist zum Beispiel ein Gesicht im Schatten zu dunkel, probiere einen kleinen negativen Wert. Bleibt die ganze Aufnahme zu dunkel, verwende besser den Graukeil im Enlarger."]

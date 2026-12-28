@@ -31,8 +31,8 @@ pub const STEPS: [Step; 4] = [
     },
     Step {
         title: "Crop and retouch",
-        body: "*Crop* frames the picture and *90°* turns it. *Dodge & burn* lightens or darkens \
-               parts of the print. With *Spotting*, cover a speck and click, or draw along a hair. \
+        body: "In *Crop*, choose *Free* to drag each edge. *90°* turns the picture. In *Dodge & burn*, \
+               set EV, then *Paint*. With *Spotting*, click a speck or draw along a hair. \
                Shift and the wheel size the ring.",
     },
     Step {
@@ -159,7 +159,7 @@ mod tests {
         let names = |i: usize| -> Vec<&str> { STEPS[i].body.split('*').skip(1).step_by(2).collect() };
         assert_eq!(names(0), ["Contact sheet"]);
         assert_eq!(names(1), ["Enlarger", "Monochrome", "Plate"]);
-        assert_eq!(names(2), ["Crop", "90°", "Dodge & burn", "Spotting"]);
+        assert_eq!(names(2), ["Crop", "Free", "90°", "Dodge & burn", "Paint", "Spotting"]);
         assert_eq!(names(3), ["Print", "Export"]);
     }
 }
