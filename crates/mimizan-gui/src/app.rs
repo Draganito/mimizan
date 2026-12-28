@@ -2073,7 +2073,7 @@ impl App {
                 self.contact.new_listing(&f, self.folder.as_ref());
                 self.folder = Some(f);
                 self.persist();
-                if std::mem::take(&mut self.shared_recipe_owed) {
+                if self.shared_recipe_owed {
                     self.log_shared_recipe();
                 }
             }
@@ -2087,24 +2087,17 @@ impl App {
         }
     }
 
-    /// The file on the stage opened before its folder was listed, so
-    /// nothing could say which other files share its recipe. The listing
-    /// is here now.
+    /// The previous folder may still be on screen when a RAW opens.
+    /// Only the listing beside this RAW can settle the warning.
     fn log_shared_recipe(&mut self) {
-        let (Some(opened), Some(folder)) = (self.session.as_ref().map(|s| s.path.clone()), &self.folder)
-        else {
+        let Some(opened) = self.developed_path() else { return };
+        let Some(folder) = self.folder.as_ref().filter(|f| opened.parent() == Some(&f.path)) else {
+            self.shared_recipe_owed = true;
             return;
         };
-        if opened.parent() != Some(folder.path.as_path()) {
-            return;
-        }
-        let listed: Vec<PathBuf> = folder
-            .entries
-            .iter()
-            .map(|e| e.path.clone())
-            .filter(|other| !crate::fuji::stands_in(&opened, other))
-            .collect();
-        for line in shared_recipe_lines(&opened, &listed) {
+        let lines = shared_recipe_lines(opened, folder.entries.iter().map(|e| &e.path));
+        self.shared_recipe_owed = false;
+        for line in lines {
             self.log(line);
         }
     }
@@ -4006,6 +3999,7 @@ impl App {
         self.pending_leave.is_some()
             || self.pending_replace.is_some()
             || self.dialog_up
+            || self.dialog_is_open()
             || self.unlock.open()
             || self.contact.modal()
     }
@@ -4318,9 +4312,12 @@ impl App {
         if self.released.is_some() {
             self.released = released_after_failure(self.released.take(), self.current_path.as_deref());
             self.texture = None;
+            self.shown_picture = None;
             self.detail_texture = None;
             self.detail_rect = None;
             self.held_dress = None;
+            self.held_loupe = None;
+            self.loupe_tex = None;
         }
         self.current_path = self.developed_path().map(Path::to_path_buf);
     }
@@ -4745,16 +4742,6 @@ impl App {
                             }
                         }
                     }
-                    // The other files of the folder, which may share the
-                    // recipe. The RAF this DNG was converted from is the
-                    // same picture, and one recipe for the two is meant.
-                    let listed: Vec<PathBuf> = self
-                        .folder
-                        .as_ref()
-                        .map(|f| f.entries.iter().map(|e| e.path.clone()).collect())
-                        .unwrap_or_default();
-                    let listed: Vec<PathBuf> =
-                        listed.into_iter().filter(|other| !crate::fuji::stands_in(&opened, other)).collect();
                     if other {
                         if let Some(asked) = self.current_path.clone() {
                             if let Some(folder) = self.folder.as_mut() {
@@ -4786,13 +4773,6 @@ impl App {
                     let t = &s.negative.info.timing;
                     let name =
                         s.path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
-                    if fresh {
-                        // Without a listing nothing can be said yet.
-                        self.shared_recipe_owed = self.folder.is_none();
-                        for line in shared_recipe_lines(&s.path, &listed) {
-                            self.log(line);
-                        }
-                    }
                     if let Some(note) = &s.note {
                         self.log(format!("{name}: {note}"));
                     }
@@ -4811,12 +4791,14 @@ impl App {
                     self.session = Some(s);
                     self.spot_refused = None;
                     if fresh {
+                        self.log_shared_recipe();
                         // The panel shows this file's development, not
                         // the one the file before was left with.
                         self.show_development(developed_with);
                         self.cross_drag = false;
                         self.sharpen_at = Some([0.5, 0.5]);
                         self.loupe_key = None;
+                        self.held_loupe = None;
                         self.loupe_tex = None;
                         self.loupe_size = [0, 0];
                         self.reset(true);
@@ -4940,9 +4922,7 @@ impl App {
             }
         }
         if let Some(r) = self.loupe.poll() {
-            if r.generation == self.loupe_sent {
-                self.accept_loupe(ctx, r);
-            }
+            self.accept_loupe(ctx, r);
         }
         self.poll_peak();
         for r in self.thumbs.poll() {
@@ -4999,7 +4979,7 @@ impl App {
                 self.hold_grant(&p);
                 self.set_folder(&p);
                 self.show_strip = true;
-            } else if self.busy.is_none() && !self.question_open() && !self.dialog_is_open() {
+            } else if self.busy.is_none() && !self.question_open() {
                 // Not behind a question or the save dialog: the answer
                 // would then be about this file, and the export under the
                 // name offered for the one before.
@@ -5122,8 +5102,9 @@ impl App {
     }
 
     fn accept_preview(&mut self, ctx: &egui::Context, r: PreviewResult) {
-        // A newer exposure is already on its way. This result belongs to the previous one.
-        if self.picture_gen > 0 && r.generation < self.picture_gen {
+        // A paint already running when the session was released can
+        // finish even if no newer exposure was ever requested.
+        if r.generation < self.picture_gen || self.session.as_ref().is_none_or(|s| s.id != r.session) {
             return;
         }
         let shows_picture = r.image.is_some();
@@ -5132,29 +5113,24 @@ impl App {
             // The stage shows this session's pixels: the edit's dress fits them.
             self.held_dress = None;
             self.shown_picture = self.preview_picture.clone();
-            self.flush_loupe(ctx);
+            if let Some(tile) = self.held_loupe.take() {
+                self.accept_loupe(ctx, tile);
+            }
         }
     }
 
     fn accept_loupe(&mut self, ctx: &egui::Context, r: LoupeResult) {
+        // The last request can still be the previous negative's, even
+        // though its generation matches and its pixels are still on stage.
+        let (Some(session), Some(key)) = (&self.session, &self.loupe_key) else { return };
+        if r.generation != self.loupe_sent || key.0 != session.id {
+            return;
+        }
         let matches = self.loupe_picture == self.shown_picture;
         if tile_must_wait(self.loupe_picture.is_some(), matches) {
             self.held_loupe = Some(r);
         } else {
             self.apply_loupe(ctx, r);
-        }
-    }
-
-    /// The box finished before the main picture. Show it once that picture is up.
-    fn flush_loupe(&mut self, ctx: &egui::Context) {
-        let Some(r) = self.held_loupe.take() else { return };
-        if r.generation != self.loupe_sent {
-            return;
-        }
-        if self.loupe_picture == self.shown_picture {
-            self.apply_loupe(ctx, r);
-        } else {
-            self.held_loupe = Some(r);
         }
     }
 
@@ -5315,7 +5291,7 @@ impl App {
     fn handle_dialog(&mut self, ctx: &egui::Context) {
         // Read before the update: the dialog closes in the frame its name
         // is entered, and that Enter is still not one for the picture.
-        self.dialog_up = matches!(self.dialog.state(), DialogState::Open);
+        self.dialog_up = self.dialog_is_open();
         self.dialog.update(ctx);
         let Some(path) = self.dialog.take_picked() else { return };
         self.export_to(path, false);
@@ -9078,15 +9054,17 @@ fn linear_export_name(source: Option<&Path>, dng: bool) -> String {
 /// One line for each other listed RAW of `opened`'s stem. The recipe is
 /// named by the stem, so those files share one recipe file. The listing
 /// is the strip's; nothing is read from the disk.
-fn shared_recipe_lines(opened: &Path, listed: &[PathBuf]) -> Vec<String> {
+fn shared_recipe_lines<'a>(opened: &Path, listed: impl IntoIterator<Item = &'a PathBuf>) -> Vec<String> {
     let Some(recipe) =
         sidecar_of(opened).and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
     else {
         return Vec::new();
     };
     listed
-        .iter()
+        .into_iter()
         .filter(|other| shares_the_stem(opened, other))
+        // A converted DNG and its RAF are one picture by design.
+        .filter(|other| !crate::fuji::stands_in(opened, other))
         .filter_map(|other| other.file_name().map(|n| n.to_string_lossy().into_owned()))
         .map(|name| {
             format!("`{name}` beside this file has the same name: the two share one recipe file, `{recipe}`.")
