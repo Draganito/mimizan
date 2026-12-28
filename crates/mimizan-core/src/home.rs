@@ -1,5 +1,5 @@
 //! Where the programs keep what is the user's and is not a picture: the
-//! settings and the caches. The darkroom and the loupe share the folders.
+//! settings and the caches.
 
 use std::path::PathBuf;
 
