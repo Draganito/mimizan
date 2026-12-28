@@ -314,6 +314,7 @@ fn brush_strength_can_be_set_without_a_wheel_before_and_during_paint() {
     frame(&mut app, vec![InputEvent::Text("-0,75".into())]);
     press(&mut app, Key::Enter);
     assert_eq!(app.brush.stops(), -0.75);
+    assert!(!text_edit_focused(&app.ctx));
     assert!(app.burn_locked);
     choose(&mut app, "Card");
     assert_eq!(app.brush.stops(), 0.5);
@@ -327,6 +328,11 @@ fn brush_strength_can_be_set_without_a_wheel_before_and_during_paint() {
     // Press on the positive half of the slider with the brush locked.
     click(&mut app, Pos2::new(value.left() - 40., burn.center().y));
     assert!(app.brush.stops() > 0.0 && app.burn_locked);
+    let higher = app.brush.stops();
+    click(&mut app, Pos2::new(value.left() - 60., burn.center().y));
+    let middle = app.brush.stops();
+    click(&mut app, Pos2::new(value.left() - 80., burn.center().y));
+    assert!((higher - 2. * middle + app.brush.stops()).abs() <= 0.02);
     assert_eq!(app.edit.recipe.burns, [first]);
     app.close_burn();
     assert_eq!(app.dress().cross, Some([0.5, 0.5]));
@@ -340,6 +346,8 @@ fn free_crop_keeps_the_draft_and_round_trips_through_rotation_and_print() {
         app.arm_crop();
         app.choose_frame(PaperFormat::Film645, false);
         let (film, w, h) = app.turned_window().unwrap();
+        let expected = if w < h { "4.5×6" } else { "6×4.5" };
+        assert_eq!(app.frame_label(PaperFormat::Film645, false), expected);
         assert_eq!(film.w.max(film.h) * 3, film.w.min(film.h) * 4);
         app.choose_frame(PaperFormat::Free, false);
         assert_eq!(app.turned_window().unwrap().0, film);

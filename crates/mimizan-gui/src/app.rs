@@ -5786,8 +5786,7 @@ impl App {
         ui.spacing_mut().slider_width = (room - width - 88.0).clamp(60.0, 170.0);
         ui.add(
             egui::Slider::new(&mut stops, -burn::STOP_LIMIT..=burn::STOP_LIMIT)
-                .logarithmic(true)
-                .smallest_positive(brush::STOPS_STEP)
+                .smart_aim(false)
                 .step_by(brush::STOPS_STEP)
                 .drag_value_speed(brush::STOPS_STEP)
                 .fixed_decimals(2)
@@ -5899,9 +5898,14 @@ impl App {
                 if format == PaperFormat::Square {
                     continue;
                 }
-                let hint = (format == PaperFormat::Film645).then_some("6×4.5 film (4:3)");
-                self.frame_side_cell(ui, format, false, cell, &self.frame_label(format, false), hint);
-                self.frame_side_cell(ui, format, true, cell, &self.frame_label(format, true), hint);
+                for turned in [false, true] {
+                    let hint = (format == PaperFormat::Film645).then_some(if turned ^ (pw < ph) {
+                        "Portrait film frame (3:4)"
+                    } else {
+                        "Landscape film frame (4:3)"
+                    });
+                    self.frame_side_cell(ui, format, turned, cell, &self.frame_label(format, turned), hint);
+                }
                 ui.end_row();
             }
         });
