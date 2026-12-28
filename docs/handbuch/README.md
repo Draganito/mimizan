@@ -1,6 +1,12 @@
 # From RAW to Print · Vom RAW zum Abzug
 
-[English handbook](../Mimizan-Lab-Handbook-EN.pdf) · [Deutsches Handbuch](../Mimizan-Lab-Handbuch-DE.pdf) · Mimizan Lab Desktop 0.99.43
+[English handbook](../Mimizan-Lab-Handbook-EN.pdf) · [Deutsches Handbuch](../Mimizan-Lab-Handbuch-DE.pdf)
+
+These editions show the desktop with **Contact sheet** at the top left.
+If you still see a film strip, press **G** to open the sheet.
+
+Diese Ausgaben zeigen die Desktop-Oberfläche mit **Contact sheet** oben links.
+Siehst du noch den Filmstreifen, öffne den Kontaktbogen mit **G**.
 
 ## Building the PDFs · PDFs neu erstellen
 
@@ -26,7 +32,10 @@ weder das Programm noch die RAW-Dateien. Die Texte stehen in `de.toml` und
 `en.toml`, die gemeinsame Seitenfolge und die Pfeilpositionen in `build.py`,
 die Satzfunktionen in `layout.py`. Alle Masse sind in Punkten
 ab der linken oberen Ecke angegeben. Die Ausschnitte der drei `docs/gui-*.png`
-beziehen sich auf ein Fenster von 1024 × 640 logischen Pixeln.
+beziehen sich auf ein Fenster von 1024 × 640 logischen Pixeln. Für die
+Seiten 4–6 zeigen `miniaturen.jpg` und `vorschau.jpg` dieselben vier Bilder
+ohne Auswahl. Für `auswahl.jpg` die ersten zwei Bilder auswählen, damit
+«Compare» aktiv ist. Der erste Abzug bleibt jeweils in der Dunkelkammer offen.
 
 `bilder/` enthält die übrigen Bildschirmdetails und Fotobeispiele. Die beiden
 PNG-Dateien mit der Endung `-detail.png` zeigen denselben 44 × 26 Pixel grossen

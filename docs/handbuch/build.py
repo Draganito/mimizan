@@ -25,7 +25,7 @@ def cover(b, texts):
     b.page("", t["title"])
     b.rect(L, 43, 12, 12, GOLD)
     b.text(L + 21, 54, "MIMIZAN LAB", 14, "Bold")
-    b.text(R, 54, "DESKTOP     /     0.99.43", 10, "Bold", GREY, "right")
+    b.text(R, 54, t["edition"].upper(), 10, "Bold", GREY, "right")
     b.line(L, 71, R, 71, INK)
     b.text(L - 2, 143, t["title"], 53, "Serif")
     b.text(L, 177, t["subtitle"], 20, "Italic")
@@ -76,8 +76,8 @@ def start(b, texts):
     b.picture("hilfe", L, 133, 181)
     b.steps(151, t["steps"], x=246, w=R - 246, gap=25, stop=407)
     # The same open frame before and after selection on the contact sheet.
-    b.picture("vorschau", L, 421, 157, crop=(6, 3, 260, 232))
-    b.picture("auswahl", 217, 421, 157, crop=(9, 174, 229, 373))
+    b.picture("vorschau", L, 421, 157, crop=(4, 4, 259, 233))
+    b.picture("auswahl", 217, 421, 157, crop=(7, 163, 242, 374))
     b.arrow(1, 151, 457, 123, 432)
     b.arrow(2, 335, 488, 371, 488)
     b.step(1, 438, *t["frame"], x=392, w=R - 392)
@@ -90,12 +90,12 @@ def start(b, texts):
 def contact(b, texts):
     t = chapter(b, texts, 3, "contact")
     b.picture("auswahl", L, 132)
-    b.arrow(1, 166, 181, 140, 178)
-    b.arrow(2, 182, 287, 156, 287)
-    b.arrow(3, 290, 175, 265, 201)
+    b.arrow(1, 162, 176, 134, 175)
+    b.arrow(2, 192, 287, 164, 287)
+    b.arrow(3, 267, 171, 244, 199)
     b.caption(L, 337, t["caption"])
     b.steps(369, t["steps"], gap=24, stop=578)
-    b.picture("gui-contact-sheet", L, 589, 118, crop=(6, 64, 209, 236))
+    b.picture("gui-contact-sheet", L, 589, 118, crop=(6, 82, 209, 256))
     b.text(188, 612, t["question"], 16, "Serif")
     b.para(188, 635, t["answer"], R - 188, 10.7, 14.6)
     b.note(*t["note"], warning=True)
@@ -138,7 +138,7 @@ def film(b, texts):
     b.note(*t["note"], warning=True)
 
     t = chapter(b, texts, 6, "negative", part=1)
-    b.picture("gui-negative", L, 132, FULL, crop=(240, 45, 782, 392))
+    b.picture("gui-negative", L, 132, FULL, crop=(227, 89, 797, 454))
     b.caption(L, 472, t["caption"])
     b.picture("gui-negative", L, 517, 193, crop=(15, 393, 204, 492))
     b.arrow(1, 70, 495, 89, 565)
@@ -252,8 +252,8 @@ def help_pages(b, texts):
     y = 245
     for title, detail in items:
         b.line(L, y - 17, R, y - 17)
-        y = b.step(None, y, title, detail) + 34
-    assert y - 34 < 690
+        y = b.step(None, y, title, detail) + 30
+    assert y - 30 < 690
     b.note(*t["note"], warning=True)
 
     t = chapter(b, texts, 14, "settings", part=1)

@@ -1,5 +1,6 @@
 [book]
 title = "Vom RAW zum Abzug"
+edition = "Desktop   /   Kontaktbogen"
 subtitle = "Eine Dunkelkammer für digitale Aufnahmen und Film"
 audience = "Handbuch für Einsteiger"
 description = "Mit Bildbeispielen und Schritt-für-Schritt-Anleitungen"
@@ -51,9 +52,9 @@ note = ["Mehr Platz für die Fotografie", "Drücke Tab, um alle drei Bereiche au
 title = "Das erste RAW öffnen"
 intro = "Ein RAW enthält die Messwerte der Kamera. Mimizan macht daraus ein sichtbares Bild."
 steps = [
-    ["Die Dunkelkammer starten", "Öffne Mimizan Lab. Im entpackten Windows-Paket heisst das Programm mimizan-gui.exe, unter Linux mimizan-gui."],
-    ["Eine Aufnahme öffnen", "Ziehe eine RAW-Datei ins Fenster, etwa eine CR2, NEF, ARW oder DNG. Sie öffnet sich in der Dunkelkammer. Mit den Pfeiltasten links und rechts blätterst du durch die Bilder."],
-    ["Einen Ordner durchsehen", "Ziehe einen Ordner ins Fenster oder starte Mimizan mit einem Ordner. Du siehst sofort den Kontaktbogen. Ein Doppelklick öffnet ein Bild zum Entwickeln."],
+    ["Mit einem Ordner beginnen", "Starte Mimizan Lab. Ziehe den Ordner mit deinen RAW-Dateien ins Fenster. Der Kontaktbogen öffnet sich. Auf dem Mac kannst du im Kontaktbogen auch oben links mit Open einen Ordner wählen."],
+    ["Ein Bild entwickeln", "Öffne ein Bild mit einem Doppelklick. In der Dunkelkammer blätterst du mit den Pfeiltasten links und rechts durch den Ordner. Eine einzelne RAW-Datei kannst du auch direkt ins Fenster ziehen."],
+    ["Zurück zur Übersicht", "Klicke oben links auf Contact sheet oder drücke G. Klicke einmal auf ein Bild, um es auszuwählen. Mit G kehrst du zum offenen Bild zurück."],
 ]
 frame = ["OPEN", "Dieses Bild ist in der Dunkelkammer geöffnet."]
 selection = ["Oranger Rahmen", "Dasselbe Bild ist jetzt auch ausgewählt."]
@@ -64,11 +65,11 @@ note = ["Rezept und Abzug sind zwei verschiedene Dinge", "Bewahre RAW und Rezept
 [contact]
 title = "Bilder im Kontaktbogen auswählen"
 intro = "Wechsle die Ansicht oben links mit Contact sheet und Darkroom oder drücke G oder B."
-caption = "«1 selected»: Ein Bild ist orange umrahmt. OPEN bleibt bei der Aufnahme in der Dunkelkammer."
+caption = "«2 selected»: Zwei Bilder sind orange umrahmt. Jetzt ist Compare aktiv. OPEN zeigt das geöffnete Bild."
 steps = [
-    ["Im Ordner blättern", "Klicke auf einen Ordner oder mit Up one level eine Ebene höher. Bei vielen Ordnern scrollst du über der Ordnerzeile seitwärts. Folders klappt die Zeile ein."],
+    ["Ordner wechseln", "Klicke auf einen Ordner. Up one level führt eine Ebene höher. Folders klappt die Zeile ein. Unter Windows wechselst du das Laufwerk über den Laufwerksbuchstaben oder Drives."],
     ["Auswählen oder öffnen", "Ein Klick wählt das Bild aus. Mit Doppelklick oder Enter öffnest du es zum Entwickeln in der Dunkelkammer. Mit Shift und Klick wählst du eine Reihe, mit Strg und Klick einzelne Bilder dazu oder ab. Auf dem Mac nimmst du Cmd."],
-    ["Zwei bis vier Aufnahmen vergleichen", "Wähle die Bilder und klicke auf Compare. Zoome mit dem Mausrad und ziehe den Ausschnitt auf eine wichtige Stelle. Die Bilder bewegen sich gemeinsam."],
+    ["Zwei bis vier Aufnahmen vergleichen", "Klicke auf Compare. Zoome mit dem Mausrad und ziehe die Bilder gemeinsam auf dasselbe Detail. Fit zeigt die ganzen Bilder. Mit Esc kommst du zum Kontaktbogen zurück."],
 ]
 question = "Favorit oder Auswahl?"
 answer = "P setzt den roten Kreis, 1 bis 5 vergeben Sterne. Mit Picks findest du die Favoriten wieder. Zum Export musst du sie noch auswählen."
@@ -122,7 +123,7 @@ steps = [
     ["Etwas unbelichteten Film mit aufnehmen", "Lass einen schmalen Streifen des klaren Filmrands im Bild. Er dient später als Referenz. Belichte so, dass dieser helle Rand im RAW noch nicht ausfrisst."],
     ["Das RAW direkt öffnen", "Ziehe die Datei in Mimizan. Kehre die Tonwerte vorher nicht um. Mimizan belichtet das virtuelle Papier durch dein Negativ: Wo mehr Licht durchkommt, wird der Abzug dunkler."],
 ]
-note = ["Vor der ganzen Rolle ein Bild prüfen", "Kontrolliere an Schrift oder einem vertrauten Motiv, ob die Aufnahme seitenrichtig ist. Mimizan 0.99.43 kann drehen, aber nicht spiegeln. Wende bei Bedarf den Film und fotografiere ihn erneut."]
+note = ["Vor der ganzen Rolle ein Bild prüfen", "Kontrolliere an Schrift oder einem vertrauten Motiv, ob die Aufnahme seitenrichtig ist. Mimizan kann drehen, aber nicht spiegeln. Wende bei Bedarf den Film und fotografiere ihn erneut."]
 
 [negative]
 title = "Das Negativ entwickeln"
@@ -225,7 +226,7 @@ note = ["Das Einfügen schreibt Rezepte", "Im Kontaktbogen nimmt Strg+Z die letz
 
 [shortcuts]
 title = "Die wichtigsten Tastenkürzel"
-intro = "Auf dem Mac verwendest du Cmd statt Strg. Shift ist die Umschalttaste."
+intro = "Auf dem Mac verwendest du Cmd statt Strg und Option statt Alt. Shift ist die Umschalttaste."
 darkroom = "In der Dunkelkammer"
 darkroom_keys = [
     ["G   oder   B", "Zum Kontaktbogen wechseln"],
@@ -248,9 +249,9 @@ tools_keys = [
 contact = "Im Kontaktbogen"
 contact_keys = [
     ["G   oder   B", "Zurück zur Dunkelkammer"],
-    ["Enter", "Ausgewähltes Bild in der Dunkelkammer öffnen"],
+    ["Pfeiltasten   /   Enter", "Auswahl verschieben oder ein einzelnes Bild öffnen"],
     ["P   /   1 bis 5   /   0", "Favorit umschalten, Sterne setzen oder Sterne entfernen"],
-    ["Strg+A   /   Esc", "Alle Treffer auswählen oder die Auswahl aufheben"],
+    ["Strg+A   /   Esc", "Alle Treffer wählen oder Auswahl aufheben; erneut Esc: zurück"],
     ["Strg + Mausrad", "Grösse der Miniaturen ändern"],
     ["Shift+V", "Festlegen, welche Einstellungen eingefügt werden"],
     ["Strg+Z", "Die letzte Serienübertragung der Sitzung zurücknehmen"],
@@ -263,6 +264,7 @@ intro = "Prüfe zuerst, in welcher Ansicht du bist und welches Werkzeug gerade a
 question = "Wo bin ich?"
 caption = "In der Dunkelkammer zeigt dir Contact sheet die Bilder im Ordner."
 items = [
+    ["Warum sehe ich noch das vorige Bild?", "Ein Klick im Kontaktbogen wählt nur aus. Öffne das neue Bild mit einem Doppelklick. Solange «Opening…» erscheint, siehst du noch den letzten Abzug."],
     ["Ich sehe keine Regler mehr.", "Im Kontaktbogen bringt G dich zurück. In der Dunkelkammer blendet Tab die drei Bereiche ein oder aus. Drücke 2 für den Vergrösserer, 3 für den Druck."],
     ["Meine Fuji-Datei heisst plötzlich DNG.", "Beim ersten Öffnen eines X-Trans-RAF rechnet Mimizan länger. Es speichert daneben ein verlustfreies 16-Bit-DNG. Ein erkanntes Paar erscheint nur einmal. Halte die Maus über das DNG, um den RAF-Namen zu sehen. Das Original bleibt erhalten."],
     ["Die Vorschauen fangen wieder an.", "Der Zähler gilt für die sichtbaren Bilder. Wenn du weiterblätterst, kommen neue dazu. Stop bricht die Berechnung ab. Bei einem Fehler zeigt die Maus über dem Bild den Grund. Versuche es danach mit Retry."],
@@ -303,5 +305,5 @@ items = [
     "Dateityp und Farbprofil mit dem Labor abgestimmt?",
     "Exportierte Datei geöffnet und das Rezept gesichert?",
 ]
-credit = "Digitale Dunkelkammer von Dragan Bojovic   ·   Desktop 0.99.43"
+credit = "Digitale Dunkelkammer von Dragan Bojovic   ·   Ausgabe mit Kontaktbogen"
 sources = "Titelbild: «Heather in the morning mist», andabata, CC0. Filmbeispiel: «Shelter», Plustek OpticFilm 8100, CC0. Die Abbildungen zeigen Mimizan Lab und Ausschnitte seiner Abzüge. Menüs und Dateipfade können je nach System abweichen."

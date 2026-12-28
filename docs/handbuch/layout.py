@@ -55,7 +55,7 @@ class Book:
         self.c = Canvas(str(pdf), pagesize=A4, invariant=True, pageCompression=True, lang=language)
         self.c.setTitle(f'Mimizan Lab | {labels["title"]}')
         self.c.setAuthor("Mimizan Lab")
-        self.c.setSubject(f'{labels["audience"]} · Desktop 0.99.43')
+        self.c.setSubject(f'{labels["audience"]} · {labels["edition"]}')
         self.c.showOutline()
         self.n = 0
         self.used = set()
