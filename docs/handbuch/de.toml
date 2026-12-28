@@ -141,8 +141,8 @@ title = "Den Ausschnitt bestimmen"
 intro = "Der abgedunkelte Teil ausserhalb des Rahmens fällt beim Export weg."
 caption = "Entwurf   /   8 × 10 im Querformat"
 steps = [
-    ["Crop öffnen und bei Bedarf geraderichten", "Wähle Straighten und ziehe eine Linie am Horizont oder an einer senkrechten Hauskante entlang. Das Bild richtet sich danach aus."],
-    ["Den Rahmen setzen", "Wähle unter Sheet ein Format wie 6×4.5 oder Free, um jede Kante einzeln zu ziehen. Ziehe an einer Ecke, um die Grösse zu ändern, und innen, um den Rahmen zu verschieben."],
+    ["Crop öffnen und bei Bedarf geraderichten", "Ziehe mit Straighten eine Linie entlang des Horizonts oder einer senkrechten Kante."],
+    ["Den Rahmen setzen", "Wähle unter Sheet etwa 6×4.5 fürs Querformat oder 4.5×6 fürs Hochformat. Ziehe an einer Ecke, um die Grösse zu ändern, oder innen, um den Rahmen zu verschieben. Beim Wechsel zu Free bleibt der Ausschnitt erhalten. Jetzt kannst du jede Kante einzeln ziehen."],
     ["Den Ausschnitt übernehmen", "Klicke auf Apply crop oder drücke Enter. Esc verwirft den Entwurf."],
 ]
 note = ["8 × 10 ist hier eine Form, keine Bestellung", "Der Rahmen legt das Verhältnis der Seiten fest, noch nicht die Grösse des Papiers. Stelle das Blatt später unter Print ein. Nach dem Geraderichten lohnt sich ein Blick auf alle vier Ecken."]
@@ -152,7 +152,7 @@ title = "Licht an einer Stelle ändern"
 intro = "Abwedeln macht einen Teil des Abzugs heller. Nachbelichten macht ihn dunkler."
 controls = [
     ["Form", "Ziehe an einem runden Punkt, um das Oval deiner Bildstelle anzupassen."],
-    ["Belichtung", "Ziehe die Zahl in der Mitte nach oben oder unten. Plus macht dunkler, Minus heller."],
+    ["Belichtung", "Ziehe die Zahl nach oben oder unten. Plus macht dunkler, Minus heller. Bei 0 EV bleibt das Bild unverändert."],
     ["Übergang", "Ziehe am kleinen Quadrat. Je breiter die weiche Zone, desto weniger fällt der Rand auf."],
 ]
 heading = "Übung: Eine helle Ecke zurücknehmen"

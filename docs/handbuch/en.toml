@@ -141,8 +141,8 @@ title = "Choosing a crop"
 intro = "The shaded area outside the frame won’t appear in the exported picture."
 caption = "Draft   /   8 × 10 in landscape orientation"
 steps = [
-    ["Open Crop and straighten the picture if needed", "Choose Straighten and drag a line along the horizon or a vertical edge of a building. Mimizan rotates the picture to line it up."],
-    ["Set the frame", "Under Sheet, choose a ratio such as 6×4.5 or select Free to drag each edge separately. Drag a corner to resize the frame or drag inside to move it."],
+    ["Open Crop and straighten the picture if needed", "Choose Straighten and drag a line along the horizon or a vertical edge of a building."],
+    ["Set the frame", "Under Sheet, try 6×4.5 for landscape or 4.5×6 for portrait. Drag a corner to resize the frame or drag inside to move it. Switching to Free keeps your current crop and lets you drag each edge separately."],
     ["Keep or discard the crop", "Click Apply crop or press Enter to keep it. Press Esc to discard the draft."],
 ]
 note = ["8 × 10 describes the shape here", "The crop sets the proportions of the picture. You’ll choose the actual paper size later in Print. After straightening a picture, check all four corners before you apply the crop."]
@@ -152,7 +152,7 @@ title = "Adjusting the light in one area"
 intro = "Dodging lightens part of the print. Burning makes it darker."
 controls = [
     ["Shape", "Drag a round handle to fit the oval to the area you want to change."],
-    ["Exposure", "Drag the number up or down. A positive value darkens the area. A negative one lightens it."],
+    ["Exposure", "Drag the number up or down. Positive values darken the area. Negative values lighten it. At 0 EV the brush has no effect."],
     ["Soft edge", "Drag the little square. The wider the transition, the less visible the edge."],
 ]
 heading = "Try it: tone down a bright corner"
