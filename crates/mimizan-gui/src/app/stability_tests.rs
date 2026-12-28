@@ -2,11 +2,157 @@
 //! settings file or timers to make a worker finish in a particular order.
 use super::*;
 use crate::worker;
+use egui::{Event as InputEvent, Key, Modifiers};
 
 fn window() -> App {
     let mut app = App::with_settings(&egui::Context::default(), &Persisted::default(), true);
     app.screenshot_to = None;
     app
+}
+
+fn frame(app: &mut App, events: Vec<InputEvent>) {
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1360., 860.))),
+        events,
+        ..Default::default()
+    };
+    let ctx = app.ctx.clone();
+    let mut output = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut eframe::Frame::_new_kittest()));
+    output.textures_delta.clear();
+}
+
+fn key(key: Key, pressed: bool) -> InputEvent {
+    InputEvent::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE }
+}
+
+fn press(app: &mut App, k: Key) {
+    frame(app, vec![key(k, true), key(k, false)]);
+}
+
+fn click(app: &mut App, pos: Pos2) {
+    frame(app, vec![InputEvent::PointerMoved(pos)]);
+    for pressed in [true, false] {
+        frame(
+            app,
+            vec![InputEvent::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+    }
+}
+
+#[test]
+fn the_first_toolbar_button_and_both_keys_switch_views_without_a_folder() {
+    let mut app = window();
+    frame(&mut app, vec![]);
+    click(&mut app, Pos2::new(35., 15.));
+    assert!(app.contact.open);
+    press(&mut app, Key::G);
+    assert!(!app.contact.open);
+    frame(&mut app, vec![key(Key::B, true)]);
+    assert!(app.contact.open);
+    // egui marks the next press of a key still down as a repeat.
+    frame(&mut app, vec![key(Key::B, true), key(Key::B, false)]);
+    assert!(app.contact.open);
+    press(&mut app, Key::B);
+    assert!(!app.contact.open);
+    press(&mut app, Key::G);
+    assert!(app.contact.open);
+    click(&mut app, Pos2::new(35., 15.));
+    assert!(!app.contact.open);
+}
+
+#[test]
+fn a_sheet_shortcut_neither_types_through_nor_opens_a_neighbour_behind_the_sheet() {
+    let mut app = window();
+    let dir = worker::Scratch::new(&std::env::temp_dir()).unwrap();
+    std::fs::write(dir.0.join("next.nef"), []).unwrap();
+    app.folder = Some(Folder::scan(&dir.0, app.sort, 1).unwrap());
+    app.typing = true;
+    press(&mut app, Key::B);
+    assert!(!app.contact.open);
+    frame(&mut app, vec![key(Key::G, true), key(Key::ArrowRight, true)]);
+    assert!(app.contact.open && app.current_path.is_none());
+    frame(&mut app, vec![key(Key::G, false), key(Key::ArrowRight, false)]);
+    click(&mut app, Pos2::new(160., 14.));
+    assert!(app.typing);
+    press(&mut app, Key::G);
+    press(&mut app, Key::B);
+    assert!(app.contact.open && app.current_path.is_none());
+}
+
+#[test]
+fn the_sheet_waits_for_a_listing_and_respects_cancel_on_an_edited_negative() {
+    let mut app = with_negative();
+    let dir = worker::Scratch::new(&std::env::temp_dir()).unwrap();
+    let next = dir.0.join("next.nef");
+    std::fs::write(&next, []).unwrap();
+    app.folder = Some(Folder::scan(&dir.0, app.sort, 1).unwrap());
+    app.current_path = app.developed_path().map(Path::to_owned);
+    let original = app.current_path.clone();
+    app.recipe_baseline = app.recipe_for_file();
+    app.edit.recipe.place += 0.5;
+    let edited = app.recipe_for_file();
+    press(&mut app, Key::G);
+    press(&mut app, Key::ArrowRight);
+    assert!(app.contact.open && app.pending_leave.is_none());
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.folder_asked = Some(dir.0.join("unavailable"));
+    app.folder_list = Some(rx);
+    press(&mut app, Key::Enter);
+    assert!(app.contact.open && app.pending_leave.is_none());
+    press(&mut app, Key::G);
+    assert!(!app.contact.open);
+    press(&mut app, Key::B);
+    drop(tx);
+    app.take_listing();
+    press(&mut app, Key::Enter);
+    assert!(!app.contact.open);
+    let Some(Leave::Open(target)) = app.pending_leave.clone() else { panic!("expected a save prompt") };
+    assert_eq!(target, browser::readable_path(&next));
+    press(&mut app, Key::G);
+    assert!(!app.contact.open);
+    app.answer_save(&app.ctx.clone(), Leave::Open(target), SaveChoice::Cancel);
+    assert_eq!(app.current_path, original);
+    assert_eq!(app.recipe_for_file(), edited);
+    assert!(app.pending_leave.is_none() && app.busy.is_none());
+}
+
+#[test]
+fn a_dropped_folder_opens_the_sheet_but_a_dropped_raw_opens_in_the_darkroom() {
+    #[derive(Debug)]
+    struct DropPath(PathBuf);
+    impl egui::DroppedFile for DropPath {
+        fn path(&self) -> &Path {
+            &self.0
+        }
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            unreachable!("native drops use the path")
+        }
+    }
+    let drop_on = |app: &mut App, path: &Path| {
+        let input =
+            egui::RawInput { dropped_files: vec![Arc::new(DropPath(path.to_owned()))], ..Default::default() };
+        let ctx = app.ctx.clone();
+        ctx.run_ui(input, |_| app.handle_events(&ctx)).textures_delta.clear();
+    };
+    let mut app = window();
+    let dir = worker::Scratch::new(&std::env::temp_dir()).unwrap();
+    let path = dir.0.join("frame.nef");
+    std::fs::write(&path, []).unwrap();
+    app.pending_leave = Some(Leave::Quit);
+    drop_on(&mut app, &dir.0);
+    assert!(!app.contact.open && app.folder_asked.is_none());
+    app.pending_leave = None;
+    drop_on(&mut app, &dir.0);
+    assert!(app.contact.open && app.current_path.is_none());
+    assert_eq!(app.folder_asked.as_ref(), Some(&dir.0));
+    drop_on(&mut app, &path);
+    assert!(!app.contact.open);
+    assert_eq!(app.current_path, Some(browser::readable_path(&path)));
 }
 
 #[test]
