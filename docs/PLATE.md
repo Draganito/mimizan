@@ -155,7 +155,7 @@ the same bytes as 0.12.0. The plate came in 0.13.0; 0.14.0 made it the second pr
 
 **The desktop.** The plate is the second process of the darkroom, beside
 the monochrome negative: *Monochrome · Plate* centred in the Enlarger's title, or the key
-P. The choice is the darkroom's, not the file's: the strip shows the folder
+P. The choice is the darkroom's, not the file's: the contact sheet shows the folder
 as slides, the Enlarger shows the taking filters and the primaries where
 the monochrome mix stands (the Wratten set keeps the mix beside it, since
 it follows it), the two lamps follow the paper's two exposures as sliders

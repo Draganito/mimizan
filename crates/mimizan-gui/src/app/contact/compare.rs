@@ -24,7 +24,7 @@ impl App {
         let ctx = ui.ctx().clone();
         let comparison = self.contact.comparison.as_mut().unwrap();
         comparison.proofs.poll(&ctx);
-        let mut close = ctx.input(|i| i.key_pressed(Key::Escape) || i.key_pressed(Key::G));
+        let mut close = ctx.input(|i| i.key_pressed(Key::Escape) || sheet_shortcut(i));
         egui::Panel::top("contact-compare").show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 if ui.add(Chip::action("Contact sheet").icon(Icon::ContactSheet)).clicked() {

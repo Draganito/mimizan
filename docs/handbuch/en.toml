@@ -20,7 +20,7 @@ film = "Film negative   /   Page 9"
 chapters = [
     "The darkroom",
     "Opening your first RAW file",
-    "The film strip and contact sheet",
+    "The contact sheet",
     "Printing in black and white",
     "Printing in colour",
     "Digitising film negatives",
@@ -52,22 +52,22 @@ title = "Opening your first RAW file"
 intro = "A RAW file holds the readings from your camera’s sensor. Mimizan turns them into a picture."
 steps = [
     ["Start the darkroom", "Open Mimizan Lab. In the unpacked Windows download, run mimizan-gui.exe. On Linux, run mimizan-gui."],
-    ["Choose a photograph", "Drag a RAW file such as a CR2, NEF, ARW or DNG from your file manager into the window. Wait for the picture to appear."],
-    ["Browse a folder", "You can also drag in a whole folder. Press B to open the film strip, then click a picture once to open it."],
+    ["Open a photograph", "Drag a RAW file such as a CR2, NEF, ARW or DNG into the window. It opens in the darkroom. Use the left and right arrow keys to move between pictures."],
+    ["Browse a folder", "Drag a folder into the window or start Mimizan with a folder to go straight to the contact sheet. Double-click a picture to develop it."],
 ]
-frame = ["Orange outline", "This is the picture you have open."]
-folder = ["Folder", "Click once to open a subfolder."]
+frame = ["OPEN", "This picture is open in the darkroom."]
+selection = ["Orange outline", "The same picture is now also selected."]
 question = "What happens to my original?"
 answer = "If Mimizan asks when you switch pictures, choose Save to keep your edits. It writes your settings to a recipe beside the RAW file, for example “01 Heath.recipe.json”. Your original stays untouched. Choose Don’t save to discard changes since your last save."
 note = ["A recipe is not a print", "Keep the recipe with the RAW file, even when you move them to another drive. To send someone a picture they can open, export a JPEG from the Print panel (page 15)."]
 
 [contact]
-title = "From film strip to contact sheet"
-intro = "Press G to see the whole folder at a glance. Press G again to return to the darkroom."
-caption = "An orange outline marks each selected frame. Here the counter reads “1 selected”."
+title = "Choosing pictures on the contact sheet"
+intro = "Click Contact sheet at the top left to browse, or Darkroom to return. Press G or B to switch."
+caption = "“1 selected” means one frame is outlined in orange. OPEN stays on the picture in the darkroom."
 steps = [
     ["Browse folders", "Click a folder to open it or choose Up one level to go back to its parent. Scroll sideways along the folder row to see more folders. Click Folders to hide the row."],
-    ["Select or open a frame", "Click once to select a frame. Double-click to open it. Shift-click to select a range. Ctrl-click to add or remove individual frames. On a Mac, use Cmd-click."],
+    ["Select or open a frame", "Click once to select a frame. Double-click or press Enter to develop it in the darkroom. Shift-click for a range. To add or remove individual frames, Ctrl-click (Cmd-click on a Mac)."],
     ["Compare two to four pictures", "Select the frames and click Compare. Zoom with the mouse wheel, then drag to a detail such as an eye. All the pictures move together so you can compare focus."],
 ]
 question = "Is a pick the same as a selection?"
@@ -228,7 +228,8 @@ title = "Essential keyboard shortcuts"
 intro = "On a Mac, use Cmd in place of Ctrl and Option in place of Alt."
 darkroom = "In the darkroom"
 darkroom_keys = [
-    ["B   /   G", "Toggle the film strip or open the contact sheet"],
+    ["G   or   B", "Switch to the contact sheet"],
+    ["Left   /   Right", "Open the previous or next picture"],
     ["1   /   2   /   3", "Show or hide Negative, Enlarger or Print"],
     ["Tab   /   F1", "Toggle all panels or open the quick guide"],
     ["P", "Switch between Monochrome and Plate when available"],
@@ -246,7 +247,8 @@ tools_keys = [
 ]
 contact = "On the contact sheet"
 contact_keys = [
-    ["G   /   Enter", "Return to the darkroom or open a selected picture"],
+    ["G   or   B", "Return to the darkroom"],
+    ["Enter", "Open the selected picture in the darkroom"],
     ["P   /   1 to 5   /   0", "Toggle a pick, give stars or clear the rating"],
     ["Ctrl+A   /   Esc", "Select all matching frames or clear the selection"],
     ["Ctrl + mouse wheel", "Resize the thumbnails"],
@@ -259,7 +261,7 @@ note = ["One key, two meanings", "In the darkroom, P can turn a colour print int
 title = "Troubleshooting"
 intro = "First check which view you’re in and which tool is active."
 question = "Where am I?"
-caption = "The toolbar at the top of the darkroom."
+caption = "In the darkroom, click Contact sheet to browse the folder."
 items = [
     ["My controls have disappeared.", "On the contact sheet, press G to return to the darkroom. There, Tab shows or hides all three panels. Press 2 for the Enlarger or 3 for Print."],
     ["My Fuji file is now called a DNG.", "The first time you open an X-Trans RAF, Mimizan takes a little longer to create a lossless 16-bit DNG beside it. A recognised pair appears just once. Hover over the DNG to see the RAF filename. The original stays on disk."],

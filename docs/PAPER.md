@@ -1591,7 +1591,7 @@ The means of the other eleven are not in this record.
   counts the samples of the negative's file, over its range (§6.1). The plate is the desktop's
   second process, switched in the Enlarger's title: the taking filters and the
   primaries stand in the Enlarger where the mix stands, the lamps are two
-  sliders under the paper's exposures, and the strip shows slides. Plate
+  sliders under the paper's exposures, and the contact sheet shows slides. Plate
   and lamps are part of the development the history undoes; the recipe
   beside the RAW carries them (`plate`) and the mix (`mix`), and `negative
   --recipe` and `print --recipe` read the same file.
@@ -1667,7 +1667,7 @@ The means of the other eleven are not in this record.
   second frame there is read with the picture, and the window's measure
   reads the crop instead. A negative photographed through its base is
   mirrored, and there
-  is no mirror yet; the film strip of the window shows such a file as the
+  is no mirror yet; the contact sheet shows such a file as the
   negative it is.
 - The plate has two lamps and nothing else: no saturation, no hue, no
   per-channel curve. The filter transmissions of `wratten` are the same

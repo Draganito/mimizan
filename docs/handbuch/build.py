@@ -75,11 +75,13 @@ def start(b, texts):
     t = chapter(b, texts, 2, "opening")
     b.picture("hilfe", L, 133, 181)
     b.steps(151, t["steps"], x=246, w=R - 246, gap=25, stop=407)
-    b.picture("ordner", L, 421, 346)
-    b.arrow(1, 161, 437, 161, 461)
-    b.arrow(2, 132, 524, 112, 508)
-    b.step(1, 446, *t["frame"], x=407, w=144)
-    b.step(2, 520, *t["folder"], x=407, w=144)
+    # The same open frame before and after selection on the contact sheet.
+    b.picture("vorschau", L, 421, 157, crop=(6, 3, 260, 232))
+    b.picture("auswahl", 217, 421, 157, crop=(9, 174, 229, 373))
+    b.arrow(1, 151, 457, 123, 432)
+    b.arrow(2, 335, 488, 371, 488)
+    b.step(1, 438, *t["frame"], x=392, w=R - 392)
+    b.step(2, 510, *t["selection"], x=392, w=R - 392)
     b.text(L, 592, t["question"], 19, "Serif")
     b.para(L, 616, t["answer"])
     b.note(*t["note"])
@@ -228,20 +230,22 @@ def shortcuts(b, texts):
         (t["tools"], t["tools_keys"]),
         (t["contact"], t["contact_keys"]),
     ]
-    for i, (title, rows) in enumerate(groups):
-        y = 150 + 191 * i
+    y = 150
+    for title, rows in groups:
         b.text(L, y, title, 18, "Serif")
-        for j, (key, detail) in enumerate(rows):
-            base = y + 28 + 23.5 * j
-            b.line(L, base - 15, R, base - 15)
-            b.text(L, base, key, 10.2, "Bold", RUST)
-            b.text(203, base, detail, 10.3)
+        y += 28
+        for key, detail in rows:
+            b.line(L, y - 15, R, y - 15)
+            b.text(L, y, key, 10.2, "Bold", RUST)
+            b.text(203, y, detail, 10.3)
+            y += 21.5
+        y += 22
     b.note(*t["note"])
 
 
 def help_pages(b, texts):
     t = chapter(b, texts, 14, "help")
-    b.picture("gui-darkroom", L, 138, 354, crop=(3, 0, 228, 42))
+    b.picture("gui-darkroom", L, 138, 354, crop=(3, 0, 246, 42))
     b.text(416, 161, t["question"], 16, "Serif")
     b.caption(416, 181, t["caption"], 132)
     items = t["items"]

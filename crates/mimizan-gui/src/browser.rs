@@ -1,8 +1,8 @@
-//! Folder browser: the RAW files of one folder as a strip of grey
+//! Folder browser: the RAW files of one folder as contact sheet
 //! thumbnails. The listing runs on its own thread ([`list`]); the frame
 //! takes the finished folder from a channel, so a slow disk never holds
 //! the window. The thumbnails come from their own worker thread that
-//! always works on the newest priority list the strip sent, so the
+//! always works on the newest priority list the sheet sent, so the
 //! visible tiles fill first and scrolling re-orders the queue instead
 //! of growing it.
 //!
@@ -107,7 +107,7 @@ pub struct Entry {
 }
 
 impl Entry {
-    /// A file the strip has not pictured yet. `ask` is this asking's
+    /// A file the sheet has not pictured yet. `ask` is this asking's
     /// number ([`Folder::next_ask`]).
     fn pending(path: PathBuf, md: std::fs::Metadata, ask: u32) -> Self {
         Self {
@@ -136,7 +136,7 @@ pub struct Folder {
     /// back both take the next value, so two askings of one path never
     /// share a number.
     pub asks: u32,
-    /// Visible subfolders (not hidden ones), natural order: the strip shows
+    /// Visible subfolders (not hidden ones), natural order: the sheet shows
     /// them as tiles before the frames.
     pub subdirs: Vec<SubDir>,
 }
@@ -205,7 +205,7 @@ impl Folder {
         Ok(f)
     }
 
-    /// Print previews bypass the strip worker. Keep the exposure details
+    /// Print previews bypass the thumbnail worker. Keep the exposure details
     /// that it already read for unchanged files when refreshing a folder.
     pub fn inherit_metadata(&mut self, previous: &mut Folder) {
         if self.path != previous.path {
@@ -338,7 +338,7 @@ pub(crate) fn folder_to_store(open: Option<&Path>, stored: Option<&Path>) -> Opt
     open.map(Path::to_path_buf).or_else(|| stored.map(Path::to_path_buf))
 }
 
-/// The file's folder is the one on screen, or the one the strip is reading.
+/// The file's folder is the one on screen, or the one the sheet is reading.
 /// A parent spelled the way `canonicalize` spells it and the path that was
 /// asked for are the same folder either way.
 pub(crate) fn folder_is_asked(open: Option<&Path>, asked: Option<&Path>, parent: &Path) -> bool {
@@ -402,7 +402,7 @@ fn picture_count(dir: &Path) -> std::io::Result<usize> {
 
 /// Counts the pictures of every folder in `dirs` on a thread and sends
 /// `(generation, path, count)` as each is done, so a slow (network) folder
-/// never stalls the strip. Dropping the receiver ends the thread quietly.
+/// never stalls the sheet. Dropping the receiver ends the thread quietly.
 pub fn count_raws(
     generation: u64,
     dirs: Vec<PathBuf>,
@@ -576,10 +576,10 @@ pub struct ThumbJob {
 }
 
 /// What the thumbnail thread has made in the folder scan it is on. The
-/// strip sends its whole list again whenever the list changes, and a list
+/// sheet sends its whole list again whenever the list changes, and a list
 /// may still name a file whose result is on its way back: that one is not
-/// made twice. A tile the strip has let go, and a file put back into the
-/// strip, ask under a new number and are made again; without it the tile
+/// made twice. A tile the sheet has let go, and a file put back into the
+/// sheet, ask under a new number and are made again; without it the tile
 /// stayed "…" until the folder was read anew.
 #[derive(Default)]
 struct Made(HashSet<(u64, PathBuf, u32)>);
@@ -870,22 +870,20 @@ impl ExportFormat {
 pub struct Persisted {
     pub folder: Option<PathBuf>,
     pub sort: Sort,
-    /// Strip shown; `None` on a fresh install means "yes".
-    pub strip: Option<bool>,
-    /// Strip tiles shown as negatives (the film), not as the print, in the
+    /// Thumbnails shown as negatives (the film), not as the print, in the
     /// monochrome process. `None` means yes.
-    pub strip_negative: Option<bool>,
+    #[serde(alias = "strip_negative")]
+    pub thumb_negative: Option<bool>,
     /// The same for the plate: inverted colour (a colour negative without
     /// its mask) or the slide. `None` means the slide.
-    pub strip_negative_plate: Option<bool>,
+    #[serde(alias = "strip_negative_plate")]
+    pub thumb_negative_plate: Option<bool>,
     /// Docked windows open: 0 Negative, 1 Print, 2 Enlarger. `None` means all.
     pub panels: Option<[bool; 3]>,
     /// The quick guide stands in the Negative window while a picture is
     /// open. `None` on a fresh install means yes: it stays beside the
     /// first pictures until it is put away once.
     pub guide: Option<bool>,
-    /// Height of the strip panel in points (the user drags its top edge).
-    pub strip_height: Option<f32>,
     /// The process a file opens in when it has no recipe: the plate
     /// (`true`) or the monochrome negative. `None` means monochrome.
     pub plate: Option<bool>,
@@ -1263,6 +1261,8 @@ mod tests {
             "folder": "/photos/2026",
             "sort": "by-moon",
             "strip": false,
+            "strip_negative": false,
+            "strip_negative_plate": true,
             "panels": [true, false, true],
             "strip_height": "tall",
             "brush": { "tool": "hand" },
@@ -1270,10 +1270,13 @@ mod tests {
         }"#;
         let p = Persisted::from_json(json);
         assert_eq!(p.folder, Some(PathBuf::from("/photos/2026")));
-        assert_eq!(p.strip, Some(false));
+        assert_eq!(p.thumb_negative, Some(false));
+        assert_eq!(p.thumb_negative_plate, Some(true));
         assert_eq!(p.panels, Some([true, false, true]));
         assert_eq!(p.sort, Sort::default());
-        assert_eq!(p.strip_height, None);
+        let saved = serde_json::to_value(&p).unwrap();
+        assert!(saved.get("strip").is_none() && saved.get("strip_height").is_none());
+        assert_eq!(Persisted::from_json(&serde_json::to_vec(&p).unwrap()), p);
         assert_eq!(p.brush, None);
         assert_eq!(p.grade_moves, 0);
         assert_eq!(Persisted::from_json(br#"{"grade_moves": 3}"#).grade_moves, 3);
@@ -1348,7 +1351,6 @@ mod tests {
         std::fs::write(&path, object).unwrap();
         let read = read_settings(&path);
         assert_eq!(read.settings.folder, Some(PathBuf::from("/photos")));
-        assert_eq!(read.settings.strip, Some(false));
         assert!(read.unread.is_none());
         assert_eq!(std::fs::read(&path).unwrap(), object);
         assert_eq!(std::fs::read(&aside).unwrap(), b"{");
@@ -1405,7 +1407,7 @@ mod tests {
     }
 
     /// A list that names a file again is not a second job; a tile the
-    /// strip let go is one, and so is the same file in a new scan.
+    /// sheet let go is one, and so is the same file in a new scan.
     #[test]
     fn a_thumbnail_is_made_once_and_again_when_it_was_let_go() {
         let job = |generation, name: &str, ask| ThumbJob {

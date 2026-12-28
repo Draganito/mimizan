@@ -1,5 +1,5 @@
 //! The contact sheet's index. Nothing here asks for a thumbnail or changes
-//! the order of the strip. Results are folder indices, never tile numbers.
+//! folder order. Results are folder indices, never tile numbers.
 
 use crate::browser::{self, Entry, Folder, Meta};
 use mimizan_core::decode::Exposure;
@@ -418,7 +418,7 @@ impl SheetIndex {
                 .and_then(|&j| previous[j].take())
                 .filter(|row| row.original == entry.original);
             let row = if let Some(mut row) = old {
-                // The strip may have delivered a full reading while the
+                // The browser may have delivered a full reading while the
                 // sheet was closed and not listening for thumbnails.
                 if self.invalid {
                     row.recipe = None;

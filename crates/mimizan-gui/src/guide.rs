@@ -20,7 +20,7 @@ pub struct Step {
 pub const STEPS: [Step; 4] = [
     Step {
         title: "Open a picture",
-        body: "Press *Film strip* and click a RAW file of your folder. Or drop a file, or a whole \
+        body: "Open *Contact sheet* (G) and double-click a RAW file. Or drop a file or a whole \
                folder, on the window.",
     },
     Step {
@@ -157,7 +157,7 @@ mod tests {
     #[test]
     fn the_steps_name_the_controls_on_screen() {
         let names = |i: usize| -> Vec<&str> { STEPS[i].body.split('*').skip(1).step_by(2).collect() };
-        assert_eq!(names(0), ["Film strip"]);
+        assert_eq!(names(0), ["Contact sheet"]);
         assert_eq!(names(1), ["Enlarger", "Monochrome", "Plate"]);
         assert_eq!(names(2), ["Crop", "90°", "Dodge & burn", "Spotting"]);
         assert_eq!(names(3), ["Print", "Export"]);
