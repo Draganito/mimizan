@@ -9,7 +9,9 @@ The name comes from the beach where I had the idea. I’m an analog photographer
 **[From RAW to Print](docs/Mimizan-Lab-Handbook-EN.pdf)** — Illustrated beginner’s handbook (English · PDF, 20 pages)<br>
 **[Vom RAW zum Abzug](docs/Mimizan-Lab-Handbuch-DE.pdf)** — Bebildertes Handbuch für Einsteiger (Deutsch · PDF, 20 Seiten)
 
-In Mimizan Lab 0.99.44, **the contact sheet replaces the film strip**. Press **G** to open it. This also works in [0.99.43](https://github.com/Draganito/mimizan/releases/tag/v0.99.43), where the strip is still visible.
+In Mimizan Lab 0.99.45, you can **crop freely** or choose **6×4.5** for medium format. You can also set the strength of **Dodge & burn** with a slider or type an EV value, without a mouse wheel.
+
+Since 0.99.44, **the contact sheet replaces the film strip**. Press **G** to open it. This also works in [0.99.43](https://github.com/Draganito/mimizan/releases/tag/v0.99.43), where the strip is still visible.
 
 > [!NOTE]
 > **Mimizan Lab now has all the tools I wanted in my darkroom.** From here on, I’m concentrating on making them faster and more reliable, and on fixing bugs.
@@ -153,29 +155,29 @@ For comparison, the GitHub builds include AMaZE, RCD, LMMSE, DCB and DHT for Bay
 
 ### Debian and Ubuntu
 
-[mimizan_0.99.44-1_amd64.deb](https://github.com/Draganito/mimizan/releases/download/v0.99.44/mimizan_0.99.44-1_amd64.deb)
+[mimizan_0.99.45-1_amd64.deb](https://github.com/Draganito/mimizan/releases/download/v0.99.45/mimizan_0.99.45-1_amd64.deb)
 
 ```bash
-sudo apt install ./mimizan_0.99.44-1_amd64.deb
+sudo apt install ./mimizan_0.99.45-1_amd64.deb
 ```
 
 For Ubuntu 22.04 or later and Debian 12 or later (64-bit Intel and AMD).
 
 ### Other Linux, 64-bit Intel and AMD
 
-[mimizan-0.99.44-x86_64-linux.tar.gz](https://github.com/Draganito/mimizan/releases/download/v0.99.44/mimizan-0.99.44-x86_64-linux.tar.gz)
+[mimizan-0.99.45-x86_64-linux.tar.gz](https://github.com/Draganito/mimizan/releases/download/v0.99.45/mimizan-0.99.45-x86_64-linux.tar.gz)
 
 Unpack it and start `mimizan-gui`. Leave `cameras` and `look` next to the program.
 
 ### Windows, 64-bit Intel and AMD
 
-[mimizan-0.99.44-x86_64-windows.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.44/mimizan-0.99.44-x86_64-windows.zip)
+[mimizan-0.99.45-x86_64-windows.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.45/mimizan-0.99.45-x86_64-windows.zip)
 
 Windows 10 or later. Unzip it and start `mimizan-gui.exe`. Leave `cameras` and `look` next to the program. SmartScreen may ask for confirmation because the download is unsigned. A signed build is available in the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5).
 
 ### macOS, Apple silicon
 
-[mimizan-0.99.44-aarch64-macos.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.44/mimizan-0.99.44-aarch64-macos.zip)
+[mimizan-0.99.45-aarch64-macos.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.45/mimizan-0.99.45-aarch64-macos.zip)
 
 macOS 12 or later. Unzip the archive and open `Mimizan Lab.app`. The GitHub download is unsigned. If macOS blocks it, check that you downloaded the correct release before following [Apple’s instructions for opening an app from an unidentified developer](https://support.apple.com/guide/mac-help/mh40616/mac). If macOS reports the app as damaged, download a fresh copy or use the signed Mac App Store edition.
 
