@@ -1137,7 +1137,7 @@ pub struct App {
     /// What the sheet's textures were made for: the plate process, and
     /// inverted.
     thumbnail_look: (bool, bool),
-    /// Picture the strip should treat as current (the one opening or open).
+    /// Picture the contact sheet marks OPEN (the one opening or open).
     current_path: Option<PathBuf>,
 
     busy: Option<String>,
@@ -1860,7 +1860,7 @@ impl App {
     fn browse_folder(&mut self, path: &Path) {
         self.hold_grant(path);
         self.set_folder(path);
-        self.show_sheet();
+        self.enter_sheet();
     }
 
     /// Keep a dropped or launched folder when the system will bookmark it.
@@ -5383,7 +5383,7 @@ impl App {
             .on_hover_text("Browse folders and open a frame (G or B). Left and Right open neighbouring files in the darkroom.")
             .clicked()
         {
-            self.show_sheet();
+            self.enter_sheet();
         }
         toolbar::sep(ui);
         // Panel indices: 0 left, 1 right, 2 bottom — shown in the order
@@ -9106,7 +9106,7 @@ impl App {
             return;
         }
         if ctx.input(contact::sheet_shortcut) {
-            self.show_sheet();
+            self.enter_sheet();
         } else if ctx.input(|i| i.modifiers.is_none() && i.key_pressed(egui::Key::ArrowLeft)) {
             self.open_neighbour(-1);
         } else if ctx.input(|i| i.modifiers.is_none() && i.key_pressed(egui::Key::ArrowRight)) {
@@ -9425,7 +9425,7 @@ fn paint_frame(
     e: &mut browser::Entry,
     rect: Rect,
     resp: egui::Response,
-    is_current: bool,
+    selected: bool,
     view: FrameView<'_>,
     bad_thumbs: &mut Vec<String>,
 ) -> egui::Response {
@@ -9471,7 +9471,7 @@ fn paint_frame(
     );
     let frame = Rect::from_min_size(Pos2::new(rect.left(), rect.top() + PERF_H), Vec2::new(tile_w, img_h));
     let img_rect = frame.shrink2(Vec2::new(5.0, 2.0));
-    if resp.hovered() && !is_current {
+    if resp.hovered() && !selected {
         painter.rect_filled(frame, 0.0, Color32::from_white_alpha(10));
     }
     let texture = match view {
@@ -9507,7 +9507,7 @@ fn paint_frame(
         [rect.right_top(), rect.right_bottom()],
         egui::Stroke::new(1.0, Color32::from_white_alpha(8)),
     );
-    if is_current {
+    if selected {
         painter.rect_stroke(
             frame.shrink(1.0),
             2.0,
@@ -9523,7 +9523,7 @@ fn paint_frame(
         egui::Align2::CENTER_CENTER,
         name,
         egui::FontId::proportional(11.0),
-        if is_current { Color32::from_rgb(255, 190, 90) } else { Color32::from_rgb(170, 130, 70) },
+        if selected { Color32::from_rgb(255, 190, 90) } else { Color32::from_rgb(170, 130, 70) },
     );
     resp.on_hover_ui(|ui| {
         ui.label(RichText::new(&e.name).strong());

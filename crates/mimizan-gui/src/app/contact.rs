@@ -418,7 +418,7 @@ impl Sheet {
 }
 
 impl App {
-    pub(super) fn show_sheet(&mut self) {
+    pub(super) fn enter_sheet(&mut self) {
         self.contact.open = true;
         self.contact.reveal_current = true;
         self.ctx.request_repaint();
