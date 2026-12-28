@@ -10,7 +10,7 @@ fn window() -> App {
     app
 }
 
-fn frame(app: &mut App, events: Vec<InputEvent>) {
+fn frame(app: &mut App, events: Vec<InputEvent>) -> Vec<egui::epaint::ClippedShape> {
     let input = egui::RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1360., 860.))),
         events,
@@ -19,6 +19,7 @@ fn frame(app: &mut App, events: Vec<InputEvent>) {
     let ctx = app.ctx.clone();
     let mut output = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut eframe::Frame::_new_kittest()));
     output.textures_delta.clear();
+    output.shapes
 }
 
 fn key(key: Key, pressed: bool) -> InputEvent {
@@ -50,7 +51,10 @@ fn the_first_toolbar_button_and_both_keys_switch_views_without_a_folder() {
     frame(&mut app, vec![]);
     click(&mut app, Pos2::new(35., 15.));
     assert!(app.contact.open);
-    press(&mut app, Key::G);
+    let last = frame(&mut app, vec![key(Key::G, true), key(Key::G, false)]);
+    // The centre must still be painted on the last frame of the sheet.
+    assert!(last.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t)
+        if t.galley.text().contains("Drop a folder of RAW files"))));
     assert!(!app.contact.open);
     frame(&mut app, vec![key(Key::B, true)]);
     assert!(app.contact.open);
@@ -177,7 +181,11 @@ fn the_darkroom_cannot_open_an_old_frame_while_a_folder_is_being_read() {
     app.take_listing();
     assert!(app.folder_list.is_none());
     assert_eq!(app.folder.as_ref().unwrap().path, path);
-    app.open_neighbour(1);
+    app.busy = Some("opening".into());
+    press(&mut app, Key::ArrowRight);
+    assert!(app.current_path.is_none());
+    app.busy = None;
+    press(&mut app, Key::ArrowRight);
     assert_eq!(app.current_path.as_ref(), Some(&first));
 }
 
