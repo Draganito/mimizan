@@ -35,6 +35,41 @@ fn the_strip_cannot_open_an_old_frame_while_a_folder_is_being_read() {
     assert_eq!(app.current_path.as_ref(), Some(&first));
 }
 
+#[test]
+fn a_shared_recipe_warning_waits_for_the_opened_files_folder() {
+    let mut app = window();
+    let ctx = app.ctx.clone();
+    let old = worker::Scratch::new(&std::env::temp_dir()).unwrap();
+    let new = worker::Scratch::new(&std::env::temp_dir()).unwrap();
+    std::fs::write(old.0.join("grey.cr2"), []).unwrap();
+    std::fs::write(new.0.join("grey.cr3"), []).unwrap();
+    let mut session = worker::grey_session();
+    session.path = new.0.join("grey.nef");
+    std::fs::write(&session.path, []).unwrap();
+    app.folder = Some(Folder::scan(&old.0, app.sort, 1).unwrap());
+    app.folder_generation = 2;
+    app.folder_asked = Some(new.0.clone());
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.folder_list = Some(rx);
+    app.current_path = Some(session.path.clone());
+    app.held_open = Some(Event::Opened(Arc::new(session)));
+    app.handle_events(&ctx);
+    assert!(!app.log.iter().any(|s| s.contains("share one recipe")), "{:?}", app.log);
+
+    tx.send(browser::Listed {
+        generation: 2,
+        asked: new.0.clone(),
+        path: new.0.clone(),
+        result: Folder::scan(&new.0, app.sort, 2),
+    })
+    .unwrap();
+    app.handle_events(&ctx);
+    let warnings: Vec<_> = app.log.iter().filter(|s| s.contains("share one recipe")).collect();
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].contains("grey.cr3"));
+    assert!(!app.shared_recipe_owed);
+}
+
 fn with_negative() -> App {
     let mut app = window();
     app.session = Some(Arc::new(worker::grey_session()));

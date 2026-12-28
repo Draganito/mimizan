@@ -2073,7 +2073,7 @@ impl App {
                 self.contact.new_listing(&f, self.folder.as_ref());
                 self.folder = Some(f);
                 self.persist();
-                if std::mem::take(&mut self.shared_recipe_owed) {
+                if self.shared_recipe_owed {
                     self.log_shared_recipe();
                 }
             }
@@ -2087,24 +2087,17 @@ impl App {
         }
     }
 
-    /// The file on the stage opened before its folder was listed, so
-    /// nothing could say which other files share its recipe. The listing
-    /// is here now.
+    /// The previous folder may still be on screen when a RAW opens.
+    /// Only the listing beside this RAW can settle the warning.
     fn log_shared_recipe(&mut self) {
-        let (Some(opened), Some(folder)) = (self.session.as_ref().map(|s| s.path.clone()), &self.folder)
-        else {
+        let Some(opened) = self.developed_path() else { return };
+        let Some(folder) = self.folder.as_ref().filter(|f| opened.parent() == Some(&f.path)) else {
+            self.shared_recipe_owed = true;
             return;
         };
-        if opened.parent() != Some(folder.path.as_path()) {
-            return;
-        }
-        let listed: Vec<PathBuf> = folder
-            .entries
-            .iter()
-            .map(|e| e.path.clone())
-            .filter(|other| !crate::fuji::stands_in(&opened, other))
-            .collect();
-        for line in shared_recipe_lines(&opened, &listed) {
+        let lines = shared_recipe_lines(opened, folder.entries.iter().map(|e| &e.path));
+        self.shared_recipe_owed = false;
+        for line in lines {
             self.log(line);
         }
     }
@@ -4745,16 +4738,6 @@ impl App {
                             }
                         }
                     }
-                    // The other files of the folder, which may share the
-                    // recipe. The RAF this DNG was converted from is the
-                    // same picture, and one recipe for the two is meant.
-                    let listed: Vec<PathBuf> = self
-                        .folder
-                        .as_ref()
-                        .map(|f| f.entries.iter().map(|e| e.path.clone()).collect())
-                        .unwrap_or_default();
-                    let listed: Vec<PathBuf> =
-                        listed.into_iter().filter(|other| !crate::fuji::stands_in(&opened, other)).collect();
                     if other {
                         if let Some(asked) = self.current_path.clone() {
                             if let Some(folder) = self.folder.as_mut() {
@@ -4786,13 +4769,6 @@ impl App {
                     let t = &s.negative.info.timing;
                     let name =
                         s.path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
-                    if fresh {
-                        // Without a listing nothing can be said yet.
-                        self.shared_recipe_owed = self.folder.is_none();
-                        for line in shared_recipe_lines(&s.path, &listed) {
-                            self.log(line);
-                        }
-                    }
                     if let Some(note) = &s.note {
                         self.log(format!("{name}: {note}"));
                     }
@@ -4811,6 +4787,7 @@ impl App {
                     self.session = Some(s);
                     self.spot_refused = None;
                     if fresh {
+                        self.log_shared_recipe();
                         // The panel shows this file's development, not
                         // the one the file before was left with.
                         self.show_development(developed_with);
@@ -9078,15 +9055,17 @@ fn linear_export_name(source: Option<&Path>, dng: bool) -> String {
 /// One line for each other listed RAW of `opened`'s stem. The recipe is
 /// named by the stem, so those files share one recipe file. The listing
 /// is the strip's; nothing is read from the disk.
-fn shared_recipe_lines(opened: &Path, listed: &[PathBuf]) -> Vec<String> {
+fn shared_recipe_lines<'a>(opened: &Path, listed: impl IntoIterator<Item = &'a PathBuf>) -> Vec<String> {
     let Some(recipe) =
         sidecar_of(opened).and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
     else {
         return Vec::new();
     };
     listed
-        .iter()
+        .into_iter()
         .filter(|other| shares_the_stem(opened, other))
+        // A converted DNG and its RAF are one picture by design.
+        .filter(|other| !crate::fuji::stands_in(opened, other))
         .filter_map(|other| other.file_name().map(|n| n.to_string_lossy().into_owned()))
         .map(|name| {
             format!("`{name}` beside this file has the same name: the two share one recipe file, `{recipe}`.")
