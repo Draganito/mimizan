@@ -1,5 +1,5 @@
 //! The contact sheet and the individual prints are made from the same
-//! edits. Only one negative at a time, never the strip's thumbnails.
+//! edits. Only one negative at a time, never the browser's thumbnails.
 
 use super::{grey_export_memory, recipe_for_window, sheet_px, App};
 use crate::browser::ExportFormat;

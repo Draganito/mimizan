@@ -556,7 +556,7 @@ pub fn develop_memory(frame: &mimizan_core::decode::RawFrame) -> u64 {
 
 /// The peak of a development of a `width`×`height` file that is not
 /// decoded yet, so its sensor kind is unknown: the Bayer figure, which
-/// is the larger. The strip's thumbnail metadata gives the size.
+/// is the larger. The browser's thumbnail metadata gives the size.
 pub fn develop_memory_of_size(width: usize, height: usize) -> u64 {
     pipeline::develop_memory(width, height, SensorKind::Bayer(BayerPhase::RGGB))
 }

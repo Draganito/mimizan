@@ -10,7 +10,7 @@ fn window() -> App {
 }
 
 #[test]
-fn the_strip_cannot_open_an_old_frame_while_a_folder_is_being_read() {
+fn the_darkroom_cannot_open_an_old_frame_while_a_folder_is_being_read() {
     let mut app = window();
     let path =
         browser::readable_path(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/bayer/pixel/raw"));
@@ -25,7 +25,7 @@ fn the_strip_cannot_open_an_old_frame_while_a_folder_is_being_read() {
         app.open_neighbour(1);
         app.open_neighbour(-1);
     }
-    assert!(app.current_path.is_none() && app.busy.is_none() && !app.scroll_to_selected);
+    assert!(app.current_path.is_none() && app.busy.is_none());
     // A failed scan makes the previous listing usable again.
     drop(tx);
     app.take_listing();

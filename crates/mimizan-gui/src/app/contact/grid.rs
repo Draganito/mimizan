@@ -137,7 +137,7 @@ impl App {
                 }
                 let resp = ui.interact(rect, ui.id().with(&e.path), Sense::click());
                 let selected = sheet.selection.contains(&e.path);
-                let strip = FrameView::Strip(self.strip_look.0, self.strip_look.1);
+                let thumbnail = FrameView::Thumbnail(self.thumbnail_look.0, self.thumbnail_look.1);
                 let mut pending = sheet.prints;
                 let view = if sheet.prints {
                     shown += 1;
@@ -146,10 +146,10 @@ impl App {
                     match proof {
                         Some(Proof::Ready(tex)) => FrameView::Proof(tex),
                         Some(Proof::Failed(err)) => FrameView::Failed(err),
-                        None => strip,
+                        None => thumbnail,
                     }
                 } else {
-                    strip
+                    thumbnail
                 };
                 let resp = paint_frame(ui, e, rect, resp, selected, view, &mut bad);
                 // Keep the frame recognisable while the RAW develops,

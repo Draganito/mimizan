@@ -1,4 +1,4 @@
-//! The fast strip is a camera view. The optional print view develops
+//! The thumbnail view is a camera view. The optional print view develops
 //! visible frames from their recipes, retaining only screen textures.
 //! Request at most one frame at a time so scrolling replaces the queue.
 use super::*;

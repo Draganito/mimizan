@@ -1,4 +1,4 @@
-//! Window layout: the toolbar, the film strip along the bottom, and the
+//! Window layout: the contact sheet or the darkroom with its toolbar and
 //! stage with three docked windows on it (Negative left, Print right,
 //! Enlarger below). Nothing here changes pixels; it only chooses
 //! parameters and hands them to the workers.
@@ -903,7 +903,7 @@ fn grey_export_memory(w: usize, h: usize, params: &mimizan_core::print::PrintPar
 }
 
 /// Bytes the development of the file about to open will hold: from its
-/// size when the strip has read it, else the current session's own, the
+/// size when the browser has read it, else the current session's own, the
 /// next file being most often from the same camera. Nothing to go by
 /// without either.
 fn opening_memory(
@@ -997,7 +997,7 @@ fn dress_to_hold(
 }
 
 /// The whole desktop state: the open session, the edit and its history,
-/// the folder strip, the worker handles and the per-frame UI bookkeeping.
+/// the folder browser, the worker handles and the per-frame UI bookkeeping.
 /// `App::new` builds it; `eframe::App::ui` draws one frame.
 pub struct App {
     heavy: Heavy,
@@ -1014,7 +1014,7 @@ pub struct App {
     /// "Apply" was pressed: the re-development starts with the next frame.
     redevelop: Option<Develop>,
 
-    // Folder strip
+    // Folder browser
     /// The window's context, so a folder thread can ask for another frame
     /// when its listing is ready. Cloning it does not keep the window.
     ctx: egui::Context,
@@ -1039,14 +1039,13 @@ pub struct App {
     /// about files that share its recipe are logged when the listing comes.
     shared_recipe_owed: bool,
     sort: Sort,
-    show_strip: bool,
     /// The quick guide stands in the Negative window in place of the
     /// negative. Without a picture it stands there whatever this says.
     help: bool,
-    /// Strip tiles inverted (the film), not the print: one choice per
+    /// Thumbnails inverted (the film), not the print: one choice per
     /// process, monochrome and plate.
-    strip_negative: bool,
-    strip_negative_plate: bool,
+    thumb_negative: bool,
+    thumb_negative_plate: bool,
     /// The process: the three-colour plate or the monochrome negative.
     /// With a file open it is the edit's (`edit.plate`); this is what the
     /// next file without a recipe opens in, and what the switch shows
@@ -1098,10 +1097,6 @@ pub struct App {
     /// The plate's filters and primaries last chosen, so switching the
     /// process back on returns to them.
     plate_last: PlateParams,
-    /// Strip panel height in points; `strip_height_saved` is what the
-    /// config file holds, so a drag is written once, when it ends.
-    strip_height: f32,
-    strip_height_saved: f32,
     /// The settings differ from the file. It stays set while the pointer
     /// is down; the frame the pointer is up writes `pending_settings`.
     settings_dirty: bool,
@@ -1120,7 +1115,7 @@ pub struct App {
     /// Measured height of the enlarger window (docked at the bottom); the
     /// stage above it is laid out with it.
     enlarger_h: Option<f32>,
-    /// RAW counts of the strip's subfolders, arriving in the background.
+    /// RAW counts of the sheet's subfolders, arriving in the background.
     dir_counts: Option<std::sync::mpsc::Receiver<(u64, PathBuf, usize)>>,
     /// Windows volumes for the drive menu. Empty until the thread answers.
     #[cfg(windows)]
@@ -1139,11 +1134,9 @@ pub struct App {
     /// sets it; sending a list clears it. An empty list is a list, and it
     /// is what stops the previous folder's files.
     listing_unsent: bool,
-    /// Keyboard moved the selection: bring the tile into view once.
-    scroll_to_selected: bool,
-    /// What the strip's textures were made for: the plate process, and
+    /// What the sheet's textures were made for: the plate process, and
     /// inverted.
-    strip_look: (bool, bool),
+    thumbnail_look: (bool, bool),
     /// Picture the strip should treat as current (the one opening or open).
     current_path: Option<PathBuf>,
 
@@ -1482,10 +1475,7 @@ impl App {
             app.log(format!("the settings could not be read; the bytes are kept in {}", kept.display()));
         }
         match initial {
-            Some(p) if p.is_dir() => {
-                app.hold_grant(&p);
-                app.set_folder(&p);
-            }
+            Some(p) if p.is_dir() => app.browse_folder(&p),
             Some(p) => app.open(p),
             None => app.open_remembered(&loaded.settings, &cc.egui_ctx),
         }
@@ -1494,7 +1484,6 @@ impl App {
 
     fn with_settings(ctx: &egui::Context, persisted: &Persisted, settings_unread: bool) -> Self {
         let cameras_dir = resource_dir("cameras");
-        let strip_height = persisted.strip_height.unwrap_or(STRIP_HEIGHT).clamp(STRIP_MIN_H, STRIP_MAX_H);
         // The demosaics of others are in the downloads and not in a store
         // package. Without them a setting that asks for one is read as
         // off: a Bayer file is the separation, X-Trans the program's own.
@@ -1530,10 +1519,9 @@ impl App {
             listing_sort: persisted.sort,
             shared_recipe_owed: false,
             sort: persisted.sort,
-            show_strip: persisted.strip.unwrap_or(true),
             help: persisted.guide.unwrap_or(true),
-            strip_negative: persisted.strip_negative.unwrap_or(true),
-            strip_negative_plate: persisted.strip_negative_plate.unwrap_or(false),
+            thumb_negative: persisted.thumb_negative.unwrap_or(true),
+            thumb_negative_plate: persisted.thumb_negative_plate.unwrap_or(false),
             plate_default: persisted.plate.unwrap_or(false),
             bayer_amaze,
             bayer_rcd,
@@ -1554,8 +1542,6 @@ impl App {
                 filters: persisted.plate_filters.unwrap_or_default(),
                 space: persisted.plate_space.unwrap_or_default(),
             },
-            strip_height,
-            strip_height_saved: strip_height,
             settings_dirty: false,
             pending_settings: None,
             settings_unread,
@@ -1571,8 +1557,7 @@ impl App {
             drives_at: None,
             last_wanted: Vec::new(),
             listing_unsent: false,
-            scroll_to_selected: false,
-            strip_look: (false, false),
+            thumbnail_look: (false, false),
             current_path: None,
             busy: None,
             log: Vec::new(),
@@ -1736,12 +1721,10 @@ impl App {
                 self.folder_stored.as_deref(),
             ),
             sort: self.sort,
-            strip: Some(self.show_strip),
-            strip_negative: Some(self.strip_negative),
-            strip_negative_plate: Some(self.strip_negative_plate),
+            thumb_negative: Some(self.thumb_negative),
+            thumb_negative_plate: Some(self.thumb_negative_plate),
             panels: Some(self.panels),
             guide: Some(self.help),
-            strip_height: Some(self.strip_height),
             plate: Some(self.plate_default),
             bayer_amaze: Some(self.bayer_amaze),
             bayer_rcd: Some(self.bayer_rcd),
@@ -1872,6 +1855,14 @@ impl App {
         None
     }
 
+    /// A folder passed at launch or dropped on either view opens the
+    /// contact sheet. Listing the parent of a RAW must not switch views.
+    fn browse_folder(&mut self, path: &Path) {
+        self.hold_grant(path);
+        self.set_folder(path);
+        self.show_sheet();
+    }
+
     /// Keep a dropped or launched folder when the system will bookmark it.
     fn hold_grant(&mut self, path: &Path) {
         #[cfg(target_os = "macos")]
@@ -1924,7 +1915,6 @@ impl App {
         let path = grant.path().to_path_buf();
         self.install_folder_grant(grant);
         self.set_folder(&path);
-        self.show_strip = true;
     }
 
     /// The process shown and switched: the edit's with a file open, the
@@ -1953,18 +1943,17 @@ impl App {
         self.persist();
     }
 
-    /// Whether the strip's frames are inverted in the current process.
-    fn strip_inverted(&self) -> bool {
+    /// Whether the sheet's frames are inverted in the current process.
+    fn thumbnails_inverted(&self) -> bool {
         if self.plate_process() {
-            self.strip_negative_plate
+            self.thumb_negative_plate
         } else {
-            self.strip_negative
+            self.thumb_negative
         }
     }
 
-    /// The strip's pictures are made again (`strip_panel`, when the process
-    /// or the inversion is not the one they were made for).
-    fn strip_textures_drop(&mut self) {
+    /// Rebuild thumbnails when the process or inversion changes.
+    fn drop_thumbnail_textures(&mut self) {
         if let Some(f) = &mut self.folder {
             for e in &mut f.entries {
                 e.texture = None;
@@ -1995,7 +1984,7 @@ impl App {
     /// Ask for a folder's RAW files. The bar names the path at once and
     /// the listing arrives on a later frame. The folder on screen stays
     /// until that listing is in, so one that cannot be read does not empty
-    /// the strip. Nothing here reads the disk: a slow folder must not hold
+    /// the sheet. Nothing here reads the disk: a slow folder must not hold
     /// the window.
     fn set_folder(&mut self, path: &Path) {
         self.folder_generation += 1;
@@ -2109,12 +2098,7 @@ impl App {
         }
     }
 
-    fn toggle_strip(&mut self) {
-        self.show_strip = !self.show_strip;
-        self.persist();
-    }
-
-    /// Open the strip's neighbour of the current picture (`step` = ±1).
+    /// Open the neighbouring picture in folder order (`step` = ±1).
     fn open_neighbour(&mut self, step: isize) {
         if self.busy.is_some() || self.folder_list.is_some() || self.question_open() {
             return;
@@ -2133,7 +2117,6 @@ impl App {
             return;
         }
         let path = f.entries[next as usize].path.clone();
-        self.scroll_to_selected = true;
         self.open(path);
     }
 
@@ -2587,7 +2570,7 @@ impl App {
 
     /// What the screen shows the print's values as: the samples of the
     /// file the print would be written to. The picture comes from the
-    /// worker so; the strip and the sheet's rings are painted here.
+    /// worker so; the sheet's frames and rings are painted here.
     fn screen(&self) -> Screen {
         Screen::of(&self.edit.recipe.curve, self.plate_view().as_ref())
     }
@@ -3984,7 +3967,7 @@ impl App {
     }
 
     /// A question or the save dialog is on screen and has the keyboard:
-    /// no key reaches the picture or the strip behind it. An arrow in the
+    /// no key reaches the picture or the sheet behind it. An arrow in the
     /// dialog's list would open the next file, and the print of that one
     /// would be saved under this one's name.
     /// This frame's keys are not the shortcuts': a question is up, or a
@@ -4105,7 +4088,7 @@ impl App {
         self.edit.plate.is_some() && self.session.as_ref().is_some_and(|s| !s.is_mono())
     }
 
-    /// The TIFF belongs next to the RAW. With no file open, the strip's
+    /// The TIFF belongs next to the RAW. With no file open, the sheet's
     /// folder is the place. The process working directory is not used.
     fn export_directory(&self) -> Option<PathBuf> {
         let beside_the_file =
@@ -4114,7 +4097,7 @@ impl App {
     }
 
     fn open(&mut self, path: PathBuf) {
-        // Absolute like the strip's entries, so the tile lights up.
+        // Absolute like the sheet's entries, so the tile lights up.
         let path = browser::readable_path(&path);
         let step = open_step(
             self.session.as_ref().map(|s| s.path.as_path()),
@@ -4146,7 +4129,7 @@ impl App {
         self.busy = Some(format!("opening {}", path.display()));
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             // The folder just asked for is not on screen yet. Asking again
-            // would empty the strip for a spelling `canonicalize` differs on.
+            // would empty the sheet for a spelling `canonicalize` differs on.
             let same = browser::folder_is_asked(
                 self.folder.as_ref().map(|f| f.path.as_path()),
                 self.folder_asked.as_deref(),
@@ -4157,7 +4140,7 @@ impl App {
             }
         }
         self.current_path = Some(path.clone());
-        // The size the strip read for this file, when it has. An X-Trans
+        // The size the browser read for this file, when it has. An X-Trans
         // tile is the conversion, not a Bayer development.
         let target = self
             .folder
@@ -4312,7 +4295,7 @@ impl App {
 
     /// A picture let go for room is gone with its texture once the job it
     /// made room for has failed. `current_path` is still that job's file;
-    /// afterwards it is the file the edit belongs to, so the strip points
+    /// afterwards it is the file the edit belongs to, so the sheet points
     /// at what is left and not at the failure.
     fn picture_gone_if_released(&mut self) {
         if self.released.is_some() {
@@ -4547,7 +4530,7 @@ impl App {
         beside_is_allowed(sandboxed(), in_open, in_picture)
     }
 
-    /// The folder a picture kept after the strip moved on. Absent outside
+    /// The folder a picture kept after the browser moved on. Absent outside
     /// a sandbox.
     fn picture_grant_root(&self) -> Option<PathBuf> {
         #[cfg(target_os = "macos")]
@@ -4640,10 +4623,6 @@ impl App {
         let answer = answered(choice, saved);
         if !matches!(choice, SaveChoice::Save) || answer.proceed {
             self.pending_leave = None;
-        }
-        if choice == SaveChoice::Cancel {
-            // The strip was to go to the file that is not opened now.
-            self.scroll_to_selected = false;
         }
         if answer.proceed {
             self.follow_leave(ctx, leave);
@@ -4933,7 +4912,7 @@ impl App {
                     self.busy = None;
                     self.release_save_after_failure();
                     // A failed open leaves the previous picture on the stage;
-                    // the strip must point at that one, not at the failure.
+                    // the sheet must point at that one, not at the failure.
                     // A picture let go for room is gone with its texture.
                     self.picture_gone_if_released();
                 }
@@ -4993,13 +4972,10 @@ impl App {
         }
         let dropped: Vec<PathBuf> =
             ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
-        if let Some(p) = dropped.into_iter().next().filter(|_| !self.contact.open || self.can_browse_sheet())
-        {
+        if let Some(p) = dropped.into_iter().next().filter(|_| self.can_browse_sheet()) {
             if p.is_dir() {
-                self.hold_grant(&p);
-                self.set_folder(&p);
-                self.show_strip = true;
-            } else if self.busy.is_none() && !self.question_open() && !self.dialog_is_open() {
+                self.browse_folder(&p);
+            } else if self.busy.is_none() {
                 // Not behind a question or the save dialog: the answer
                 // would then be about this file, and the export under the
                 // name offered for the one before.
@@ -5010,13 +4986,6 @@ impl App {
             }
         }
         self.screenshot_step(ctx);
-    }
-
-    /// `MIMIZAN_SCREENSHOT_STRIP`: the capture waits for the strip's
-    /// frames, so the thumbnails are in the picture.
-    fn strip_thumbs_settled(&self) -> bool {
-        self.folder_list.is_none()
-            && self.folder.as_ref().is_none_or(|f| f.entries.iter().all(|e| e.state != ThumbState::Pending))
     }
 
     /// The histograms on screen are the picture's. A stroke being painted
@@ -5039,9 +5008,7 @@ impl App {
             // the empty stage instead of never happening.
             0 if self.busy.is_none()
                 && (self.texture.is_some() || self.session.is_none())
-                && self.histograms_settled()
-                && (std::env::var_os("MIMIZAN_SCREENSHOT_STRIP").is_none()
-                    || self.strip_thumbs_settled()) =>
+                && self.histograms_settled() =>
             {
                 if std::env::var_os("MIMIZAN_SCREENSHOT_1TO1").is_some() {
                     self.zoom_to_1to1 = true;
@@ -5321,8 +5288,8 @@ impl App {
         self.export_to(path, false);
     }
 
-    /// Two rows of one height. The first is what is shown: the film
-    /// strip and the three panels in the order of the steps, the way back
+    /// Two rows of one height. The first shows the contact sheet button
+    /// and the three panels in the order of the steps, the way back
     /// on the right, the note in what is left. The process stands in the
     /// Enlarger's title. The second is what is done to the picture: the
     /// turn and the two tools, and beside them only what the tool in the
@@ -5331,7 +5298,7 @@ impl App {
     /// where it is when a tool is taken up.
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         // The picture on the stage is not edited while another file is on
-        // its way. The strip's windows and the log stay.
+        // its way. Navigation and the log stay available.
         let editing = !self.another_file_on_the_way();
         ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
         ui.spacing_mut().interact_size.y = toolbar::FIELD_H;
@@ -5412,14 +5379,11 @@ impl App {
 
     fn toolbar_windows(&mut self, ui: &mut egui::Ui) {
         if ui
-            .add(Chip::toggle("Film strip", self.show_strip).icon(Icon::FilmStrip))
-            .on_hover_text(
-                "Show or hide the film strip (B): the folder's RAW files, the way in. It closes when you \
-                 start on an open picture. The Left and Right keys open the neighbouring file either way.",
-            )
+            .add_enabled(self.can_browse_sheet(), Chip::action("Contact sheet").icon(Icon::ContactSheet))
+            .on_hover_text("Browse folders and open a frame (G or B). Left and Right open neighbouring files in the darkroom.")
             .clicked()
         {
-            self.toggle_strip();
+            self.show_sheet();
         }
         toolbar::sep(ui);
         // Panel indices: 0 left, 1 right, 2 bottom — shown in the order
@@ -6972,7 +6936,7 @@ impl App {
         ui.advance_cursor_after_rect(used);
     }
 
-    /// The picture on the stage, as a name for what the strip and the lamp
+    /// The picture on the stage, as a name for what the thumbnail and the lamp
     /// bars remember of it: its file.
     fn picture_id(&self) -> egui::Id {
         egui::Id::new(self.session.as_ref().map(|s| s.path.as_path()))
@@ -8178,7 +8142,7 @@ impl App {
                     painter.text(
                         stage.center() + Vec2::new(0.0, 30.0),
                         egui::Align2::CENTER_CENTER,
-                        "Drop a RAW file here, or press Film strip.",
+                        "Drop a RAW file here, or open Contact sheet (G).",
                         egui::FontId::proportional(14.0),
                         Color32::from_gray(120),
                     );
@@ -8210,7 +8174,7 @@ impl App {
         if let Some(scale) = self.keep_scale.take() {
             self.zoom = (scale / fit).clamp(1.0, MAX_ZOOM);
         } else if let (Some(old_fit), Some(old_stage)) = (self.last_fit, self.last_stage) {
-            // A window or the strip changed the opening. A chosen magnification
+            // A window changed the opening. A chosen magnification
             // stays, and the sheet stays where it was. Fit still refits.
             if opening_moved(old_stage, stage) {
                 let (zoom, pan) =
@@ -8306,7 +8270,6 @@ impl App {
         }
         let (mut rect, frame_pts, black_pts, bounds, pan) = place(self.zoom, self.pan);
         self.pan = pan;
-        let crosshair_released = self.cross_drag && !response.is_pointer_button_down_on();
         if !response.is_pointer_button_down_on() {
             self.cross_drag = false;
         } else if ui.input(|i| i.pointer.primary_pressed()) {
@@ -8374,14 +8337,8 @@ impl App {
                 (rect, _, _, _, _) = place(self.zoom, self.pan);
             }
         }
-        // The strip is the way in. It leaves when a click on the picture is
-        // released, or when a drag of the crosshair is released. The close
-        // is not written down, so the next launch still opens on the strip.
         let clicked_on_picture = response.clicked()
             && response.interact_pointer_pos().is_some_and(|p| rect.contains(p) && !on_dock(p));
-        if !self.question_open() && strip_closes(self.show_strip, clicked_on_picture, crosshair_released) {
-            self.show_strip = false;
-        }
         // A grey card is read where the picture is clicked while `card` is
         // armed. Esc puts the pipette down. A click lands only while the
         // pixels on the stage are the session's: between a file opening
@@ -8975,7 +8932,7 @@ fn path_distance(points: &[[f64; 2]], p: [f64; 2]) -> f64 {
 /// with the platform's command key, which a Mac calls Cmd.
 const COMMAND_KEY: &str = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
 
-/// Where the strip starts when nothing is remembered: the pictures folder
+/// Where the browser starts when nothing is remembered: the pictures folder
 /// if there is one, else home.
 fn start_folder() -> Option<PathBuf> {
     let home = mimizan_core::home::home_dir()?;
@@ -9077,7 +9034,7 @@ fn linear_export_name(source: Option<&Path>, dng: bool) -> String {
 
 /// One line for each other listed RAW of `opened`'s stem. The recipe is
 /// named by the stem, so those files share one recipe file. The listing
-/// is the strip's; nothing is read from the disk.
+/// is the folder's; nothing is read from the disk.
 fn shared_recipe_lines(opened: &Path, listed: &[PathBuf]) -> Vec<String> {
     let Some(recipe) =
         sidecar_of(opened).and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
@@ -9106,17 +9063,8 @@ fn shares_the_stem(opened: &Path, other: &Path) -> bool {
         })
 }
 
-/// Strip: folder bar, film tiles, horizontal scrollbar. A tile is one frame
-/// of film: a perforation band above and below the picture, the name as
-/// the edge print underneath.
-const STRIP_HEIGHT: f32 = 214.0;
-/// The strip's top edge is draggable within this range; the frames scale
-/// with it (perforation and edge print keep their size, the picture grows).
-const STRIP_MIN_H: f32 = 120.0;
-const STRIP_MAX_H: f32 = 640.0;
-/// Thumbnails further than this many strip widths from the viewport drop
-/// their pixels (~150 KB each); the disk cache brings them back. The
-/// priority list wants 2.5 widths, so the two never fight.
+/// Keep more rows of thumbnails than the 2.5 screens requested ahead
+/// of scrolling, so eviction and prefetch never fight.
 const THUMB_KEEP_SCREENS: f32 = 4.0;
 /// Frame proportions at the default height: 150 x 108 pt picture area.
 const TILE_W: f32 = 150.0;
@@ -9124,25 +9072,6 @@ const TILE_IMG_H: f32 = 108.0;
 const PERF_H: f32 = 13.0;
 const EDGE_H: f32 = 17.0;
 
-/// One film frame, `(width, height)`, and whether the bar is up. The bar
-/// takes its height from the frames whenever the full frames are wider
-/// than the window, and it stays painted. A strip that fits has no bar,
-/// and the frames use the full height.
-fn film_frame(n: usize, view_w: f32, view_h: f32, bar: f32) -> (f32, f32, bool) {
-    let geometry = |reserve: f32| {
-        let tile_h = (view_h - reserve).max(60.0);
-        let img_h = (tile_h - 2.0 * PERF_H - EDGE_H).max(30.0);
-        let tile_w = (img_h * TILE_W / TILE_IMG_H).round();
-        (tile_w, tile_h)
-    };
-    let (tile_w, tile_h) = geometry(0.0);
-    if n as f32 * tile_w <= view_w {
-        (tile_w, tile_h, false)
-    } else {
-        let (tile_w, tile_h) = geometry(bar);
-        (tile_w, tile_h, true)
-    }
-}
 const FILM_BASE: Color32 = Color32::from_rgb(16, 15, 14);
 const FILM_HOLE: Color32 = Color32::from_rgb(38, 38, 40);
 
@@ -9165,30 +9094,22 @@ fn draw_perforation(painter: &egui::Painter, band: Rect) {
 }
 
 impl App {
-    /// `B` toggles the strip; `←`/`→` open the neighbouring file when the
-    /// keyboard is not in a text field, whether or not the strip is up.
-    fn strip_keys(&mut self, ctx: &egui::Context) {
-        if self.keys_are_taken(ctx) {
+    /// The sheet owns its own keys. A view change and an arrow in the
+    /// same frame must never start opening a file behind it.
+    fn browse_keys(&mut self, ctx: &egui::Context) {
+        if self.contact.open
+            || self.keys_are_taken(ctx)
+            || self.list_open
+            || egui::Popup::is_any_open(ctx)
+            || !self.can_browse_sheet()
+        {
             return;
         }
-        let (b, left, right) = ctx.input(|i| {
-            let plain = i.modifiers.is_none();
-            (
-                i.key_pressed(egui::Key::B) && plain,
-                i.key_pressed(egui::Key::ArrowLeft) && plain,
-                i.key_pressed(egui::Key::ArrowRight) && plain,
-            )
-        });
-        if b {
-            self.toggle_strip();
-        }
-        if ctx.input(|i| i.modifiers.is_none() && i.key_pressed(egui::Key::G)) {
-            self.contact.open = true;
-        }
-        if left {
+        if ctx.input(contact::sheet_shortcut) {
+            self.show_sheet();
+        } else if ctx.input(|i| i.modifiers.is_none() && i.key_pressed(egui::Key::ArrowLeft)) {
             self.open_neighbour(-1);
-        }
-        if right {
+        } else if ctx.input(|i| i.modifiers.is_none() && i.key_pressed(egui::Key::ArrowRight)) {
             self.open_neighbour(1);
         }
     }
@@ -9235,7 +9156,7 @@ impl App {
         }
     }
 
-    fn strip_bar(&mut self, ui: &mut egui::Ui) {
+    fn folder_bar(&mut self, ui: &mut egui::Ui) {
         let mut go_to: Option<PathBuf> = None;
         let mut rescan = false;
         #[cfg(target_os = "macos")]
@@ -9255,14 +9176,6 @@ impl App {
         let scanning = false;
         let mut menu_open = false;
         ui.horizontal(|ui| {
-            if !self.contact.open
-                && ui
-                    .add(Chip::action("Contact sheet").icon(Icon::ContactSheet).height(21.0))
-                    .on_hover_text("Browse, select and print several frames (G)")
-                    .clicked()
-            {
-                self.contact.open = true;
-            }
             #[cfg(target_os = "macos")]
             if ui.small_button("Open").on_hover_text("Choose a folder of negatives").clicked() {
                 choose = true;
@@ -9340,34 +9253,28 @@ impl App {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if !self.contact.open && ui.small_button("×").on_hover_text("Hide the strip (B)").clicked() {
-                    self.toggle_strip();
-                }
                 let plate = self.plate_process();
-                let negative = self.strip_inverted();
+                let negative = self.thumbnails_inverted();
                 let tip = if plate {
                     "Show the frames as slides, or inverted, a colour negative without its mask"
                 } else {
                     "Show the frames as the film holds them (inverted), or as the print"
                 };
                 if ui
-                    .add_enabled(
-                        !self.contact.open || !self.contact.prints,
-                        egui::Button::selectable(negative, "negative"),
-                    )
+                    .add_enabled(!self.contact.prints, egui::Button::selectable(negative, "negative"))
                     .on_hover_text(tip)
-                    .on_disabled_hover_text("Turn off Print previews to invert strip thumbnails.")
+                    .on_disabled_hover_text("Turn off Print previews to invert thumbnails.")
                     .clicked()
                 {
                     if plate {
-                        self.strip_negative_plate = !negative;
+                        self.thumb_negative_plate = !negative;
                     } else {
-                        self.strip_negative = !negative;
+                        self.thumb_negative = !negative;
                     }
                     self.persist();
                 }
                 let mut sort = self.sort;
-                egui::ComboBox::from_id_salt("strip-sort").selected_text(sort.label()).width(70.0).show_ui(
+                egui::ComboBox::from_id_salt("folder-sort").selected_text(sort.label()).width(70.0).show_ui(
                     ui,
                     |ui| {
                         for s in Sort::ALL {
@@ -9382,7 +9289,7 @@ impl App {
                     }
                     self.contact.index.invalidate();
                     self.last_wanted.clear();
-                    self.scroll_to_selected = true;
+                    self.contact.reveal_current = true;
                     self.persist();
                 }
                 ui.label(RichText::new("sort").weak());
@@ -9416,13 +9323,13 @@ impl App {
             }
         }
         let plate = self.plate_process();
-        let negative = self.strip_inverted();
+        let negative = self.thumbnails_inverted();
         // The frames are made for one look. It follows the switches and
         // the file: a monochrome sensor has no plate whatever the darkroom
         // is set to, and frames made before it opened are not its look.
-        if self.strip_look != (plate, negative) {
-            self.strip_look = (plate, negative);
-            self.strip_textures_drop();
+        if self.thumbnail_look != (plate, negative) {
+            self.thumbnail_look = (plate, negative);
+            self.drop_thumbnail_textures();
         }
     }
 
@@ -9458,160 +9365,9 @@ impl App {
             self.log(format!("thumbnail was the wrong size: {}", bad_thumbs.join(", ")));
         }
     }
-
-    fn strip_panel(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(2.0);
-        self.strip_bar(ui);
-        ui.add_space(2.0);
-        // The breadcrumb already names the destination. Keep the old
-        // listing for a failed read, but don't expose its tiles under that
-        // name, even on the frame that requested the new folder.
-        if self.folder_list.is_some() {
-            ui.add_space(ui.available_height().max(0.0));
-            return;
-        }
-        self.prepare_frames();
-        let (plate, negative) = self.strip_look;
-        let Some(folder) = &mut self.folder else { return };
-        if folder.entries.is_empty() && folder.subdirs.is_empty() {
-            ui.label(RichText::new("No RAW files and no folders here.").weak());
-            // No tile is drawn, so the list below is not reached. The empty
-            // folder still owes its list.
-            if thumbnail_list_due(std::iter::empty(), &self.last_wanted, self.listing_unsent) {
-                self.listing_unsent = false;
-                self.last_wanted.clear();
-                self.thumbs.want(Vec::new());
-            }
-            return;
-        }
-        let idle = self.busy.is_none();
-        let current = self.current_path.clone();
-        let generation = folder.generation;
-        // While the question about unsaved changes is up the file asked
-        // for is not the current one yet: the mark waits for the answer.
-        let scroll_to = self.pending_leave.is_none() && std::mem::take(&mut self.scroll_to_selected);
-        let mut clicked: Option<PathBuf> = None;
-        let mut go_dir: Option<PathBuf> = None;
-        // Names whose thumbnail buffer does not match its size. Logged once
-        // the strip is done borrowing the folder.
-        let mut bad_thumbs: Vec<String> = Vec::new();
-        // (distance from the viewport centre, index) of tiles that still
-        // need a thumbnail; visible ones first, then two screens around.
-        let mut wanted: Vec<(f32, usize)> = Vec::new();
-        // Askings are handed out while the tiles are borrowed, and written
-        // back when the strip is done with them.
-        let mut asks = folder.asks;
-        // The bar stays painted while the film is wider than the window.
-        // A floating bar fades until the pointer is near it. The frames
-        // give it its height only then; a strip that fits keeps the full height.
-        ui.spacing_mut().scroll.floating = false;
-        let n_frames = folder.subdirs.len() + folder.entries.len();
-        let (tile_w, tile_h, bar_up) = film_frame(
-            n_frames,
-            ui.available_width(),
-            ui.available_height(),
-            ui.spacing().scroll.allocated_width(),
-        );
-        // The frames scroll on one axis. A vertical wheel over them moves
-        // that axis, the same travel as the bar (egui sums both wheel axes
-        // when only one direction is enabled). Over the picture the wheel
-        // still zooms.
-        ui.style_mut().always_scroll_the_only_direction = true;
-        let mut scroll = egui::ScrollArea::horizontal().id_salt("strip-scroll");
-        if bar_up {
-            scroll = scroll
-                .scroll_bar_visibility(egui::containers::scroll_area::ScrollBarVisibility::AlwaysVisible);
-        }
-        scroll.show(ui, |ui| {
-            let clip = ui.clip_rect();
-            let centre = clip.center().x;
-            // The film base runs under every frame, and across a viewport
-            // that is wider than the film.
-            let film = Rect::from_min_size(
-                ui.cursor().min,
-                Vec2::new(ui.available_width().max(clip.width()), tile_h),
-            );
-            ui.painter().rect_filled(film, 0.0, FILM_BASE);
-            ui.spacing_mut().item_spacing.x = 0.0;
-            let n_dirs = folder.subdirs.len();
-            let n = n_dirs + folder.entries.len();
-            // One widget for the whole film. A click is registered only
-            // for a frame the viewport meets.
-            let (content, _) = ui.allocate_exact_size(Vec2::new(n as f32 * tile_w, tile_h), Sense::hover());
-            let origin = content.min;
-            if scroll_to {
-                if let Some(i) = current.as_deref().and_then(|path| folder.index_of(path)) {
-                    ui.scroll_to_rect(
-                        tile_rect(origin, tile_w, tile_h, n_dirs + i),
-                        Some(egui::Align::Center),
-                    );
-                }
-            }
-            let shown = visible_tiles(origin.x, tile_w, n, clip.left(), clip.right());
-            // Every file, not only the ones on screen: a tile just off the
-            // edge still wants its picture, and one far away lets its
-            // pixels go. Writing those fields registers no widget.
-            for (i, e) in folder.entries.iter_mut().enumerate() {
-                let rect = tile_rect(origin, tile_w, tile_h, n_dirs + i);
-                let dist = (rect.center().x - centre).abs();
-                if e.state == ThumbState::Pending && dist < clip.width() * 2.5 {
-                    wanted.push((dist, i));
-                }
-                if shown.contains(&(n_dirs + i)) {
-                    continue;
-                }
-                e.texture = None;
-                // Far off screen the pixels go too; they come back from
-                // the disk cache when the tile scrolls near.
-                if e.state == ThumbState::Ready && dist > clip.width() * THUMB_KEEP_SCREENS {
-                    e.thumb = None;
-                    e.state = ThumbState::Pending;
-                    asks = asks.wrapping_add(1);
-                    e.ask = asks;
-                }
-            }
-            for k in shown {
-                let rect = tile_rect(origin, tile_w, tile_h, k);
-                let resp = ui.interact(rect, ui.id().with(("strip-tile", generation, k)), Sense::click());
-                if k < n_dirs {
-                    // Folders first, as tiles of the frame's size (no
-                    // perforation: a folder is not film). Click goes down
-                    // into it.
-                    let d = &folder.subdirs[k];
-                    if paint_folder_tile(ui, d, rect, resp).clicked() {
-                        go_dir = Some(d.path.clone());
-                    }
-                    continue;
-                }
-                let e = &mut folder.entries[k - n_dirs];
-                let is_current = current.as_deref() == Some(e.path.as_path());
-                let resp = paint_frame(
-                    ui,
-                    e,
-                    rect,
-                    resp,
-                    is_current,
-                    FrameView::Strip(plate, negative),
-                    &mut bad_thumbs,
-                );
-                if resp.clicked() && idle && !is_current {
-                    clicked = Some(e.path.clone());
-                }
-            }
-        });
-        folder.asks = asks;
-        self.request_frames(wanted, bad_thumbs);
-        if let Some(p) = clicked {
-            self.open(p);
-        }
-        if let Some(p) = go_dir {
-            self.set_folder(&p);
-        }
-    }
 }
 
-/// Fit the film strip's folder proportions above the name. The short contact
-/// sheet row has no perforations, so the icon can use that space too.
+/// Fit the folder icon above its name, preserving its proportions.
 fn folder_icon_rect(tile: Rect) -> Rect {
     const ASPECT: f32 = (TILE_W * 0.64) / (TILE_IMG_H * 0.68);
     let available = tile.height() - EDGE_H;
@@ -9657,13 +9413,13 @@ fn paint_folder_tile(ui: &egui::Ui, d: &browser::SubDir, rect: Rect, resp: egui:
 }
 
 enum FrameView<'a> {
-    Strip(bool, bool),
+    Thumbnail(bool, bool),
     Proof(&'a TextureHandle),
     Failed(&'a str),
 }
 
 /// Both views share the film and edge print. A developed proof never
-/// replaces the strip's cached thumbnail.
+/// replaces the sheet's cached thumbnail.
 fn paint_frame(
     ui: &egui::Ui,
     e: &mut browser::Entry,
@@ -9675,7 +9431,7 @@ fn paint_frame(
 ) -> egui::Response {
     let tile_w = rect.width();
     let img_h = (rect.height() - 2.0 * PERF_H - EDGE_H).max(30.0);
-    if let FrameView::Strip(plate, negative) = view {
+    if let FrameView::Thumbnail(plate, negative) = view {
         if e.texture.is_none() {
             let bad = e.thumb.as_ref().is_some_and(|t| {
                 let n = t.width.saturating_mul(t.height);
@@ -9719,7 +9475,7 @@ fn paint_frame(
         painter.rect_filled(frame, 0.0, Color32::from_white_alpha(10));
     }
     let texture = match view {
-        FrameView::Strip(..) => e.texture.as_ref(),
+        FrameView::Thumbnail(..) => e.texture.as_ref(),
         FrameView::Proof(proof) => Some(proof),
         _ => None,
     };
@@ -9734,7 +9490,7 @@ fn paint_frame(
         None => {
             let (txt, col) = match view {
                 FrameView::Failed(_) => ("!", vis.warn_fg_color),
-                FrameView::Strip(..) if e.state == ThumbState::Failed => ("?", vis.warn_fg_color),
+                FrameView::Thumbnail(..) if e.state == ThumbState::Failed => ("?", vis.warn_fg_color),
                 _ => ("…", vis.weak_text_color()),
             };
             painter.text(
@@ -9795,7 +9551,7 @@ fn paint_frame(
     })
 }
 
-/// Whether the strip sends this thumbnail list.
+/// Whether the sheet sends this thumbnail list.
 ///
 /// `wanted` is the paths in the order they would be sent, and `last` is
 /// the list already sent. The list is sent when a path differs, or when
@@ -9853,7 +9609,7 @@ fn visible_tiles(
     first..end
 }
 
-/// The frame of tile `k`, subfolders first and then the files.
+/// The tile at position `k` in the row of subfolders.
 fn tile_rect(origin: Pos2, tile_w: f32, tile_h: f32, k: usize) -> Rect {
     Rect::from_min_size(Pos2::new(origin.x + k as f32 * tile_w, origin.y), Vec2::new(tile_w, tile_h))
 }
@@ -9942,25 +9698,8 @@ impl eframe::App for App {
             self.toolbar(ui);
             ui.add_space(2.0);
         });
-        if self.show_strip {
-            let r = egui::Panel::bottom("strip")
-                .resizable(true)
-                .default_size(self.strip_height)
-                .size_range(STRIP_MIN_H..=STRIP_MAX_H)
-                .frame(egui::Frame::new().fill(FILM_BASE).inner_margin(egui::Margin::symmetric(6, 0)))
-                .show(ui, |ui| self.strip_panel(ui));
-            self.strip_height = r.response.rect.height();
-            // Written once the drag has ended, not on every frame of it.
-            if (self.strip_height - self.strip_height_saved).abs() > 0.5
-                && !ctx.input(|i| i.pointer.any_down())
-            {
-                self.strip_height_saved = self.strip_height;
-                self.persist();
-            }
-        }
         // Fitted, the picture sits in the opening. Zoomed, it fills this
-        // room and Negative, Enlarger and Print lie on it. The strip is a
-        // panel of its own, outside this room.
+        // room and Negative, Enlarger and Print lie on it.
         let fill = ui.visuals().panel_fill;
         let docks = egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(fill))
@@ -9994,7 +9733,7 @@ impl eframe::App for App {
             self.request_loupe();
         }
         self.start_peak_tune(&ctx);
-        self.strip_keys(&ctx);
+        self.browse_keys(&ctx);
         self.finish_frame(&ctx);
     }
 }
@@ -10472,13 +10211,6 @@ fn pan_bounds(sheet: Vec2, opening: Rect, room: Rect) -> (Vec2, Vec2) {
 /// The sheet stays centred on the opening. Pan moves it inside [`pan_bounds`].
 fn sheet_rect(opening: Rect, pan: Vec2, size: Vec2) -> Rect {
     Rect::from_center_size(opening.center() + pan, size)
-}
-
-/// The strip closes on the release of a click on the picture, or on the
-/// release of a drag that started on the crosshair. It is not written down.
-/// Called only while a picture is up.
-fn strip_closes(show: bool, clicked_on_picture: bool, crosshair_released: bool) -> bool {
-    show && (clicked_on_picture || crosshair_released)
 }
 
 /// True when the rectangles share an interior. A shared edge is room, not a stack.
@@ -11615,8 +11347,8 @@ mod crop_drag_tests {
 
     #[test]
     fn the_room_is_measured_for_the_file_that_opens() {
-        // The strip knows the next file is 61 MP: that is the need, not the
-        // 24 MP picture on the stage. Without the strip's size the session's
+        // The folder listing knows the next file is 61 MP: that is the need, not the
+        // 24 MP picture on the stage. Without the sheet's size the session's
         // own stands in; without either there is nothing to go by.
         let small = develop_memory_of_size(6048, 4032);
         let big = opening_memory(Some((9504, 6336, false)), Some(small), false, false, false, false).unwrap();
@@ -11937,7 +11669,7 @@ mod crop_drag_tests {
 mod dock_tests {
     use super::{
         docks_cross, hold_magnification, opening_moved, pan_bounds, pan_limit, picture_is_fitted,
-        place_docks, sheet_rect, strip_closes, DOCK_MIN_H, ENLARGER_MIN_W, PANEL_GAP, PANEL_W,
+        place_docks, sheet_rect, DOCK_MIN_H, ENLARGER_MIN_W, PANEL_GAP, PANEL_W,
     };
     use egui::{Pos2, Rect, Vec2};
 
@@ -12013,14 +11745,6 @@ mod dock_tests {
         let open = [true; 3];
         assert!(place_docks(area(500.0, 700.0), open, 190.0).left.is_none());
         assert!(place_docks(area(1200.0, 700.0), open, 190.0).left.is_some());
-    }
-
-    #[test]
-    fn the_strip_closes_only_for_a_picture_click_or_the_crosshair() {
-        assert!(strip_closes(true, true, false));
-        assert!(strip_closes(true, false, true));
-        assert!(!strip_closes(true, false, false));
-        assert!(!strip_closes(false, true, true));
     }
 
     #[test]
@@ -12189,7 +11913,7 @@ mod straighten_tests {
 }
 
 #[cfg(test)]
-mod strip_tile_tests {
+mod visible_tile_tests {
     use super::visible_tiles;
 
     /// The frames a viewport meets: none, the start, a shared edge, the
@@ -12307,22 +12031,6 @@ mod settings_write_tests {
         assert!(!settings_due(true, true, false));
         assert!(!settings_due(true, true, true));
         assert!(!settings_due(true, false, false));
-    }
-
-    /// The film's bar takes height only while the frames are wider than
-    /// the window. A strip that fits keeps the full frame.
-    #[test]
-    fn the_film_bar_takes_height_only_while_the_frames_overflow() {
-        use super::film_frame;
-        let view_h = 180.0;
-        let bar = 10.0;
-        let (w, h, up) = film_frame(1, 800.0, view_h, bar);
-        assert!(!up);
-        assert!((h - view_h).abs() < 0.1, "{h}");
-        let wide = film_frame(12, 800.0, view_h, bar);
-        assert!(wide.2);
-        assert!((wide.1 - (view_h - bar)).abs() < 0.1, "{}", wide.1);
-        assert!(wide.0 < w);
     }
 }
 

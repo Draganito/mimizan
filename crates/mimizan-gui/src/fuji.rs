@@ -1,7 +1,7 @@
-//! A Fuji X-Trans RAF in the strip and at open.
+//! A Fuji X-Trans RAF in the contact sheet and at open.
 //!
 //! The mosaic is not separated here. While no DNG sits beside the RAF the
-//! strip shows the camera's embedded JPEG. Opening the RAF writes that DNG,
+//! contact sheet shows the camera's embedded JPEG. Opening the RAF writes that DNG,
 //! with the highlights left as recorded, and the file that then opens is
 //! the DNG: three channels, the same preview as any other linear DNG. The
 //! demosaic is this program's own until Markesteijn is asked for. Asking
@@ -66,7 +66,7 @@ pub struct Head {
     pub height: usize,
     pub make: String,
     pub model: String,
-    /// Exposure from the RAF's head. The strip shows it while the tile is
+    /// Exposure from the RAF's head. The browser shows it while the tile is
     /// still the camera's JPEG.
     pub exposure: Exposure,
 }
@@ -444,7 +444,7 @@ pub fn place(path: &Path) -> Place {
 }
 
 /// The camera's JPEG in `raf`, shrunk so the long side is at most
-/// `long_edge`, as the strip's picture until the DNG exists.
+/// `long_edge`, as the contact sheet's picture until the DNG exists.
 pub fn camera_jpeg(raf: &Path, long_edge: usize) -> Result<Thumb, String> {
     let jpeg = embedded_jpeg(raf)?;
     jpeg_thumb(&jpeg, long_edge)

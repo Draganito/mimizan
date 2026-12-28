@@ -1,4 +1,4 @@
-//! The drives a Windows film strip can open.
+//! The drives the Windows contact sheet can open.
 //!
 //! The breadcrumb ends at the drive letter, so the letter itself lists the
 //! other letters. The query runs on a thread: a volume that does not answer

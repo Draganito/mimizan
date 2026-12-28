@@ -3,7 +3,7 @@
 //! a grey field, a tool in the hand is amber, an action is plain, and the
 //! one button that keeps something is filled. One of several is the
 //! filter strip's underline. The icons are drawn here: the fonts that
-//! come with egui have no crop, no brush and no film strip. The Print
+//! come with egui have no crop, no brush and no contact sheet. The Print
 //! window uses the same looks for what is the same kind of thing there.
 
 use crate::filter_strip::{self, filter_strip, Field};
@@ -49,7 +49,6 @@ const BAR: Color32 = Color32::from_gray(60);
 
 #[derive(Clone, Copy)]
 pub enum Icon {
-    FilmStrip,
     ContactSheet,
     /// A quarter turn, clockwise.
     Turn,
@@ -246,11 +245,6 @@ fn paint_icon(painter: &Painter, at: Pos2, icon: Icon, ink: Color32) {
             .collect()
     };
     match icon {
-        Icon::FilmStrip => {
-            line(&[(1.5, 2.5), (12.5, 2.5), (12.5, 11.5), (1.5, 11.5), (1.5, 2.5)]);
-            line(&[(4.5, 2.5), (4.5, 11.5)]);
-            line(&[(9.5, 2.5), (9.5, 11.5)]);
-        }
         Icon::ContactSheet => {
             for x in [1.0, 8.5] {
                 for y in [1.0, 8.5] {
@@ -399,7 +393,6 @@ mod tests {
             assert!(said > 4.0 && (drawn.width() - said).abs() < 1.0 && (drawn.height() - 18.0).abs() < 1.0);
             // Every icon, in every look that carries one.
             for icon in [
-                Icon::FilmStrip,
                 Icon::ContactSheet,
                 Icon::Turn,
                 Icon::Crop,

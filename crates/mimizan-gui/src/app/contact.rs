@@ -1,4 +1,4 @@
-//! The contact sheet is another view of the open folder, not a catalogue.
+//! The contact sheet browses the open folder, not a catalogue.
 //! No editor shortcut or click on a frame develops a file behind the sheet.
 mod batch;
 mod compare;
@@ -12,6 +12,16 @@ use crate::paper_strip::AMBER;
 use egui::Key;
 use selection::Selection;
 use sheet_index::{Filter, Medium, SheetIndex};
+
+/// B remains a shortcut for browsing. A held key must not switch back
+/// as soon as the other view takes over the keyboard.
+pub(super) fn sheet_shortcut(input: &egui::InputState) -> bool {
+    input.events.iter().any(|event| {
+        matches!(event, egui::Event::Key {
+            key: Key::G | Key::B, pressed: true, repeat: false, modifiers, ..
+        } if modifiers.is_none())
+    })
+}
 
 #[derive(Clone, Copy, Debug)]
 enum Action {
@@ -39,6 +49,7 @@ pub(super) struct Sheet {
     by_rating: bool,
     reset_scroll: bool,
     reveal: Option<usize>,
+    pub(super) reveal_current: bool,
     action: Option<Action>,
     note: String,
     batch: batch::State,
@@ -173,7 +184,7 @@ impl Sheet {
             }
             toolbar::sep(ui);
             ui.toggle_value(&mut self.by_rating, "Top rated")
-                .on_hover_text("Sort by rating, then the strip's order");
+                .on_hover_text("Sort by rating, then folder order");
             ui.toggle_value(&mut self.reverse, "Reverse").on_hover_text("Reverse the order of the sheet");
             toolbar::sep(ui);
             ui.toggle_value(&mut self.prints, "Print previews")
@@ -365,7 +376,7 @@ impl Sheet {
             if i.modifiers.is_none() {
                 if i.key_pressed(Key::Escape) && self.selection.has_selection() {
                     self.selection.clear();
-                } else if i.key_pressed(Key::Escape) || i.key_pressed(Key::G) {
+                } else if i.key_pressed(Key::Escape) {
                     self.action = Some(Action::Close);
                 } else if i.key_pressed(Key::Enter) && self.selection.len() == 1 {
                     self.action = Some(Action::Open);
@@ -407,6 +418,12 @@ impl Sheet {
 }
 
 impl App {
+    pub(super) fn show_sheet(&mut self) {
+        self.contact.open = true;
+        self.contact.reveal_current = true;
+        self.ctx.request_repaint();
+    }
+
     pub(super) fn can_browse_sheet(&self) -> bool {
         !self.question_open()
             && !self.dialog_is_open()
@@ -432,26 +449,32 @@ impl App {
             ui.spacing_mut().item_spacing = Vec2::new(4., 4.);
             ui.spacing_mut().interact_size.y = toolbar::FIELD_H;
             self.contact.header(ui);
-            ui.add_enabled_ui(self.can_browse_sheet(), |ui| self.strip_bar(ui));
+            ui.add_enabled_ui(self.can_browse_sheet(), |ui| self.folder_bar(ui));
             self.prepare_frames();
             self.contact_folders(ui);
+            let keys_free = !self.keys_are_taken(&ctx) && !self.list_open && !egui::Popup::is_any_open(&ctx);
+            // Returning to the darkroom is safe even before the first
+            // listing arrives. No other shortcut may use the old listing.
+            if keys_free && ctx.input(sheet_shortcut) {
+                self.contact.action = Some(Action::Close);
+            }
             if let Some(folder) = &self.folder {
                 order = self.contact.order(folder, &ctx);
+                if self.folder_list.is_none() && std::mem::take(&mut self.contact.reveal_current) {
+                    // OPEN is not a selection: never change batch targets.
+                    self.contact.reveal = order
+                        .iter()
+                        .position(|&i| self.current_path.as_ref() == Some(&folder.entries[i].path));
+                }
                 let copied = self.copied_look.as_ref().map(|(p, _)| p.as_path());
                 ui.add_enabled_ui(self.folder_list.is_none(), |ui| {
                     self.contact.controls(ui, folder, &order, copied)
                 });
-                if self.folder_list.is_none()
-                    && !self.keys_are_taken(&ctx)
-                    && !self.list_open
-                    && !egui::Popup::is_any_open(&ctx)
-                {
+                if self.folder_list.is_none() && keys_free && self.contact.action.is_none() {
                     let cols = self.contact.fitted_columns.max(1);
                     self.contact.keys(&ctx, folder, &order, cols);
                 }
-            } else if !self.keys_are_taken(&ctx)
-                && ctx.input(|i| i.key_pressed(Key::Escape) || i.key_pressed(Key::G))
-            {
+            } else if keys_free && ctx.input(|i| i.key_pressed(Key::Escape)) {
                 self.contact.action = Some(Action::Close);
             }
         });
@@ -556,7 +579,6 @@ impl App {
         self.contact.open = false;
         self.contact.proofs.pause(true);
         self.contact.index.invalidate();
-        self.scroll_to_selected = true;
         self.ctx.request_repaint();
     }
 }
