@@ -60,10 +60,11 @@ enum SheetSide {
     Height,
 }
 
-/// US darkroom paper, as a ratio. The long side follows the picture until
-/// the ratio is turned.
+/// Crop constraints. Fixed formats follow the picture's long side until turned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PaperFormat {
+    Free,
+    Film645,
     R4x5,
     R5x7,
     R8x10,
@@ -76,11 +77,21 @@ enum PaperFormat {
 }
 
 impl PaperFormat {
-    const ALL: [Self; 7] =
-        [Self::R4x5, Self::R5x7, Self::R8x10, Self::R11x14, Self::R16x20, Self::R20x24, Self::Square];
+    const FIXED: [Self; 8] = [
+        Self::Film645,
+        Self::R4x5,
+        Self::R5x7,
+        Self::R8x10,
+        Self::R11x14,
+        Self::R16x20,
+        Self::R20x24,
+        Self::Square,
+    ];
 
     fn label(self) -> &'static str {
         match self {
+            Self::Free => "Free",
+            Self::Film645 => "6×4.5",
             Self::R4x5 => "4×5",
             Self::R5x7 => "5×7",
             Self::R8x10 => "8×10",
@@ -96,6 +107,8 @@ impl PaperFormat {
     /// The same ratio written the other way. A square stays `1:1`.
     fn swapped(self) -> &'static str {
         match self {
+            Self::Free => "Free",
+            Self::Film645 => "4.5×6",
             Self::R4x5 => "5×4",
             Self::R5x7 => "7×5",
             Self::R8x10 => "10×8",
@@ -118,6 +131,7 @@ impl PaperFormat {
 
     fn parts(self) -> (u32, u32) {
         match self {
+            Self::Film645 => (4, 3),
             Self::R4x5 => (4, 5),
             Self::R5x7 => (5, 7),
             Self::R8x10 => (8, 10),
@@ -125,7 +139,7 @@ impl PaperFormat {
             Self::R16x20 => (16, 20),
             Self::R20x24 => (20, 24),
             Self::Square => (1, 1),
-            Self::Image => (1, 1),
+            Self::Image | Self::Free => (1, 1),
         }
     }
 
@@ -146,10 +160,13 @@ impl PaperFormat {
     }
 
     /// `turned` swaps the two sides, so a landscape frame can stand portrait.
-    /// The picture's own format uses the pixels it was given.
+    /// A fresh free crop starts with the whole picture, like Image.
     fn frame(self, img_w: u32, img_h: u32, turned: bool) -> (u32, u32) {
-        let (a, b) =
-            if self == Self::Image { (img_w.max(1), img_h.max(1)) } else { self.oriented(img_w, img_h) };
+        let (a, b) = if matches!(self, Self::Image | Self::Free) {
+            (img_w.max(1), img_h.max(1))
+        } else {
+            self.oriented(img_w, img_h)
+        };
         if turned && a != b {
             (b, a)
         } else {
@@ -168,7 +185,7 @@ impl PaperFormat {
             let (turned, gap) = ratio_turn(a, b, cw, ch);
             (f, turned, gap)
         };
-        let fits = Self::ALL.map(fit);
+        let fits = Self::FIXED.map(fit);
         let image = fit(Self::Image);
         let least = fits.iter().fold(image.2, |least, f| least.min(f.2));
         let whole = cw == img_w && ch == img_h;
@@ -180,7 +197,15 @@ impl PaperFormat {
         } else {
             closest().next().copied().unwrap_or(image)
         };
-        (format, turned)
+        // Recipes store pixels, not the menu choice. Allow one pixel of
+        // rounding (or 0.05% on a large scan), but don't snap an arbitrary
+        // crop to the nearest paper on the next drag.
+        let (a, b) = format.frame(img_w, img_h, turned);
+        if current == Self::Free || (least.num > u128::from(a.max(b)) && least.num * 4000 > least.den) {
+            (Self::Free, false)
+        } else {
+            (format, turned)
+        }
     }
 }
 
@@ -273,6 +298,10 @@ fn picture_terms(w: u32, h: u32) -> (u32, u32) {
 enum CropHit {
     Move,
     Corner(CropCorner),
+    Left,
+    Right,
+    Top,
+    Bottom,
 }
 
 /// Which file the save dialog is about to write.
@@ -2866,8 +2895,21 @@ impl App {
         if old.0 == 0 || old.1 == 0 || new.0 == 0 || new.1 == 0 {
             return;
         }
-        let aspect = self.crop_format.frame(new.0, new.1, self.crop_turned);
-        self.crop_draft = scaled_draft(self.crop_draft, old, new, aspect);
+        self.crop_draft = if self.crop_format == PaperFormat::Free {
+            let c = self.crop_draft;
+            let scale =
+                |v: u32, from: u32, to: u32| (f64::from(v) * f64::from(to) / f64::from(from)).round() as u32;
+            CropRect {
+                x: scale(c.x, old.0, new.0),
+                y: scale(c.y, old.1, new.1),
+                w: scale(c.w, old.0, new.0),
+                h: scale(c.h, old.1, new.1),
+            }
+            .sanitized(new.0, new.1)
+        } else {
+            let aspect = self.crop_format.frame(new.0, new.1, self.crop_turned);
+            scaled_draft(self.crop_draft, old, new, aspect)
+        };
         self.crop_drag = None;
         self.loupe_key = None;
         self.loupe_tex = None;
@@ -2929,20 +2971,21 @@ impl App {
         let (px, py) = image_pos(ptr, rect, uw, uh);
         let px_per_pt = uw as f32 / rect.width();
         let (corner_slop, edge_slop) = (10.0 * px_per_pt, 8.0 * px_per_pt);
+        let free = self.crop_format == PaperFormat::Free;
         if down_on && ui.input(|i| i.pointer.primary_pressed()) {
             let at = ui.input(|i| i.pointer.press_origin()).unwrap_or(ptr);
             let (sx, sy) = image_pos(at, rect, uw, uh);
-            if let Some(hit) = hit_crop(sx, sy, shown, corner_slop, edge_slop) {
+            if let Some(hit) = hit_crop(sx, sy, shown, corner_slop, edge_slop, free) {
                 self.crop_drag = Some(CropDrag { hit, origin: shown, start_x: sx, start_y: sy });
             }
         }
         if let Some(drag) = self.crop_drag {
-            let (aw, ah) = self.crop_format.frame(uw, uh, self.crop_turned);
+            let aspect = (!free).then(|| self.crop_format.frame(uw, uh, self.crop_turned));
             let dx = (px - drag.start_x).round() as i32;
             let dy = (py - drag.start_y).round() as i32;
-            self.store_turned(moved_crop(drag.origin, drag.hit, dx, dy, uw, uh, (aw, ah)));
+            self.store_turned(moved_crop(drag.origin, drag.hit, dx, dy, uw, uh, aspect));
             ui.ctx().set_cursor_icon(crop_cursor(drag.hit, true));
-        } else if let Some(hit) = hit_crop(px, py, shown, corner_slop, edge_slop) {
+        } else if let Some(hit) = hit_crop(px, py, shown, corner_slop, edge_slop, free) {
             response.clone().on_hover_cursor(crop_cursor(hit, false));
         }
     }
@@ -3026,6 +3069,11 @@ impl App {
         painter.rect_stroke(frame, 0.0, egui::Stroke::new(2.0, orange), egui::StrokeKind::Inside);
         for p in [frame.left_top(), frame.right_top(), frame.right_bottom(), frame.left_bottom()] {
             painter.rect_filled(Rect::from_center_size(p, Vec2::splat(12.0)), 1.0, orange);
+        }
+        if self.crop_format == PaperFormat::Free {
+            for p in [frame.left_center(), frame.right_center(), frame.center_top(), frame.center_bottom()] {
+                painter.rect_filled(Rect::from_center_size(p, Vec2::splat(10.0)), 1.0, orange);
+            }
         }
     }
 
@@ -5560,11 +5608,11 @@ impl App {
         toolbar::caption(ui, "Sheet");
         egui::ComboBox::from_id_salt("crop_format")
             .width(framed_combo_width(ui))
-            .height(280.0)
+            .height(340.0)
             .selected_text(self.frame_label(self.crop_format, self.crop_turned))
             .show_ui(ui, |ui| self.crop_format_table(ui))
             .response
-            .on_hover_text("The sheet, and which way it stands.");
+            .on_hover_text("Choose a format, or Free to drag each edge independently.");
         toolbar::sep(ui);
         // The straighten: a line drawn on the picture, or a number. The
         // frame is the largest rectangle of the negative's proportion that
@@ -5743,21 +5791,30 @@ impl App {
 
     /// A sheet by its name. Papers keep theirs; the picture is read from its pixels.
     fn frame_label(&self, format: PaperFormat, turned: bool) -> String {
+        let (w, h) = self.export_size();
+        if format == PaperFormat::Film645 {
+            return format.framed(turned ^ (w < h)).to_owned();
+        }
         if format != PaperFormat::Image {
             return format.framed(turned).to_owned();
         }
-        let (w, h) = self.export_size();
         let (a, b) = if turned { (h, w) } else { (w, h) };
         let (a, b) = picture_terms(a as u32, b as u32);
         format!("{a}:{b}")
     }
 
     /// Two columns: the written ratio, and the same ratio the other way.
-    /// The first row is the picture itself. The square is one cell across both.
+    /// Free and square span both columns.
     fn crop_format_table(&mut self, ui: &mut egui::Ui) {
         let cell = frame_side_button_width(ui);
         let gap = 4.0;
         ui.set_min_width(cell * 2.0 + gap);
+        if frame_cell(ui, "Free", self.crop_format == PaperFormat::Free, cell * 2.0 + gap)
+            .on_hover_text("Drag any edge or corner. Drag inside to move the crop.")
+            .clicked()
+        {
+            self.choose_frame(PaperFormat::Free, false);
+        }
         let (pw, ph) = self.export_size();
         let picture = (pw > 0 && ph > 0).then(|| {
             let (a, b) = picture_terms(pw as u32, ph as u32);
@@ -5777,12 +5834,13 @@ impl App {
                 self.frame_side_cell(ui, PaperFormat::Image, true, cell, across, Some(hint));
                 ui.end_row();
             }
-            for format in PaperFormat::ALL {
+            for format in PaperFormat::FIXED {
                 if format == PaperFormat::Square {
                     continue;
                 }
-                self.frame_side_cell(ui, format, false, cell, format.framed(false), None);
-                self.frame_side_cell(ui, format, true, cell, format.framed(true), None);
+                let hint = (format == PaperFormat::Film645).then_some("6×4.5 film (4:3)");
+                self.frame_side_cell(ui, format, false, cell, &self.frame_label(format, false), hint);
+                self.frame_side_cell(ui, format, true, cell, &self.frame_label(format, true), hint);
                 ui.end_row();
             }
         });
@@ -5823,7 +5881,9 @@ impl App {
         }
         self.crop_format = format;
         self.crop_turned = turned;
-        self.reinscribe();
+        if format != PaperFormat::Free {
+            self.reinscribe();
+        }
     }
 
     /// The way back, laid from the right edge inwards: the reset stands
@@ -8532,10 +8592,8 @@ fn brush_label(painter: &egui::Painter, p: Pos2, txt: &str, ink: Color32, size: 
     painter.galley(pos, galley, ink);
 }
 
-/// `corner` and `edge` are half-widths in image pixels. Corners win. Anywhere
-/// else inside the frame, including the stroke, moves the window. Outside it
-/// the picture pans.
-fn hit_crop(px: f32, py: f32, r: CropRect, corner: f32, edge: f32) -> Option<CropHit> {
+/// Corners win. Only free crops have independent edge handles.
+fn hit_crop(px: f32, py: f32, r: CropRect, corner: f32, edge: f32, free: bool) -> Option<CropHit> {
     let (x, y, w, h) = (r.x as f32, r.y as f32, r.w as f32, r.h as f32);
     let corners = [
         (x, y, CropCorner::Nw),
@@ -8549,11 +8607,22 @@ fn hit_crop(px: f32, py: f32, r: CropRect, corner: f32, edge: f32) -> Option<Cro
         }
     }
     let inside = px >= x - edge && px <= x + w + edge && py >= y - edge && py <= y + h + edge;
-    if inside {
-        Some(CropHit::Move)
-    } else {
-        None
+    if !inside {
+        return None;
     }
+    if free {
+        for (distance, hit) in [
+            (px - x, CropHit::Left),
+            (px - x - w, CropHit::Right),
+            (py - y, CropHit::Top),
+            (py - y - h, CropHit::Bottom),
+        ] {
+            if distance.abs() <= edge {
+                return Some(hit);
+            }
+        }
+    }
+    Some(CropHit::Move)
 }
 
 fn corner_xy(r: CropRect, corner: CropCorner) -> (i32, i32) {
@@ -8612,15 +8681,33 @@ fn moved_crop(
     dy: i32,
     img_w: u32,
     img_h: u32,
-    aspect: (u32, u32),
+    aspect: Option<(u32, u32)>,
 ) -> CropRect {
-    match hit {
-        CropHit::Move => origin.shift(dx, dy, img_w, img_h),
-        CropHit::Corner(c) => {
-            let (cx, cy) = corner_xy(origin, c);
-            origin.scale_corner(c, (cx + dx, cy + dy), img_w, img_h, aspect)
-        }
+    if hit == CropHit::Move {
+        return origin.shift(dx, dy, img_w, img_h);
     }
+    if let (CropHit::Corner(c), Some(ratio)) = (hit, aspect) {
+        let (cx, cy) = corner_xy(origin, c);
+        return origin.scale_corner(c, (cx + dx, cy + dy), img_w, img_h, ratio);
+    }
+    // Move only the grabbed sides. Never force a crop already smaller
+    // than the normal eight-pixel minimum to grow on a press.
+    use CropCorner::{Ne, Nw, Se, Sw};
+    use CropHit::{Bottom, Corner, Left, Right, Top};
+    let (mut x, mut y) = (origin.x, origin.y);
+    let (mut right, mut bottom) = (x + origin.w, y + origin.h);
+    let (min_w, min_h) = (origin.w.min(8), origin.h.min(8));
+    match hit {
+        Left | Corner(Nw | Sw) => x = x.saturating_add_signed(dx).min(right - min_w),
+        Right | Corner(Ne | Se) => right = right.saturating_add_signed(dx).clamp(x + min_w, img_w),
+        _ => {}
+    }
+    match hit {
+        Top | Corner(Nw | Ne) => y = y.saturating_add_signed(dy).min(bottom - min_h),
+        Bottom | Corner(Sw | Se) => bottom = bottom.saturating_add_signed(dy).clamp(y + min_h, img_h),
+        _ => {}
+    }
+    CropRect { x, y, w: right - x, h: bottom - y }
 }
 
 fn crop_cursor(hit: CropHit, dragging: bool) -> CursorIcon {
@@ -8634,6 +8721,8 @@ fn crop_cursor(hit: CropHit, dragging: bool) -> CursorIcon {
         }
         CropHit::Corner(CropCorner::Nw | CropCorner::Se) => CursorIcon::ResizeNwSe,
         CropHit::Corner(CropCorner::Ne | CropCorner::Sw) => CursorIcon::ResizeNeSw,
+        CropHit::Left | CropHit::Right => CursorIcon::ResizeHorizontal,
+        CropHit::Top | CropHit::Bottom => CursorIcon::ResizeVertical,
     }
 }
 
@@ -8824,7 +8913,7 @@ fn folder_crumbs(
 /// The widest of `8×10` and `10×8`, in the button font.
 fn widest_frame_text(ui: &egui::Ui) -> f32 {
     let font = egui::TextStyle::Button.resolve(ui.style());
-    PaperFormat::ALL
+    PaperFormat::FIXED
         .into_iter()
         .flat_map(|format| [format.label(), format.swapped()])
         .map(|label| ui.painter().layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE).size().x)
@@ -11514,30 +11603,61 @@ mod crop_drag_tests {
             CropHit::Corner(CropCorner::Sw),
         ];
         for hit in hits {
-            assert_eq!(moved_crop(origin, hit, 0, 0, 100, 100, (10, 8)), origin);
+            assert_eq!(moved_crop(origin, hit, 0, 0, 100, 100, Some((10, 8))), origin);
+            assert_eq!(moved_crop(origin, hit, 0, 0, 100, 100, None), origin);
         }
     }
 
     #[test]
     fn the_frame_follows_the_pointer() {
         let origin = CropRect { x: 10, y: 12, w: 40, h: 32 };
-        let next = moved_crop(origin, CropHit::Move, 5, -3, 100, 100, (10, 8));
+        let next = moved_crop(origin, CropHit::Move, 5, -3, 100, 100, Some((10, 8)));
         assert_eq!(next, CropRect { x: 15, y: 9, w: 40, h: 32 });
     }
 
     #[test]
     fn inside_the_frame_moves_it_and_outside_pans() {
         let r = CropRect { x: 10, y: 20, w: 40, h: 30 };
-        assert_eq!(hit_crop(30.0, 35.0, r, 4.0, 3.0), Some(CropHit::Move));
-        assert_eq!(hit_crop(8.0, 35.0, r, 4.0, 3.0), Some(CropHit::Move));
-        assert_eq!(hit_crop(0.0, 0.0, r, 4.0, 3.0), None);
-        assert_eq!(hit_crop(10.0, 20.0, r, 4.0, 3.0), Some(CropHit::Corner(CropCorner::Nw)));
+        for free in [false, true] {
+            assert_eq!(hit_crop(30.0, 35.0, r, 4.0, 3.0, free), Some(CropHit::Move));
+            assert_eq!(hit_crop(0.0, 0.0, r, 4.0, 3.0, free), None);
+            assert_eq!(hit_crop(10.0, 20.0, r, 4.0, 3.0, free), Some(CropHit::Corner(CropCorner::Nw)));
+        }
+        assert_eq!(hit_crop(8.0, 35.0, r, 4.0, 3.0, false), Some(CropHit::Move));
+    }
+
+    #[test]
+    fn free_crop_moves_only_the_grabbed_sides_and_cannot_flip_or_escape() {
+        let r = CropRect { x: 10, y: 20, w: 40, h: 30 };
+        for (x, y, hit, expected) in [
+            (8., 35., CropHit::Left, CropRect { x: 15, w: 35, ..r }),
+            (50., 35., CropHit::Right, CropRect { w: 45, ..r }),
+            (30., 21., CropHit::Top, CropRect { y: 17, h: 33, ..r }),
+            (30., 50., CropHit::Bottom, CropRect { h: 27, ..r }),
+            (50., 20., CropHit::Corner(CropCorner::Ne), CropRect { y: 17, w: 45, h: 33, ..r }),
+        ] {
+            assert_eq!(hit_crop(x, y, r, 4., 3., true), Some(hit));
+            assert_eq!(moved_crop(r, hit, 5, -3, 100, 100, None), expected);
+        }
+        let hit = CropHit::Corner(CropCorner::Sw);
+        assert_eq!(moved_crop(r, hit, -120, 110, 100, 100, None), CropRect { x: 0, y: 20, w: 50, h: 80 });
+        assert_eq!(moved_crop(r, hit, 120, -110, 100, 100, None), CropRect { x: 42, y: 20, w: 8, h: 8 });
+    }
+
+    #[test]
+    fn film_645_is_four_by_three_and_unmatched_recipes_reopen_free() {
+        let f = PaperFormat::Film645;
+        assert_eq!(f.frame(6000, 4000, false), (4, 3));
+        assert_eq!(f.frame(4000, 6000, false), (3, 4));
+        assert_eq!(f.frame(4000, 6000, true), (4, 3));
+        assert_eq!(PaperFormat::match_window(6000, 4000, 4000, 3000, PaperFormat::Image), (f, false));
+        assert_eq!(PaperFormat::match_window(6000, 4000, 4100, 3000, f), (PaperFormat::Free, false));
     }
 
     #[test]
     fn a_corner_follows_the_movement() {
         let origin = CropRect::inscribed(100, 100, 10, 8);
-        let next = moved_crop(origin, CropHit::Corner(CropCorner::Se), -20, -16, 100, 100, (10, 8));
+        let next = moved_crop(origin, CropHit::Corner(CropCorner::Se), -20, -16, 100, 100, Some((10, 8)));
         assert_eq!(next.x, origin.x);
         assert_eq!(next.y, origin.y);
         assert_eq!(next.w, origin.w - 20);

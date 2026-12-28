@@ -262,6 +262,34 @@ fn with_negative() -> App {
 }
 
 #[test]
+fn free_crop_keeps_the_draft_and_round_trips_through_rotation_and_print() {
+    for turn in 0..4 {
+        let mut app = with_negative();
+        app.edit.recipe.quarter_turns = turn;
+        app.arm_crop();
+        app.choose_frame(PaperFormat::Film645, false);
+        let (film, w, h) = app.turned_window().unwrap();
+        assert_eq!(film.w.max(film.h) * 3, film.w.min(film.h) * 4);
+        app.choose_frame(PaperFormat::Free, false);
+        assert_eq!(app.turned_window().unwrap().0, film);
+        let adjusted = moved_crop(film, CropHit::Left, 3, 6, w, h, None);
+        app.store_turned(adjusted);
+        assert_eq!(app.turned_window().unwrap().0, adjusted);
+        app.apply_crop();
+        assert_eq!(app.print_recipe().crop, Some(adjusted));
+        app.arm_crop();
+        assert_eq!(app.crop_format, PaperFormat::Free);
+        assert_eq!(app.turned_window().unwrap().0, adjusted);
+        app.set_draft_angle(8.0);
+        let (straight, sw, sh) = app.turned_window().unwrap();
+        assert!((straight.w as f64 - adjusted.w as f64 * sw as f64 / w as f64).abs() <= 0.5);
+        assert!((straight.h as f64 - adjusted.h as f64 * sh as f64 / h as f64).abs() <= 0.5);
+        app.close_crop();
+        assert_eq!(app.print_recipe().crop, Some(adjusted));
+    }
+}
+
+#[test]
 fn a_late_preview_cannot_restore_a_picture_released_for_a_failed_open() {
     let mut app = with_negative();
     let ctx = app.ctx.clone();
