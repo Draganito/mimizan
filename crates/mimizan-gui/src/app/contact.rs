@@ -408,10 +408,7 @@ impl Sheet {
 
 impl App {
     pub(super) fn can_browse_sheet(&self) -> bool {
-        !self.question_open()
-            && !self.dialog_is_open()
-            && !self.heavy.writing()
-            && self.export_waiting.is_none()
+        !self.question_open() && !self.heavy.writing() && self.export_waiting.is_none()
     }
 
     pub(super) fn contact_sheet(&mut self, ui: &mut egui::Ui) {

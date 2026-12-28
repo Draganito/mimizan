@@ -3999,6 +3999,7 @@ impl App {
         self.pending_leave.is_some()
             || self.pending_replace.is_some()
             || self.dialog_up
+            || self.dialog_is_open()
             || self.unlock.open()
             || self.contact.modal()
     }
@@ -4976,7 +4977,7 @@ impl App {
                 self.hold_grant(&p);
                 self.set_folder(&p);
                 self.show_strip = true;
-            } else if self.busy.is_none() && !self.question_open() && !self.dialog_is_open() {
+            } else if self.busy.is_none() && !self.question_open() {
                 // Not behind a question or the save dialog: the answer
                 // would then be about this file, and the export under the
                 // name offered for the one before.
@@ -5292,7 +5293,7 @@ impl App {
     fn handle_dialog(&mut self, ctx: &egui::Context) {
         // Read before the update: the dialog closes in the frame its name
         // is entered, and that Enter is still not one for the picture.
-        self.dialog_up = matches!(self.dialog.state(), DialogState::Open);
+        self.dialog_up = self.dialog_is_open();
         self.dialog.update(ctx);
         let Some(path) = self.dialog.take_picked() else { return };
         self.export_to(path, false);

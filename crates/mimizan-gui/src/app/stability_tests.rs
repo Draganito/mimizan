@@ -70,6 +70,34 @@ fn a_shared_recipe_warning_waits_for_the_opened_files_folder() {
     assert!(!app.shared_recipe_owed);
 }
 
+#[test]
+fn the_save_dialog_owns_the_arrow_key_even_on_its_opening_frame() {
+    let mut app = with_negative();
+    let ctx = app.ctx.clone();
+    let dir = worker::Scratch::new(&std::env::temp_dir()).unwrap();
+    std::fs::write(dir.0.join("next.nef"), []).unwrap();
+    app.folder = Some(Folder::scan(&dir.0, app.sort, 1).unwrap());
+    app.current_path = app.developed_path().map(Path::to_owned);
+    app.recipe_baseline = app.recipe_for_file();
+    let mut input = egui::RawInput::default();
+    input.events.push(egui::Event::Key {
+        key: egui::Key::ArrowRight,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    let _ = ctx.run_ui(input, |_| {
+        app.handle_dialog(&ctx);
+        app.dialog.config_mut().initial_directory = dir.0.clone();
+        app.dialog.save_file();
+        assert!(app.dialog_is_open() && !app.dialog_up);
+        app.strip_keys(&ctx);
+        assert_eq!(app.current_path.as_deref(), app.developed_path());
+        assert!(app.busy.is_none() && app.pending_leave.is_none());
+    });
+}
+
 fn with_negative() -> App {
     let mut app = window();
     app.session = Some(Arc::new(worker::grey_session()));
