@@ -189,12 +189,122 @@ fn the_darkroom_cannot_open_an_old_frame_while_a_folder_is_being_read() {
     assert_eq!(app.current_path.as_ref(), Some(&first));
 }
 
+#[test]
+fn a_shared_recipe_warning_waits_for_the_opened_files_folder() {
+    let mut app = window();
+    let ctx = app.ctx.clone();
+    let old = worker::Scratch::new(&std::env::temp_dir()).unwrap();
+    let new = worker::Scratch::new(&std::env::temp_dir()).unwrap();
+    std::fs::write(old.0.join("grey.cr2"), []).unwrap();
+    std::fs::write(new.0.join("grey.cr3"), []).unwrap();
+    let mut session = worker::grey_session();
+    session.path = new.0.join("grey.nef");
+    std::fs::write(&session.path, []).unwrap();
+    app.folder = Some(Folder::scan(&old.0, app.sort, 1).unwrap());
+    app.folder_generation = 2;
+    app.folder_asked = Some(new.0.clone());
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.folder_list = Some(rx);
+    app.current_path = Some(session.path.clone());
+    app.held_open = Some(Event::Opened(Arc::new(session)));
+    app.handle_events(&ctx);
+    assert!(!app.log.iter().any(|s| s.contains("share one recipe")), "{:?}", app.log);
+
+    tx.send(browser::Listed {
+        generation: 2,
+        asked: new.0.clone(),
+        path: new.0.clone(),
+        result: Folder::scan(&new.0, app.sort, 2),
+    })
+    .unwrap();
+    app.handle_events(&ctx);
+    let warnings: Vec<_> = app.log.iter().filter(|s| s.contains("share one recipe")).collect();
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].contains("grey.cr3"));
+    assert!(!app.shared_recipe_owed);
+}
+
+#[test]
+fn the_save_dialog_owns_the_arrow_key_even_on_its_opening_frame() {
+    let mut app = with_negative();
+    let ctx = app.ctx.clone();
+    let dir = worker::Scratch::new(&std::env::temp_dir()).unwrap();
+    std::fs::write(dir.0.join("next.nef"), []).unwrap();
+    app.folder = Some(Folder::scan(&dir.0, app.sort, 1).unwrap());
+    app.current_path = app.developed_path().map(Path::to_owned);
+    app.recipe_baseline = app.recipe_for_file();
+    let mut input = egui::RawInput::default();
+    input.events.push(egui::Event::Key {
+        key: egui::Key::ArrowRight,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    let mut output = ctx.run_ui(input, |_| {
+        app.handle_dialog(&ctx);
+        app.dialog.config_mut().initial_directory = dir.0.clone();
+        app.dialog.save_file();
+        assert!(app.dialog_is_open() && !app.dialog_up);
+        app.browse_keys(&ctx);
+        assert_eq!(app.current_path.as_deref(), app.developed_path());
+        assert!(app.busy.is_none() && app.pending_leave.is_none());
+    });
+    output.textures_delta.clear();
+}
+
 fn with_negative() -> App {
     let mut app = window();
     app.session = Some(Arc::new(worker::grey_session()));
     app.reset(true);
     app.note_peak_source();
     app
+}
+
+#[test]
+fn a_late_preview_cannot_restore_a_picture_released_for_a_failed_open() {
+    let mut app = with_negative();
+    let ctx = app.ctx.clone();
+    app.request_preview_if_needed();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let late = loop {
+        assert!(std::time::Instant::now() < deadline);
+        if let Some(r) = app.preview.poll().into_iter().find(|r| r.image.is_some()) {
+            break r;
+        }
+        std::thread::yield_now();
+    };
+    app.current_path = Some("next.nef".into());
+    app.release_session("for another negative".into());
+    app.picture_gone_if_released();
+    app.accept_preview(&ctx, late);
+    assert!(app.session.is_none() && app.texture.is_none() && app.shown_picture.is_none());
+}
+
+#[test]
+fn a_late_print_box_cannot_land_on_a_new_negative() {
+    let mut app = with_negative();
+    let ctx = app.ctx.clone();
+    app.shown_picture = app.shared_picture();
+    app.ensure_loupe_point();
+    app.loupe_px = 64;
+    app.request_loupe();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let late = loop {
+        assert!(std::time::Instant::now() < deadline);
+        if let Some(r) = app.loupe.poll() {
+            break r;
+        }
+        std::thread::yield_now();
+    };
+    assert!(!late.image.gray.is_empty());
+    let mut next = worker::grey_session();
+    next.path = "next.nef".into();
+    app.current_path = Some(next.path.clone());
+    app.held_open = Some(Event::Opened(Arc::new(next)));
+    app.handle_events(&ctx);
+    app.accept_loupe(&ctx, late);
+    assert!(app.loupe_tex.is_none() && app.held_loupe.is_none());
 }
 
 #[test]
