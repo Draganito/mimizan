@@ -2,11 +2,10 @@
 #
 # Result (always under dist/, not committed):
 #   dist/mimizan-<version>-x86_64-windows.zip
-#     mimizan.exe, mimizan-gui.exe, mimizan-compare.exe, cameras/, look/, README, license,
+#     mimizan.exe, mimizan-gui.exe, cameras/, look/, README, license,
 #     third-party/
 #   dist/mimizan-<version>-x64.msixupload
-#     the Store package (make_msix.ps1), which does not carry the loupe
-#     and is built again without the demosaics of others
+#     the Store package (make_msix.ps1), built again without the demosaics of others
 # The programs carry the Visual C++ runtime. mimizan-gui.exe opens no console.
 #
 # Usage:  dist/make_release.ps1 [-SkipBuild]
@@ -21,20 +20,19 @@ $ProjectDir = Split-Path -Parent $PSScriptRoot
 $TargetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $ProjectDir "target" }
 $Cli = Join-Path $TargetDir "dist\mimizan.exe"
 $Gui = Join-Path $TargetDir "dist\mimizan-gui.exe"
-$Compare = Join-Path $TargetDir "dist\mimizan-compare.exe"
 
 if (-not $SkipBuild) {
     Write-Host "==> cargo build --profile dist"
     Push-Location $ProjectDir
     try {
-        cargo build --profile dist -p mimizan-cli -p mimizan-gui -p mimizan-compare
+        cargo build --profile dist -p mimizan-cli -p mimizan-gui
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     } finally {
         Pop-Location
     }
 }
 
-foreach ($binary in @($Cli, $Gui, $Compare)) {
+foreach ($binary in @($Cli, $Gui)) {
     if (-not (Test-Path -LiteralPath $binary)) {
         throw "ERROR: $binary missing"
     }
@@ -42,7 +40,6 @@ foreach ($binary in @($Cli, $Gui, $Compare)) {
 }
 & "$PSScriptRoot\check_windows_exe.ps1" -Path $Cli -Kind console
 & "$PSScriptRoot\check_windows_exe.ps1" -Path $Gui -Kind gui
-& "$PSScriptRoot\check_windows_exe.ps1" -Path $Compare -Kind gui
 # The download carries the demosaics of others. A window built for the
 # Store package does not, and is not packed here.
 & "$PSScriptRoot\check_ports.ps1" -Path $Gui -Ports with
@@ -63,7 +60,7 @@ $Name = "mimizan-$Version-x86_64-windows"
 $Stage = Join-Path ([System.IO.Path]::GetTempPath()) ("mimizan-" + [guid]::NewGuid().ToString("n"))
 $Root = Join-Path $Stage $Name
 New-Item -ItemType Directory -Path $Root -Force | Out-Null
-Copy-Item -LiteralPath $Cli, $Gui, $Compare -Destination $Root
+Copy-Item -LiteralPath $Cli, $Gui -Destination $Root
 Copy-Item -LiteralPath (Join-Path $ProjectDir "cameras") -Destination $Root -Recurse
 Copy-Item -LiteralPath (Join-Path $ProjectDir "look") -Destination $Root -Recurse
 foreach ($doc in @("README.md", "LICENSE")) {
