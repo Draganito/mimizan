@@ -9,6 +9,8 @@ The name comes from the beach where I had the idea. I’m an analog photographer
 **[From RAW to Print](docs/Mimizan-Lab-Handbook-EN.pdf)** — Illustrated beginner’s handbook (English · PDF, 20 pages)<br>
 **[Vom RAW zum Abzug](docs/Mimizan-Lab-Handbuch-DE.pdf)** — Bebildertes Handbuch für Einsteiger (Deutsch · PDF, 20 Seiten)
 
+In the new desktop layout, **the contact sheet replaces the film strip**. Press **G** to open it. This also works in [0.99.43](https://github.com/Draganito/mimizan/releases/tag/v0.99.43), where the strip is still visible.
+
 > [!NOTE]
 > **Mimizan Lab now has all the tools I wanted in my darkroom.** From here on, I’m concentrating on making them faster and more reliable, and on fixing bugs.
 >
@@ -20,7 +22,9 @@ The name comes from the beach where I had the idea. I’m an analog photographer
 
 ## The digital darkroom
 
-Open a RAW file and choose **Monochrome** for a black-and-white print or **Plate** for colour. Then I give you an enlarger.
+Drag a RAW file into the window to open it in the darkroom. To start with a whole roll, drop the folder instead. You’ll see the [contact sheet](#the-contact-sheet). Double-click the photograph you want to print.
+
+Choose **Monochrome** for a black-and-white print or **Plate** for colour. Then I give you an enlarger.
 
 Drag in the bar to make the print lighter or darker. Turn the mouse wheel over it to change the contrast. If you’ve printed in a darkroom, you’ll know those two controls as exposure time and paper grade.
 
@@ -65,7 +69,10 @@ In *Print*, set the size and resolution, choose the width of the white border an
 
 ## The contact sheet
 
-Choose *Contact sheet* at the top left of the darkroom or press **G**. You can also drop a folder on the window. Click once to select a frame, double-click to develop it, or press **G** again to return without opening another picture. **B** works like **G**. In the darkroom, **←** and **→** open neighbouring files in folder order.
+Click *Contact sheet* at the top left or press **G**. Click *Darkroom* or press **G** again to return to your print. **B** works like **G**.
+
+- **One click selects.** An orange outline marks each selected frame. Use the arrow keys to move the selection. The *OPEN* label stays on the photograph in the darkroom.
+- **Double-click to develop.** You can also select a single frame and press **Enter**. While *Opening…* is visible, the previous print is still on screen. In the darkroom, **←** and **→** open neighbouring files in folder order.
 
 Click a folder above the pictures to open it, or choose *Up one level* to go back to its parent. Click *Folders* to fold the row away. On Windows, click the drive letter or *Drives* to switch drives. On macOS, use *Open* to grant access to another folder. Folders are never selected or printed with the pictures. While a folder is being read, you can’t open a picture from the previous listing. If the read fails, you can use the previous folder again.
 
@@ -75,13 +82,18 @@ The counter at the bottom is for the frames on screen. *Previews ready* means th
 
 For these previews and the JPEG contact sheet, Mimizan groups sensor samples by colour before making the print, when there is enough resolution. This saves developing every pixel of the roll. The small prints can differ slightly in colour and fine detail from a full development. A tight crop, a small original or a picture with spotting uses the full development when needed. Use *Compare* to inspect detail: it and individual JPEG and TIFF exports still use the selected development method.
 
-![The contact sheet of a folder: fifteen frames with print previews, picks circled in red, stars under the pictures, and one frame selected.](docs/gui-contact-sheet.png)
+![Fifteen print previews. Three favourites are circled in red. The orange outline and OPEN label on 09 Shelter show it is both selected and open in the darkroom.](docs/gui-contact-sheet.png)
 
 - **Find.** Search by filename, camera, date or exposure. An amber dot means a recipe is saved. Film filters use the saved development settings rather than guessing from the RAW file.
 - **Mark.** Press **P** to circle a pick in red, **1–5** to give stars and **0** to clear them. Mimizan keeps these marks in its settings, separate from the recipes.
 - **Select.** Shift-click for a range, or Ctrl-click (Cmd-click on Mac) to add or remove a frame. **Ctrl+A** or **Cmd+A** selects only the current matches. While a filter is being checked, *pending* frames return to your selection only if they match. They aren’t printed, marked or edited while pending. *Clear* also clears pending selections.
-- **Compare.** Select two to four frames and choose *Compare* to zoom and move the prints together.
 - **Export.** Save the selection as individual JPEGs or TIFFs, or choose *Contact sheet · JPEG* for one sheet with filenames, in the order you see. The sheet is 2480 pixels wide at 300 dpi. With six frames across, each print fits in 374 × 374 pixels. Choose a subfolder and an optional prefix. Existing files are skipped.
+
+### Comparing prints
+
+To check focus on the same detail in several exposures, select **two to four** frames on the contact sheet and click *Compare*. Scroll to zoom and drag to move all the prints together. Double-click or choose *Fit* to see each print in full. Press **Esc** to return to the sheet.
+
+![Four prints in Compare: two views of the heath in colour and two black-and-white film scans.](docs/gui-compare-prints.jpg)
 
 ### Printing a whole roll
 
