@@ -20,7 +20,7 @@ film = "Filmnegativ   /   Seite 9"
 chapters = [
     "Die Dunkelkammer",
     "Das erste RAW öffnen",
-    "Filmstreifen und Kontaktbogen",
+    "Der Kontaktbogen",
     "Schwarzweiss entwickeln",
     "Farbe entwickeln",
     "Filmnegative digitalisieren",
@@ -52,22 +52,22 @@ title = "Das erste RAW öffnen"
 intro = "Ein RAW enthält die Messwerte der Kamera. Mimizan macht daraus ein sichtbares Bild."
 steps = [
     ["Die Dunkelkammer starten", "Öffne Mimizan Lab. Im entpackten Windows-Paket heisst das Programm mimizan-gui.exe, unter Linux mimizan-gui."],
-    ["Eine Aufnahme wählen", "Ziehe eine RAW-Datei aus dem Explorer oder Finder ins Fenster, etwa eine CR2, NEF, ARW oder DNG. Warte, bis dein Bild erscheint."],
-    ["Einen Ordner durchsehen", "Du kannst auch einen ganzen Ordner ins Fenster ziehen. Mit B öffnest du den Filmstreifen. Klicke dort einmal auf ein Bild."],
+    ["Eine Aufnahme öffnen", "Ziehe eine RAW-Datei ins Fenster, etwa eine CR2, NEF, ARW oder DNG. Sie öffnet sich in der Dunkelkammer. Mit den Pfeiltasten links und rechts blätterst du durch die Bilder."],
+    ["Einen Ordner durchsehen", "Ziehe einen Ordner ins Fenster oder starte Mimizan mit einem Ordner. Du siehst sofort den Kontaktbogen. Ein Doppelklick öffnet ein Bild zum Entwickeln."],
 ]
-frame = ["Orange", "Diese Aufnahme ist gerade geöffnet."]
-folder = ["Ordner", "Ein Klick öffnet den Unterordner."]
+frame = ["OPEN", "Dieses Bild ist in der Dunkelkammer geöffnet."]
+selection = ["Oranger Rahmen", "Dasselbe Bild ist jetzt auch ausgewählt."]
 question = "Was passiert mit meiner Datei?"
 answer = "Wenn Mimizan beim Wechseln nachfragt, bewahrt Save deine Bearbeitung auf. Neben dem RAW liegt dann zum Beispiel «01 Heath.recipe.json». Dieses Rezept merkt sich deine Einstellungen. Das Original bleibt unverändert. Mit Don’t save verwirfst du die noch nicht gespeicherten Änderungen."
 note = ["Rezept und Abzug sind zwei verschiedene Dinge", "Bewahre RAW und Rezept zusammen auf, auch beim Umziehen auf eine andere Festplatte. Zum Verschicken brauchst du ein Bild: Wähle dafür unter Print den JPEG-Export (Seite 15)."]
 
 [contact]
-title = "Vom Filmstreifen zum Kontaktbogen"
-intro = "Mit G siehst du den Ordner auf einen Blick. Mit G kommst du auch wieder zurück."
-caption = "Der orange Rahmen zeigt die Auswahl. «1 selected» bedeutet: Eine Aufnahme ist ausgewählt."
+title = "Bilder im Kontaktbogen auswählen"
+intro = "Wechsle die Ansicht oben links mit Contact sheet und Darkroom oder drücke G oder B."
+caption = "«1 selected»: Ein Bild ist orange umrahmt. OPEN bleibt bei der Aufnahme in der Dunkelkammer."
 steps = [
     ["Im Ordner blättern", "Klicke auf einen Ordner oder mit Up one level eine Ebene höher. Bei vielen Ordnern scrollst du über der Ordnerzeile seitwärts. Folders klappt die Zeile ein."],
-    ["Auswählen oder öffnen", "Ein Klick wählt aus, ein Doppelklick öffnet das Bild. Mit Shift und Klick wählst du eine Reihe, mit Strg und Klick einzelne Bilder dazu oder ab. Auf dem Mac nimmst du Cmd."],
+    ["Auswählen oder öffnen", "Ein Klick wählt das Bild aus. Mit Doppelklick oder Enter öffnest du es zum Entwickeln in der Dunkelkammer. Mit Shift und Klick wählst du eine Reihe, mit Strg und Klick einzelne Bilder dazu oder ab. Auf dem Mac nimmst du Cmd."],
     ["Zwei bis vier Aufnahmen vergleichen", "Wähle die Bilder und klicke auf Compare. Zoome mit dem Mausrad und ziehe den Ausschnitt auf eine wichtige Stelle. Die Bilder bewegen sich gemeinsam."],
 ]
 question = "Favorit oder Auswahl?"
@@ -228,7 +228,8 @@ title = "Die wichtigsten Tastenkürzel"
 intro = "Auf dem Mac verwendest du Cmd statt Strg. Shift ist die Umschalttaste."
 darkroom = "In der Dunkelkammer"
 darkroom_keys = [
-    ["B   /   G", "Filmstreifen einblenden oder Kontaktbogen öffnen"],
+    ["G   oder   B", "Zum Kontaktbogen wechseln"],
+    ["Pfeil links   /   rechts", "Vorheriges oder nächstes Bild öffnen"],
     ["1   /   2   /   3", "Negative, Enlarger oder Print ein- und ausblenden"],
     ["Tab   /   F1", "Alle Bereiche umschalten oder Kurzhilfe anzeigen"],
     ["P", "Monochrome und Plate wechseln, sofern verfügbar"],
@@ -246,7 +247,8 @@ tools_keys = [
 ]
 contact = "Im Kontaktbogen"
 contact_keys = [
-    ["G   /   Enter", "Zurück zur Dunkelkammer oder ein gewähltes Bild öffnen"],
+    ["G   oder   B", "Zurück zur Dunkelkammer"],
+    ["Enter", "Ausgewähltes Bild in der Dunkelkammer öffnen"],
     ["P   /   1 bis 5   /   0", "Favorit umschalten, Sterne setzen oder Sterne entfernen"],
     ["Strg+A   /   Esc", "Alle Treffer auswählen oder die Auswahl aufheben"],
     ["Strg + Mausrad", "Grösse der Miniaturen ändern"],
@@ -259,7 +261,7 @@ note = ["Eine Taste, zwei Bedeutungen", "P macht in der Dunkelkammer aus einem F
 title = "Wenn etwas nicht klappt"
 intro = "Prüfe zuerst, in welcher Ansicht du bist und welches Werkzeug gerade aktiv ist."
 question = "Wo bin ich?"
-caption = "Die obere Leiste der Dunkelkammer."
+caption = "In der Dunkelkammer zeigt dir Contact sheet die Bilder im Ordner."
 items = [
     ["Ich sehe keine Regler mehr.", "Im Kontaktbogen bringt G dich zurück. In der Dunkelkammer blendet Tab die drei Bereiche ein oder aus. Drücke 2 für den Vergrösserer, 3 für den Druck."],
     ["Meine Fuji-Datei heisst plötzlich DNG.", "Beim ersten Öffnen eines X-Trans-RAF rechnet Mimizan länger. Es speichert daneben ein verlustfreies 16-Bit-DNG. Ein erkanntes Paar erscheint nur einmal. Halte die Maus über das DNG, um den RAF-Namen zu sehen. Das Original bleibt erhalten."],

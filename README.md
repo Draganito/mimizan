@@ -43,7 +43,7 @@ I don’t simply invert the scan. I expose the paper through your negative, just
 
 For a colour negative, Mimizan balances on the clear film to remove the orange mask. The film base is estimated automatically. To measure it yourself, choose *base*, click the clear edge or the gap between frames, then press **Apply** again. Choose **Plate** to print in colour.
 
-![A black-and-white film negative printed in Mimizan Lab: a shelter, a Plustek OpticFilm 8100 scan (CC0). Development is set to film negative, the enlarger is Monochrome, and the film strip along the bottom shows the folder.](docs/gui-negative.png)
+![A black-and-white film negative printed in Mimizan Lab: a shelter, a Plustek OpticFilm 8100 scan (CC0). Development is set to film negative and the enlarger is Monochrome.](docs/gui-negative.png)
 
 ## Finishing the print
 
@@ -65,11 +65,11 @@ In *Print*, set the size and resolution, choose the width of the white border an
 
 ## The contact sheet
 
-Press **G** or choose *Contact sheet* on the film strip to see the whole folder. Double-click a frame to develop it, or press **G** again to return to the darkroom.
+Choose *Contact sheet* at the top left of the darkroom or press **G**. You can also drop a folder on the window. Click once to select a frame, double-click to develop it, or press **G** again to return without opening another picture. **B** works like **G**. In the darkroom, **←** and **→** open neighbouring files in folder order.
 
-Click a folder above the pictures to open it, or choose *Up one level* to go back to its parent. Click *Folders* to fold the row away. Folders are never selected or printed with the pictures. While a folder is being read, the film strip and arrow keys won’t open a picture from the previous folder. If the read fails, you can use the previous folder again.
+Click a folder above the pictures to open it, or choose *Up one level* to go back to its parent. Click *Folders* to fold the row away. On Windows, click the drive letter or *Drives* to switch drives. On macOS, use *Open* to grant access to another folder. Folders are never selected or printed with the pictures. While a folder is being read, you can’t open a picture from the previous listing. If the read fails, you can use the previous folder again.
 
-At first you see the quick thumbnails from the strip. Turn on *Print previews* to see small prints of the visible frames, one at a time. Mimizan uses their saved recipes and your current edits for the open picture. The switch changes only the screen, not the export.
+At first you see quick thumbnails. Turn on *Print previews* to see small prints of the visible frames, one at a time. Mimizan uses their saved recipes and your current edits for the open picture. The switch changes only the screen, not the export.
 
 The counter at the bottom is for the frames on screen. *Previews ready* means they are done. Scroll to see more; recent prints stay in memory so you can scroll back without starting over. *Stop* returns to the quick thumbnails. If a preview fails, hover over the frame for the reason and use *Retry* to try the failed frames again.
 
@@ -117,7 +117,7 @@ Fujifilm’s X-Trans pattern repeats every 6 × 6 pixels instead of Bayer’s 2 
 
 The first time you open an X-Trans RAF, the conversion can take a while. Mimizan writes a lossless 16-bit DNG beside the original RAF and opens that DNG on subsequent visits.
 
-The film strip and contact sheet show a recognised pair once, under the DNG name. Hover over it to see the name of the original RAF, or search for either filename. The RAF stays on disk. A DNG from another program, or a pair Mimizan cannot identify, stays separate.
+The contact sheet shows a recognised pair once, under the DNG name. Hover over it to see the name of the original RAF, or search for either filename. The RAF stays on disk. A DNG from another program, or a pair Mimizan cannot identify, stays separate.
 
 > **Dear Fujifilm,** if you ever want to give the camera a day off, my X-Trans demosaicer is available for [commercial licensing](#licensing). 😉
 
