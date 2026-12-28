@@ -107,6 +107,52 @@ fn with_negative() -> App {
 }
 
 #[test]
+fn a_late_preview_cannot_restore_a_picture_released_for_a_failed_open() {
+    let mut app = with_negative();
+    let ctx = app.ctx.clone();
+    app.request_preview_if_needed();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let late = loop {
+        assert!(std::time::Instant::now() < deadline);
+        if let Some(r) = app.preview.poll().into_iter().find(|r| r.image.is_some()) {
+            break r;
+        }
+        std::thread::yield_now();
+    };
+    app.current_path = Some("next.nef".into());
+    app.release_session("for another negative".into());
+    app.picture_gone_if_released();
+    app.accept_preview(&ctx, late);
+    assert!(app.session.is_none() && app.texture.is_none() && app.shown_picture.is_none());
+}
+
+#[test]
+fn a_late_print_box_cannot_land_on_a_new_negative() {
+    let mut app = with_negative();
+    let ctx = app.ctx.clone();
+    app.shown_picture = app.shared_picture();
+    app.ensure_loupe_point();
+    app.loupe_px = 64;
+    app.request_loupe();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let late = loop {
+        assert!(std::time::Instant::now() < deadline);
+        if let Some(r) = app.loupe.poll() {
+            break r;
+        }
+        std::thread::yield_now();
+    };
+    assert!(!late.image.gray.is_empty());
+    let mut next = worker::grey_session();
+    next.path = "next.nef".into();
+    app.current_path = Some(next.path.clone());
+    app.held_open = Some(Event::Opened(Arc::new(next)));
+    app.handle_events(&ctx);
+    app.accept_loupe(&ctx, late);
+    assert!(app.loupe_tex.is_none() && app.held_loupe.is_none());
+}
+
+#[test]
 fn a_failed_preview_does_not_leave_another_photo_on_stage_or_restart_every_frame() {
     let mut app = with_negative();
     let ctx = app.ctx.clone();

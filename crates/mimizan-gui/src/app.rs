@@ -4312,9 +4312,12 @@ impl App {
         if self.released.is_some() {
             self.released = released_after_failure(self.released.take(), self.current_path.as_deref());
             self.texture = None;
+            self.shown_picture = None;
             self.detail_texture = None;
             self.detail_rect = None;
             self.held_dress = None;
+            self.held_loupe = None;
+            self.loupe_tex = None;
         }
         self.current_path = self.developed_path().map(Path::to_path_buf);
     }
@@ -4795,6 +4798,7 @@ impl App {
                         self.cross_drag = false;
                         self.sharpen_at = Some([0.5, 0.5]);
                         self.loupe_key = None;
+                        self.held_loupe = None;
                         self.loupe_tex = None;
                         self.loupe_size = [0, 0];
                         self.reset(true);
@@ -4918,9 +4922,7 @@ impl App {
             }
         }
         if let Some(r) = self.loupe.poll() {
-            if r.generation == self.loupe_sent {
-                self.accept_loupe(ctx, r);
-            }
+            self.accept_loupe(ctx, r);
         }
         self.poll_peak();
         for r in self.thumbs.poll() {
@@ -5100,8 +5102,9 @@ impl App {
     }
 
     fn accept_preview(&mut self, ctx: &egui::Context, r: PreviewResult) {
-        // A newer exposure is already on its way. This result belongs to the previous one.
-        if self.picture_gen > 0 && r.generation < self.picture_gen {
+        // A paint already running when the session was released can
+        // finish even if no newer exposure was ever requested.
+        if r.generation < self.picture_gen || self.session.as_ref().is_none_or(|s| s.id != r.session) {
             return;
         }
         let shows_picture = r.image.is_some();
@@ -5110,29 +5113,24 @@ impl App {
             // The stage shows this session's pixels: the edit's dress fits them.
             self.held_dress = None;
             self.shown_picture = self.preview_picture.clone();
-            self.flush_loupe(ctx);
+            if let Some(tile) = self.held_loupe.take() {
+                self.accept_loupe(ctx, tile);
+            }
         }
     }
 
     fn accept_loupe(&mut self, ctx: &egui::Context, r: LoupeResult) {
+        // The last request can still be the previous negative's, even
+        // though its generation matches and its pixels are still on stage.
+        let (Some(session), Some(key)) = (&self.session, &self.loupe_key) else { return };
+        if r.generation != self.loupe_sent || key.0 != session.id {
+            return;
+        }
         let matches = self.loupe_picture == self.shown_picture;
         if tile_must_wait(self.loupe_picture.is_some(), matches) {
             self.held_loupe = Some(r);
         } else {
             self.apply_loupe(ctx, r);
-        }
-    }
-
-    /// The box finished before the main picture. Show it once that picture is up.
-    fn flush_loupe(&mut self, ctx: &egui::Context) {
-        let Some(r) = self.held_loupe.take() else { return };
-        if r.generation != self.loupe_sent {
-            return;
-        }
-        if self.loupe_picture == self.shown_picture {
-            self.apply_loupe(ctx, r);
-        } else {
-            self.held_loupe = Some(r);
         }
     }
 
