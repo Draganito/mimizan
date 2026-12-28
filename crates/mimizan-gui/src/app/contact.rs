@@ -113,12 +113,12 @@ impl Sheet {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add(Chip::action("Darkroom").icon(Icon::ContactSheet))
-                .on_hover_text("Return to the darkroom (G)")
+                .on_hover_text("Return to the darkroom (G or B)")
                 .clicked()
             {
                 self.action = Some(Action::Close);
             }
-            toolbar::sep(ui);
+            ui.add_space(8.);
             let old = self.filter.clone();
             let filter = &mut self.filter;
             ui.add(
@@ -521,14 +521,8 @@ impl App {
                 toolbar::note(ui,info).on_hover_text(info);
             });
         });
-        // Snapshot a keyboard command before processing a later grid
-        // click in the same frame. In particular C must keep its source.
-        if !blocked && self.contact.action.is_some() {
-            self.act_on_selection(&order);
-            if !self.contact.open {
-                return;
-            }
-        }
+        // Paint the whole last frame before leaving. Returning here would
+        // flash an empty central panel for one frame.
         egui::CentralPanel::default().frame(egui::Frame::new().fill(FILM_HOLE).inner_margin(10)).show(
             ui,
             |ui| {

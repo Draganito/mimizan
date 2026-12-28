@@ -8482,7 +8482,14 @@ impl App {
             }
         }
 
-        if self.session.is_some() {
+        // The old print stays until the new preview lands. Make it clear
+        // that it is not the frame just opened from the contact sheet.
+        if self.another_file_on_the_way() || self.held_dress.is_some() {
+            if let Some(path) = &self.current_path {
+                let text = format!("Opening {}…", truncate_middle(&file_label(path), 32));
+                brush_label(&painter, stage.center(), &text, Color32::WHITE, 16.);
+            }
+        } else if self.session.is_some() {
             let txt = if self.detail_rect.is_some() {
                 if inspecting {
                     format!("{:.0} % · print pixels", 100.0 * mag)

@@ -189,7 +189,9 @@ impl App {
                     edited,
                     self.current_path.as_deref() == Some(&e.path),
                 );
-                if resp.clicked() {
+                // A pending command owns this frame. In particular, Copy
+                // and Open must keep their source despite a later click.
+                if resp.clicked() && sheet.action.is_none() {
                     click = Some((pos, resp.double_clicked(), ui.input(|i| i.modifiers)));
                 }
             }
