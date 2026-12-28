@@ -1922,23 +1922,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mimizan-compare"
-version = "0.99.43"
-dependencies = [
- "anyhow",
- "eframe",
- "egui",
- "egui-file-dialog",
- "image",
- "mimizan-cli",
- "mimizan-core",
- "mimizan-lab-xtrans",
- "rawler",
- "serde_json",
- "tiff 0.10.3",
-]
-
-[[package]]
 name = "mimizan-core"
 version = "0.99.43"
 dependencies = [

@@ -59,12 +59,10 @@ TIFF with a mask sidecar; the negative is printed through a split-grade
 paper model, the plate through the same paper into an RGB file with its
 profile. A Fuji X-Trans file is written out as a linear DNG and opened as
 that DNG. AMaZE, RCD or LMMSE demosaics a Bayer file as it opens and writes
-nothing beside it. Includes the mimizan CLI, the mimizan-gui
-desktop app and mimizan-compare."""
+nothing beside it. Includes the mimizan CLI and the mimizan-gui desktop app."""
 assets = [
     ["target/release/mimizan", "usr/bin/", "755"],
     ["target/release/mimizan-gui", "usr/bin/", "755"],
-    ["target/release/mimizan-compare", "usr/bin/", "755"],
     ["../../cameras/*.json", "usr/share/mimizan/cameras/", "644"],
     ["../../look/*.json", "usr/share/mimizan/look/", "644"],
     ["../../dist/mimizan-gui.desktop", "usr/share/applications/", "644"],

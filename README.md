@@ -131,12 +131,9 @@ You can [inspect each image](https://draganito.github.io/mimizan/xtrans/pixel/) 
 
 ## Get it
 
-The [GitHub releases](https://github.com/Draganito/mimizan/releases) include the darkroom and two more tools:
+The [GitHub releases](https://github.com/Draganito/mimizan/releases) include the darkroom and `mimizan`, a command-line tool for developing, printing and running measurements. Start with `mimizan --help`.
 
-- `mimizan-compare` is a side-by-side loupe. Open one file to compare my method on the left with another demosaicer on the right.
-- `mimizan` develops and prints from the command line and runs measurements. Start with `mimizan --help`.
-
-For comparison, the GitHub builds include AMaZE, RCD, LMMSE, DCB and DHT for Bayer, and Markesteijn for X-Trans. Both store editions use Mimizan’s own methods and omit these six alternatives and the comparison loupe.
+For comparison, the GitHub builds include AMaZE, RCD, LMMSE, DCB and DHT for Bayer, and Markesteijn for X-Trans. Both store editions use Mimizan’s own methods and omit these six alternatives.
 
 ### Debian and Ubuntu
 
@@ -166,7 +163,7 @@ Windows 10 or later. Unzip it and start `mimizan-gui.exe`. Leave `cameras` and `
 
 macOS 12 or later. Unzip the archive and open `Mimizan Lab.app`. The GitHub download is unsigned. If macOS blocks it, check that you downloaded the correct release before following [Apple’s instructions for opening an app from an unidentified developer](https://support.apple.com/guide/mac-help/mh40616/mac). If macOS reports the app as damaged, download a fresh copy or use the signed Mac App Store edition.
 
-The Mac App Store edition omits the command-line tool as well as the comparison tools. There are no in-app purchases. Apple reviews each update, so the store version can be older than the GitHub release.
+The Mac App Store edition also omits the command-line tool. There are no in-app purchases. Apple reviews each update, so the store version can be older than the GitHub release.
 
 On the phone, [Mimizan Lab Mobile](https://github.com/Draganito/mimizan-lab-mobile) uses the same paper curves.
 
