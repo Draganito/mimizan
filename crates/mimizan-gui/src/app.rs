@@ -3294,7 +3294,7 @@ impl App {
                     self.choose_light(light);
                     return;
                 }
-            } else if self.edit.recipe.burns.len() < burn::MAX_STROKES {
+            } else if self.brush.stops() != 0.0 && self.edit.recipe.burns.len() < burn::MAX_STROKES {
                 let index = self.edit.recipe.burns.len();
                 let (x, y) = (brush::clamp_reach(x), brush::clamp_reach(y));
                 let fresh = match self.brush.tool {
@@ -5502,8 +5502,8 @@ impl App {
         if ui
             .add_enabled(has, Chip::tool("Dodge & burn", Icon::Dodge, self.burn_on))
             .on_hover_text(
-                "Dodge and burn with the brush. Shape it on the picture, lock it (Enter), then paint: a drag \
-                 of the hand, a push of the card. The strokes print at once; Alt shows them.",
+                "Shape the brush on the picture, then Paint (Enter). Choose Dodge to lighten or Burn to \
+                 darken. Set the strength with the slider or type the EV value. Alt shows the strokes.",
             )
             .on_disabled_hover_text(NO_FILE)
             .clicked()
@@ -5698,7 +5698,10 @@ impl App {
     /// paints, and at the right the strokes the picture has and the way
     /// to take them all away.
     fn toolbar_burn(&mut self, ui: &mut egui::Ui) {
-        toolbar::caption(ui, "Tip");
+        let compact = ui.available_width() < 650.0;
+        if !compact {
+            toolbar::caption(ui, "Tip");
+        }
         let tips = [
             ("Hand", "The hand: an ellipse with a soft edge, painted along a path.", false),
             (
@@ -5712,8 +5715,10 @@ impl App {
             self.brush.tool = if k == 1 { Tool::Card } else { Tool::Hand };
             self.burn_drag = None;
         }
-        toolbar::sep(ui);
-        toolbar::caption(ui, "Brush");
+        if !compact {
+            toolbar::sep(ui);
+            toolbar::caption(ui, "Brush");
+        }
         let states = [
             (
                 "Shape",
@@ -5731,10 +5736,16 @@ impl App {
             Some(_) => self.lock_brush(),
             None => {}
         }
+        if !compact {
+            toolbar::sep(ui);
+        }
+        let clear = Chip::action(if compact { "Clear" } else { "Clear strokes" });
+        let room = ui.available_width() - clear.width(ui);
+        self.brush_strength(ui, room);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let n = self.edit.recipe.burns.len();
             if ui
-                .add_enabled(n > 0, Chip::action("Clear strokes"))
+                .add_enabled(n > 0, clear)
                 .on_hover_text("Take every stroke away. The brush stays as it is; Undo brings them back.")
                 .on_disabled_hover_text("No strokes on this picture.")
                 .clicked()
@@ -5742,10 +5753,48 @@ impl App {
                 self.edit.recipe.burns.clear();
                 self.burn_drag = None;
             }
-            if n > 0 {
+            if n > 0 && ui.available_width() >= 60.0 {
                 toolbar::note(ui, &strokes_text(n));
             }
         });
+    }
+
+    /// A signed change to the paper exposure, shared with the on-picture
+    /// handle. Only the next stroke uses it, even when already painting.
+    fn brush_strength(&mut self, ui: &mut egui::Ui, room: f32) {
+        let mut stops = self.brush.stops();
+        let fields = [
+            Field::new("Dodge", brush::ink(-1.0), "Lighten the print with less exposure."),
+            Field::new("Burn", brush::ink(1.0), "Darken the print with more exposure."),
+        ];
+        let selected = (stops != 0.0).then_some(usize::from(stops > 0.0));
+        let width = filter_strip::fitted_min_width(ui, &["Dodge", "Burn"]);
+        if let Some(side) = filter_strip(ui, "brush-exposure", &fields, selected, width) {
+            let strength = if stops == 0.0 { 0.25 } else { stops.abs() };
+            stops = if side == 0 { -strength } else { strength };
+        }
+        // Leave room for the signed value and Clear at the minimum window width.
+        ui.spacing_mut().slider_width = (room - width - 88.0).clamp(60.0, 170.0);
+        ui.add(
+            egui::Slider::new(&mut stops, -burn::STOP_LIMIT..=burn::STOP_LIMIT)
+                .logarithmic(true)
+                .smallest_positive(brush::STOPS_STEP)
+                .step_by(brush::STOPS_STEP)
+                .drag_value_speed(brush::STOPS_STEP)
+                .fixed_decimals(2)
+                .custom_formatter(|v, _| format!("{v:+.2}"))
+                .suffix(" EV"),
+        )
+        .on_hover_text(
+            "Strength of the next stroke. Drag or click the number and type. Negative lightens, \
+             positive darkens. At zero the brush does nothing.",
+        );
+        if stops.is_finite() && stops != self.brush.stops() {
+            self.brush.set_stops(stops);
+            if self.brush_set {
+                self.persist();
+            }
+        }
     }
 
     /// Whether the easel holds what the picture has not got: another

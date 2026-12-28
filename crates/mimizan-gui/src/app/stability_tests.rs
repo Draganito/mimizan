@@ -11,8 +11,12 @@ fn window() -> App {
 }
 
 fn frame(app: &mut App, events: Vec<InputEvent>) -> Vec<egui::epaint::ClippedShape> {
+    frame_at_width(app, events, 1360.)
+}
+
+fn frame_at_width(app: &mut App, events: Vec<InputEvent>, width: f32) -> Vec<egui::epaint::ClippedShape> {
     let input = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1360., 860.))),
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 860.))),
         events,
         ..Default::default()
     };
@@ -259,6 +263,61 @@ fn with_negative() -> App {
     app.reset(true);
     app.note_peak_source();
     app
+}
+
+fn toolbar_text(shapes: &[egui::epaint::ClippedShape], label: &str) -> Rect {
+    shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.pos.y < 65. && t.galley.text() == label => {
+                Some(Rect::from_min_size(t.pos, t.galley.size()))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("missing toolbar label: {label}"))
+}
+
+#[test]
+fn brush_exposure_fits_the_smallest_window() {
+    let mut app = with_negative();
+    app.arm_burn();
+    app.brush.set_stops(-4.0);
+    for width in [820., 900., 1024., 1360.] {
+        let shapes = frame_at_width(&mut app, vec![], width);
+        let value = toolbar_text(&shapes, "-4.00 EV");
+        let clear = toolbar_text(&shapes, if width < 960. { "Clear" } else { "Clear strokes" });
+        assert!(clear.right() < width && value.right() < clear.left(), "{width}: {value:?} {clear:?}");
+    }
+}
+
+#[test]
+fn brush_strength_can_be_set_without_a_wheel_before_and_during_paint() {
+    let mut app = with_negative();
+    app.arm_burn();
+    let choose = |app: &mut App, label| {
+        let pos = toolbar_text(&frame(app, vec![]), label).center();
+        click(app, pos);
+    };
+    choose(&mut app, "Dodge");
+    assert_eq!(app.brush.stops(), -0.25);
+    choose(&mut app, "Paint");
+    assert!(app.burn_locked);
+    let first = app.brush.hand_stroke(vec![[0.4, 0.3]]);
+    app.edit.recipe.burns.push(first.clone());
+    choose(&mut app, "Burn");
+    assert_eq!(app.brush.stops(), 0.25);
+    choose(&mut app, "+0.25 EV");
+    frame(&mut app, vec![InputEvent::Text("-0.75".into())]);
+    press(&mut app, Key::Enter);
+    assert_eq!(app.brush.stops(), -0.75);
+    assert!(app.burn_locked);
+    choose(&mut app, "Card");
+    assert_eq!(app.brush.stops(), 0.5);
+    choose(&mut app, "Dodge");
+    assert_eq!(app.brush.stops(), -0.5);
+    choose(&mut app, "Hand");
+    assert_eq!(app.brush.stops(), -0.75);
+    assert_eq!(app.edit.recipe.burns, [first]);
 }
 
 #[test]
