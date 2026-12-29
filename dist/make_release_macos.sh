@@ -127,7 +127,7 @@ fi
 
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
-NAME="mimizan-$VERSION-aarch64-macos"
+NAME="mimizan-$VERSION${MIMIZAN_RC:-}-aarch64-macos"
 mkdir -p "$STAGE/$NAME"
 "$PROJECT_DIR/dist/assemble_macos_app.sh" "$CLI" "$GUI" "$STAGE/$NAME/Mimizan Lab.app" "$VERSION"
 cp "$PROJECT_DIR/README.md" "$PROJECT_DIR/LICENSE" "$STAGE/$NAME/"

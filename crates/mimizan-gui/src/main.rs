@@ -42,12 +42,14 @@ mod worker;
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-/// Name in the title bar, with the version this binary was built from.
-const WINDOW_TITLE: &str = if cfg!(debug_assertions) {
-    concat!("Mimizan Lab ", env!("CARGO_PKG_VERSION"), "-rc1 debug")
-} else {
-    concat!("Mimizan Lab ", env!("CARGO_PKG_VERSION"), "-rc1")
-};
+/// The release workflow supplies the validated tag suffix at compile time.
+/// Store and bundle versions stay numeric.
+fn window_title() -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    let rc = option_env!("MIMIZAN_RC").unwrap_or_default();
+    let debug = if cfg!(debug_assertions) { " debug" } else { "" };
+    format!("Mimizan Lab {version}{rc}{debug}")
+}
 
 /// The letter M. The same drawing is the window icon, the Linux theme icon
 /// and the Apple icon.
@@ -93,7 +95,7 @@ fn main() -> eframe::Result {
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size(size)
         .with_min_inner_size([820.0, 560.0])
-        .with_title(WINDOW_TITLE)
+        .with_title(window_title())
         .with_icon(app_icon())
         // Must match dist/mimizan-gui.desktop, or GNOME shows a generic
         // mark in the dock while the launcher still has the letter M.
