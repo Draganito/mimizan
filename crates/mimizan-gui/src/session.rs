@@ -1284,13 +1284,47 @@ fn sampled(g: &Geometry, rect: DetailRect, step: usize, at: impl Fn(usize, usize
     out
 }
 
+/// Keep only the varying band of each row. The two constant sides of a
+/// card cost two times, not a full-width raster. Never round mask values.
+struct MaskRow {
+    band: burn::Varying,
+    samples: Vec<Times>,
+}
+
+impl MaskRow {
+    fn raster(field: &Field, w: usize, h: usize, budget: usize) -> Option<Arc<[Self]>> {
+        let bands: Vec<_> = (0..h).map(|y| field.row(y).varying(0, w)).collect();
+        let samples: usize = bands.iter().map(|b| b.range.len()).sum();
+        if samples > budget / size_of::<Times>() {
+            return None;
+        }
+        let rows: Option<Vec<_>> = bands
+            .into_par_iter()
+            .enumerate()
+            .map(|(y, band)| {
+                let row = field.row(y);
+                let mut samples = Vec::new();
+                samples.try_reserve_exact(band.range.len()).ok()?;
+                samples.extend(band.range.clone().map(|x| row.at(x)));
+                Some(Self { band, samples })
+            })
+            .collect();
+        rows.map(Into::into)
+    }
+}
+
+enum RowTimes<'a> {
+    Live(burn::Row<'a>),
+    Stored(&'a [Times]),
+}
+
 /// One row of frame pixels under the field: the normalisation done once
 /// for the row, the field read only over `span`, the constants `left`
 /// and `right` on either side of it (unit without a field). `new` spans
 /// every pixel a stroke reaches, with the whole row under a card;
 /// `varying` only those whose times change, which is a card's band.
 struct FieldRow<'a> {
-    row: Option<burn::Row<'a>>,
+    row: RowTimes<'a>,
     span: std::ops::Range<usize>,
     left: Times,
     right: Times,
@@ -1304,7 +1338,7 @@ impl<'a> FieldRow<'a> {
             Some(f) => {
                 let row = f.row(y);
                 let span = row.span(from, to);
-                Self { row: Some(row), span, left: Times::UNIT, right: Times::UNIT }
+                Self { row: RowTimes::Live(row), span, left: Times::UNIT, right: Times::UNIT }
             }
             None => Self::none(),
         }
@@ -1317,29 +1351,35 @@ impl<'a> FieldRow<'a> {
             Some(f) => {
                 let row = f.row(y);
                 let v = row.varying(from, to);
-                Self { row: Some(row), span: v.range, left: v.left, right: v.right }
+                Self { row: RowTimes::Live(row), span: v.range, left: v.left, right: v.right }
             }
             None => Self::none(),
         }
     }
 
     fn none() -> Self {
-        Self { row: None, span: 0..0, left: Times::UNIT, right: Times::UNIT }
+        Self { row: RowTimes::Stored(&[]), span: 0..0, left: Times::UNIT, right: Times::UNIT }
+    }
+
+    fn preview(field: Option<&'a Field>, mask: Option<&'a [MaskRow]>, y: usize, w: usize) -> Self {
+        let Some(rows) = mask else {
+            return Self::varying(field, y, 0, w);
+        };
+        let MaskRow { band, samples } = &rows[y];
+        Self { row: RowTimes::Stored(samples), span: band.range.clone(), left: band.left, right: band.right }
     }
 
     #[inline]
     fn at(&self, x: usize) -> Times {
-        match &self.row {
-            Some(row) => {
-                if x < self.span.start {
-                    self.left
-                } else if x >= self.span.end {
-                    self.right
-                } else {
-                    row.at(x)
-                }
+        if x < self.span.start {
+            self.left
+        } else if x >= self.span.end {
+            self.right
+        } else {
+            match &self.row {
+                RowTimes::Live(row) => row.at(x),
+                RowTimes::Stored(samples) => samples[x - self.span.start],
             }
-            None => Times::UNIT,
         }
     }
 }
@@ -1401,6 +1441,17 @@ fn display_rgb_with(
     table: &ToneTable,
     field: Option<&Field>,
 ) -> Vec<u8> {
+    rgb_preview(planes, place, lamps, table, field, None)
+}
+
+fn rgb_preview(
+    planes: &[Plane; 3],
+    place: f64,
+    lamps: [f64; 3],
+    table: &ToneTable,
+    field: Option<&Field>,
+    mask: Option<&[MaskRow]>,
+) -> Vec<u8> {
     let n = planes.iter().map(|p| p.data.len()).min().unwrap_or(0);
     debug_assert!(planes.iter().all(|p| p.data.len() == n));
     let gains = lamps.map(|l| table.gain(place + l));
@@ -1409,7 +1460,7 @@ fn display_rgb_with(
         let width = planes[0].width.max(1);
         out.par_chunks_mut(width * 3).enumerate().for_each(|(y, row)| {
             let mut timed = Timed::new(table);
-            let line = FieldRow::varying(Some(field), y, 0, width);
+            let line = FieldRow::preview(Some(field), mask, y, width);
             for (x, px) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                 let idx = y * width + x;
                 if idx >= n {
@@ -1443,6 +1494,67 @@ fn display_rgb_with(
     out
 }
 
+/// Count the print, not the sRGB bytes. On sRGB paper solve each channel
+/// once for both the screen and the histogram. Where the screen already
+/// shows the print, counting its rounded file bytes directly is faster.
+fn preview_plate(
+    planes: &[Plane; 3],
+    place: f64,
+    lamps: [f64; 3],
+    table: &ToneTable,
+    field: Option<&Field>,
+    mask: Option<&[MaskRow]>,
+) -> (Vec<u8>, [[u32; 256]; 3]) {
+    if table.screen.is_print() || table.timed.is_none() {
+        let rgb = rgb_preview(planes, place, lamps, table, field, mask);
+        let hist = if table.screen.is_print() {
+            rgb_histograms(&rgb)
+        } else {
+            // Legacy looks keep their original count.
+            plate_histograms(planes, place, lamps, table, field)
+        };
+        return (rgb, hist);
+    }
+    let width = planes[0].width.max(1);
+    let n = planes.iter().map(|p| p.data.len()).min().unwrap_or(0);
+    let gains = lamps.map(|l| table.gain(place + l));
+    let mut rgb = vec![0; n * 3];
+    let hist = rgb
+        .par_chunks_mut(width * 3)
+        .enumerate()
+        .fold(
+            || [[0u32; 256]; 3],
+            |mut bins, (y, row)| {
+                let mut timed = Timed::new(table);
+                let line = FieldRow::preview(field, mask, y, width);
+                for (x, px) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                    let times = line.at(x);
+                    let i = y * width + x;
+                    let solved = (!times.is_unit()).then(|| timed.solved(times));
+                    for c in 0..3 {
+                        let value = planes[c].data[i] * gains[c];
+                        let (view, show, _) = match solved {
+                            None => table.faces_of(value),
+                            Some(s) => timed.faces_solved(value, times, s),
+                        };
+                        px[c] = show;
+                        bins[c][usize::from(view)] += 1;
+                    }
+                }
+                bins
+            },
+        )
+        .reduce(|| [[0; 256]; 3], add_rgb_bins);
+    (rgb, hist)
+}
+
+fn add_rgb_bins(mut a: [[u32; 256]; 3], b: [[u32; 256]; 3]) -> [[u32; 256]; 3] {
+    for (x, y) in a.iter_mut().flatten().zip(b.iter().flatten()) {
+        *x += y;
+    }
+    a
+}
+
 /// The three channels of a plate print counted on the print's values:
 /// the pixels of [`display_rgb_with`], each in the bin the histogram
 /// gives its print value, whatever the screen shows it as.
@@ -1470,15 +1582,7 @@ fn plate_histograms(
             }
             bins
         })
-        .reduce(
-            || [[0u32; 256]; 3],
-            |mut a, b| {
-                for (x, y) in a.iter_mut().flatten().zip(b.iter().flatten()) {
-                    *x += y;
-                }
-                a
-            },
-        )
+        .reduce(|| [[0u32; 256]; 3], add_rgb_bins)
 }
 
 /// The visible window of a fitted print as the worker shows it, its two
@@ -1974,11 +2078,17 @@ impl<'a> Timed<'a> {
     /// `(view, show, clip)` of a placed linear value under `times`.
     #[inline]
     fn faces(&mut self, lp: f64, times: Times) -> (u8, u8, u8) {
-        let t = self.table;
         if times.is_unit() {
-            return t.faces_of(lp);
+            return self.table.faces_of(lp);
         }
-        match self.solved(times) {
+        let solved = self.solved(times);
+        self.faces_solved(lp, times, solved)
+    }
+
+    #[inline]
+    fn faces_solved(&self, lp: f64, times: Times, solved: Solved) -> (u8, u8, u8) {
+        let t = self.table;
+        match solved {
             Solved::Factor(k) => t.faces_of(lp * k),
             Solved::Logged { soft, hard } => t.faces(t.timed.as_ref().unwrap().eval_logged(lp, soft, hard)),
             Solved::Exact => t.faces(t.tone.eval_timed(lp, times)),
@@ -2090,41 +2200,46 @@ impl ToneTable {
 
     /// The table of `tone` for a picture shown on `screen`.
     fn build_on(tone: &ToneMap, screen: Screen) -> Self {
-        let built: Vec<(u8, u8, u8)> = (0..TABLE_SLOTS)
-            .into_par_iter()
-            .map(|i| Self::faces_on(tone.eval(slot_value(i)), screen))
-            .collect();
-        let mut view = Vec::with_capacity(built.len());
-        let mut show = Vec::with_capacity(built.len());
-        let mut clip = Vec::with_capacity(built.len());
-        for (v, s, c) in built {
-            view.push(v);
-            show.push(s);
-            clip.push(c);
-        }
-        Self { view, show, clip, tone: tone.clone(), timed: tone.table(), screen }
+        let mut view = vec![0; TABLE_SLOTS];
+        let mut show = vec![0; TABLE_SLOTS];
+        let mut clip = vec![0; TABLE_SLOTS];
+        // Independent tables on the existing pool. Write each face directly
+        // into its final slot, with the same evaluation and rounding.
+        let ((), timed) = rayon::join(
+            || {
+                (&mut view, &mut show, &mut clip).into_par_iter().enumerate().for_each(|(i, (v, s, c))| {
+                    (*v, *s, *c) = Self::faces_on(tone.eval(slot_value(i)), screen);
+                });
+            },
+            || tone.table(),
+        );
+        Self { view, show, clip, tone: tone.clone(), timed, screen }
     }
 }
 
-/// The paper for `tone` on `screen`, kept while the exposures and the
-/// file's curve stay put. A pan reuses it.
+/// A few recent stops for the slider's return journey, most recent first.
+/// Four paper tables occupy 3 MiB. The preview worker owns and drops them.
 #[derive(Default)]
 pub struct ToneHold {
-    held: Option<(Tone, Screen, ToneTable)>,
+    held: Vec<(Tone, ToneTable)>,
 }
 
 impl ToneHold {
+    const LIMIT: usize = 4;
+
     pub fn get(&mut self, tone: &Tone, screen: Screen) -> &ToneTable {
-        let fresh = !matches!(&self.held, Some((t, on, _)) if t == tone && *on == screen);
-        if fresh {
-            self.held = Some((tone.clone(), screen, ToneTable::build_on(&tone.compile(), screen)));
+        if let Some(i) = self.held.iter().position(|(t, table)| t == tone && table.screen == screen) {
+            self.held[..=i].rotate_right(1);
+        } else {
+            self.held.truncate(Self::LIMIT - 1);
+            self.held.insert(0, (tone.clone(), ToneTable::build_on(&tone.compile(), screen)));
         }
-        &self.held.as_ref().unwrap().2
+        &self.held[0].1
     }
 
     #[cfg(test)]
     pub(crate) fn holds_a_table(&self) -> bool {
-        self.held.is_some()
+        !self.held.is_empty()
     }
 }
 
@@ -2223,6 +2338,16 @@ fn display_bytes(plane: &Plane, place: f64, table: &ToneTable) -> Vec<u8> {
 /// `v · 2^place`, which is what the histogram counts. `field` is the burns
 /// over this plane's own pixels; without one every pixel has unit times.
 fn display_bytes_with(plane: &Plane, place: f64, table: &ToneTable, field: Option<&Field>) -> Vec<u8> {
+    gray_preview(plane, place, table, field, None)
+}
+
+fn gray_preview(
+    plane: &Plane,
+    place: f64,
+    table: &ToneTable,
+    field: Option<&Field>,
+    mask: Option<&[MaskRow]>,
+) -> Vec<u8> {
     let global = table.gain(place);
     let placed = |v: f64| if place == 0.0 { v } else { v * global };
     let Some(field) = field else {
@@ -2233,7 +2358,7 @@ fn display_bytes_with(plane: &Plane, place: f64, table: &ToneTable, field: Optio
     out.par_chunks_mut(width).enumerate().for_each(|(y, row)| {
         let src = plane.row(y);
         let mut timed = Timed::new(table);
-        let line = FieldRow::varying(Some(field), y, 0, width);
+        let line = FieldRow::preview(Some(field), mask, y, width);
         let (a, b) = (line.span.start.min(width), line.span.end.min(width));
         for (x, o) in row[..a].iter_mut().enumerate() {
             *o = timed.show(placed(src[x]), line.left);
@@ -2977,6 +3102,7 @@ pub struct PreviewStages {
     shown: Option<(ShownKey, Shown)>,
     mixed: Option<((ShownKey, Weights), Plane)>,
     plate: Option<((ShownKey, PlateWeights), [Plane; 3])>,
+    mask: Option<(Vec<Stroke>, Arc<[MaskRow]>)>,
 }
 
 /// What the geometry of the preview depends on.
@@ -3044,8 +3170,28 @@ impl PreviewStages {
             self.shown = Some((key, Shown { sep, small, window }));
             self.mixed = None;
             self.plate = None;
+            self.mask = None;
         }
         &self.shown.as_ref().unwrap().1
+    }
+
+    /// `shown` has already invalidated the mask on a new file, rotation,
+    /// straighten or crop. Only the strokes matter now, not the paper,
+    /// lamps or weights. A live stroke keeps its cheap patch path.
+    fn mask(&mut self, v: &ViewParams, field: Option<&Field>, w: usize, h: usize) -> Option<Arc<[MaskRow]>> {
+        if v.burn_live || field.is_none() {
+            self.mask = None;
+            return None;
+        }
+        if let Some((strokes, rows)) = &self.mask {
+            if *strokes == v.burns {
+                return Some(Arc::clone(rows));
+            }
+        }
+        self.mask = None;
+        let rows = MaskRow::raster(field?, w, h, 24 * 1024 * 1024)?;
+        self.mask = Some((v.burns.clone(), Arc::clone(&rows)));
+        Some(rows)
     }
 
     fn mixed(&mut self, s: &Session, v: &ViewParams) -> &Plane {
@@ -3084,42 +3230,16 @@ pub fn render_preview(
     stages: &mut PreviewStages,
     table: &ToneTable,
 ) -> PreviewImage {
-    let g = Geometry::of(s, v);
-    let (fw, fh) = (g.fw, g.fh);
-    let (small, window) = {
-        let shown = stages.shown(s, v);
-        (shown.small, shown.window)
-    };
-    // The burns over the preview's pixels: a preview pixel to the small
-    // frame, the small frame to the full one by its sides, then through
-    // the straighten onto the upright negative.
-    let field = g.field(v).map(|f| {
-        let (sx, sy) = (fw as f64 / small.0.max(1) as f64, fh as f64 / small.1.max(1) as f64);
-        f.through(&Affine {
-            a: sx,
-            b: 0.0,
-            c: 0.0,
-            d: sy,
-            tx: f64::from(window.x) * sx,
-            ty: f64::from(window.y) * sy,
-        })
-    });
-    let mixed = stages.mixed(s, v);
-    let (width, height) = (mixed.width, mixed.height);
-    let gray = display_bytes_with(mixed, v.place, table, field.as_ref());
+    let field = preview_field(stages, s, v);
+    let shown = stages.shown(s, v);
+    let (width, height) = (shown.sep.lum.width, shown.sep.lum.height);
+    let mask = stages.mask(v, field.as_ref(), width, height);
+    let gray = gray_preview(stages.mixed(s, v), v.place, table, field.as_ref(), mask.as_deref());
     let (rgb, hist_rgb) = match v.plate.filter(|_| !s.is_mono()) {
         Some(plate) => {
             let planes = stages.plate(s, v, &plate.weights);
-            let rgb = display_rgb_with(planes, v.place, plate.lamps, table, field.as_ref());
-            // The outlines stand on the print's values, as the bars under
-            // them do. Where the screen shows the print's values the
-            // bytes are those; where it shows the file's samples the
-            // channels are counted through the table's other face.
-            let hist = if table.screen.is_print() {
-                rgb_histograms(&rgb)
-            } else {
-                plate_histograms(planes, v.place, plate.lamps, table, field.as_ref())
-            };
+            let (rgb, hist) =
+                preview_plate(planes, v.place, plate.lamps, table, field.as_ref(), mask.as_deref());
             (Some(rgb), Some(hist))
         }
         None => (None, None),
@@ -4881,6 +5001,139 @@ mod histogram_tests {
         assert!(session.width > 0 && session.height > 0);
     }
 
+    #[test]
+    fn one_pass_matches_separate_plate_and_print_counts_exactly() {
+        use mimizan_core::burn::{Light, Tip};
+        let (w, h) = (127, 91);
+        let planes = [17, 37, 73].map(|k| {
+            Plane::from_vec(w, h, (0..w * h).map(|i| ((i * k % 4093) as f64 / 1024.0).powi(2)).collect())
+        });
+        let lamps = [-0.5, 0.0, 0.25];
+        let strokes = [
+            Stroke::Hand {
+                tip: Tip { rx: 0.13, ry: 0.09, angle: 20.0, feather: 0.03 },
+                stops: -0.75,
+                light: Light::Both,
+                points: vec![[-0.3, 0.1], [0.2, -0.1]],
+            },
+            Stroke::Card {
+                x: -0.1,
+                y: 0.0,
+                angle: 40.0,
+                travel: 0.15,
+                feather: 0.06,
+                stops: 1.25,
+                light: Light::Soft,
+            },
+            Stroke::Card {
+                x: 0.1,
+                y: 0.0,
+                angle: 120.0,
+                travel: 0.05,
+                feather: 0.02,
+                stops: -0.5,
+                light: Light::Hard,
+            },
+        ];
+        for film in [false, true] {
+            let tone = Tone::Paper(paper::SplitGrade::new(0.35, -0.75).on_film(film));
+            for screen in [Screen::PRINT, Screen(GrayTrc::Srgb)] {
+                let table = ToneTable::build_on(&tone.compile(), screen);
+                for n in 0..=strokes.len() {
+                    let field = Field::new(&strokes[..n], burn::normalize(w, h));
+                    let expected = display_rgb_with(&planes, 0.3, lamps, &table, field.as_ref());
+                    let counts = if screen.is_print() {
+                        rgb_histograms(&expected)
+                    } else {
+                        plate_histograms(&planes, 0.3, lamps, &table, field.as_ref())
+                    };
+                    let (rgb, bins) = preview_plate(&planes, 0.3, lamps, &table, field.as_ref(), None);
+                    assert_eq!(rgb, expected);
+                    assert_eq!(bins, counts);
+                    if let Some(field) = &field {
+                        assert!(MaskRow::raster(field, w, h, 0).is_none());
+                        let rows = MaskRow::raster(field, w, h, usize::MAX).unwrap();
+                        let cached = preview_plate(&planes, 0.3, lamps, &table, Some(field), Some(&rows));
+                        assert_eq!(cached, (expected, counts));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn preview_masks_follow_the_strokes_and_the_shown_geometry_not_the_paper() {
+        let session = colour_session();
+        let mut v = ViewParams {
+            weights: Weights::default(),
+            tone: Tone::paper(),
+            place: 0.0,
+            rotation: 0,
+            angle: 0.0,
+            crop: None,
+            burn_live: false,
+            burns: vec![Stroke::Card {
+                x: -0.12,
+                y: 0.03,
+                angle: 34.0,
+                travel: 0.17,
+                feather: 0.05,
+                stops: 1.2,
+                light: burn::Light::Both,
+            }],
+            plate: Some(PlateView {
+                weights: PlateWeights::channels(),
+                space: PlateSpace::Srgb,
+                lamps: [0.; 3],
+            }),
+        };
+        let mut stages = PreviewStages::default();
+        let mut tones = ToneHold::default();
+        let mut previous: Option<Arc<[MaskRow]>> = None;
+        let mut check = |s: &Session, v: &ViewParams, reuse: bool| {
+            let tab = tones.get(&v.tone, v.screen(s));
+            let image = render_preview(s, v, &mut stages, tab);
+            let rows = stages.mask.as_ref().map(|(_, rows)| Arc::clone(rows));
+            assert_eq!(rows.is_some(), !v.burn_live && !v.burns.is_empty());
+            assert_eq!(previous.as_ref().zip(rows.as_ref()).is_some_and(|(a, b)| Arc::ptr_eq(a, b)), reuse);
+            previous = rows;
+            let field = preview_field(&mut stages, s, v);
+            let gray = display_bytes_with(stages.mixed(s, v), v.place, tab, field.as_ref());
+            assert_eq!(image.gray, gray);
+            if let Some(p) = v.plate {
+                let planes = stages.plate(s, v, &p.weights);
+                let rgb = display_rgb_with(planes, v.place, p.lamps, tab, field.as_ref());
+                let hist = plate_histograms(planes, v.place, p.lamps, tab, field.as_ref());
+                assert_eq!(image.rgb, Some(rgb));
+                assert_eq!(image.hist_rgb, Some(hist));
+            }
+        };
+        check(&session, &v, false);
+        v.tone = Tone::Paper(paper::SplitGrade::new(-0.3, 0.2).on_film(true));
+        v.place = 0.3;
+        v.plate.as_mut().unwrap().lamps[2] = -0.25;
+        check(&session, &v, true);
+        v.plate = None;
+        check(&session, &v, true);
+        v.rotation = 1;
+        check(&session, &v, false);
+        v.angle = 2.5;
+        check(&session, &v, false);
+        v.crop = Some(CropRect { x: 3, y: 5, w: 60, h: 40 });
+        check(&session, &v, false);
+        if let Stroke::Card { x, .. } = &mut v.burns[0] {
+            *x += 0.2;
+        }
+        check(&session, &v, false);
+        check(&colour_session(), &v, false);
+        v.burn_live = true;
+        check(&session, &v, false);
+        v.burn_live = false;
+        check(&session, &v, false);
+        v.burns.clear();
+        check(&session, &v, false);
+    }
+
     /// The screen of a print is the sample its file holds. The grey sheet
     /// and a plate in the Adobe space hold the print's values, and the
     /// table is what it was; a plate in sRGB holds the sRGB encoding of
@@ -4986,12 +5239,36 @@ mod histogram_tests {
             assert!((i32::from(timed.show(l, third)) - want).abs() <= 1, "{l}");
         }
 
-        // The worker keeps one table: another screen is another table.
+        // Another screen is another table.
         let mut hold = ToneHold::default();
         assert_eq!(hold.get(&paper, Screen::PRINT).show, print.show);
         assert_eq!(hold.get(&paper, screen).show, file.show);
         assert_ne!(file.show, print.show);
         assert_eq!(hold.get(&paper, Screen::PRINT).show, print.show);
+    }
+
+    #[test]
+    fn recent_tables_keep_exact_slots_and_evict_the_least_recent_stop() {
+        let mut hold = ToneHold::default();
+        let base = paper::SplitGrade::default();
+        let digital = Tone::Paper(base.clone());
+        let film = Tone::Paper(base.clone().on_film(true));
+        let screen = Screen(GrayTrc::Srgb);
+        let first = hold.get(&digital, screen).show.as_ptr();
+        hold.get(&film, screen);
+        hold.get(&digital, Screen::PRINT);
+        hold.get(&Tone::Paper(base.graded(2)), screen);
+        assert_eq!(hold.get(&digital, screen).show.as_ptr(), first);
+        hold.get(&Tone::Paper(base.shifted(0.25)), screen);
+        assert_eq!(hold.held.len(), ToneHold::LIMIT);
+        assert!(!hold.held.iter().any(|(t, _)| t == &film));
+        for (tone, table) in &hold.held {
+            let map = tone.compile();
+            for i in 0..TABLE_SLOTS {
+                let expected = ToneTable::faces_on(map.eval(slot_value(i)), table.screen);
+                assert_eq!((table.view[i], table.show[i], table.clip[i]), expected);
+            }
+        }
     }
 
     /// The same plate shown in sRGB and in the Adobe space, with the same
