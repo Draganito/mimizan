@@ -1439,6 +1439,17 @@ fn display_rgb_with(
     table: &ToneTable,
     field: Option<&Field>,
 ) -> Vec<u8> {
+    rgb_preview(planes, place, lamps, table, field, None)
+}
+
+fn rgb_preview(
+    planes: &[Plane; 3],
+    place: f64,
+    lamps: [f64; 3],
+    table: &ToneTable,
+    field: Option<&Field>,
+    mask: Option<&[MaskRow]>,
+) -> Vec<u8> {
     let n = planes.iter().map(|p| p.data.len()).min().unwrap_or(0);
     debug_assert!(planes.iter().all(|p| p.data.len() == n));
     let gains = lamps.map(|l| table.gain(place + l));
@@ -1447,7 +1458,7 @@ fn display_rgb_with(
         let width = planes[0].width.max(1);
         out.par_chunks_mut(width * 3).enumerate().for_each(|(y, row)| {
             let mut timed = Timed::new(table);
-            let line = FieldRow::varying(Some(field), y, 0, width);
+            let line = FieldRow::preview(Some(field), mask, y, width);
             for (x, px) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                 let idx = y * width + x;
                 if idx >= n {
@@ -1481,10 +1492,10 @@ fn display_rgb_with(
     out
 }
 
-/// On paper, solve each channel once for both the screen and the histogram.
-/// Count the print, not the sRGB bytes. Where the screen already shows the
-/// print, keep counting its rounded file bytes as `rgb_histograms` does.
-fn paper_plate(
+/// Count the print, not the sRGB bytes. On sRGB paper solve each channel
+/// once for both the screen and the histogram. Where the screen already
+/// shows the print, counting its rounded file bytes directly is faster.
+fn preview_plate(
     planes: &[Plane; 3],
     place: f64,
     lamps: [f64; 3],
@@ -1492,10 +1503,19 @@ fn paper_plate(
     field: Option<&Field>,
     mask: Option<&[MaskRow]>,
 ) -> (Vec<u8>, [[u32; 256]; 3]) {
+    if table.screen.is_print() || table.timed.is_none() {
+        let rgb = rgb_preview(planes, place, lamps, table, field, mask);
+        let hist = if table.screen.is_print() {
+            rgb_histograms(&rgb)
+        } else {
+            // Legacy looks keep their original count.
+            plate_histograms(planes, place, lamps, table, field)
+        };
+        return (rgb, hist);
+    }
     let width = planes[0].width.max(1);
     let n = planes.iter().map(|p| p.data.len()).min().unwrap_or(0);
     let gains = lamps.map(|l| table.gain(place + l));
-    let print = table.screen.is_print();
     let mut rgb = vec![0; n * 3];
     let hist = rgb
         .par_chunks_mut(width * 3)
@@ -1508,10 +1528,15 @@ fn paper_plate(
                 for (x, px) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                     let times = line.at(x);
                     let i = y * width + x;
+                    let solved = (!times.is_unit()).then(|| timed.solved(times));
                     for c in 0..3 {
-                        let (view, show, _) = timed.faces(planes[c].data[i] * gains[c], times);
+                        let value = planes[c].data[i] * gains[c];
+                        let (view, show, _) = match solved {
+                            None => table.faces_of(value),
+                            Some(s) => timed.faces_solved(value, times, s),
+                        };
                         px[c] = show;
-                        bins[c][usize::from(if print { show } else { view })] += 1;
+                        bins[c][usize::from(view)] += 1;
                     }
                 }
                 bins
@@ -2051,11 +2076,17 @@ impl<'a> Timed<'a> {
     /// `(view, show, clip)` of a placed linear value under `times`.
     #[inline]
     fn faces(&mut self, lp: f64, times: Times) -> (u8, u8, u8) {
-        let t = self.table;
         if times.is_unit() {
-            return t.faces_of(lp);
+            return self.table.faces_of(lp);
         }
-        match self.solved(times) {
+        let solved = self.solved(times);
+        self.faces_solved(lp, times, solved)
+    }
+
+    #[inline]
+    fn faces_solved(&self, lp: f64, times: Times, solved: Solved) -> (u8, u8, u8) {
+        let t = self.table;
+        match solved {
             Solved::Factor(k) => t.faces_of(lp * k),
             Solved::Logged { soft, hard } => t.faces(t.timed.as_ref().unwrap().eval_logged(lp, soft, hard)),
             Solved::Exact => t.faces(t.tone.eval_timed(lp, times)),
@@ -3203,24 +3234,10 @@ pub fn render_preview(
     let mask = stages.mask(v, field.as_ref(), width, height);
     let gray = gray_preview(stages.mixed(s, v), v.place, table, field.as_ref(), mask.as_deref());
     let (rgb, hist_rgb) = match v.plate.filter(|_| !s.is_mono()) {
-        Some(plate) if table.timed.is_some() => {
-            let planes = stages.plate(s, v, &plate.weights);
-            let (rgb, hist) =
-                paper_plate(planes, v.place, plate.lamps, table, field.as_ref(), mask.as_deref());
-            (Some(rgb), Some(hist))
-        }
         Some(plate) => {
             let planes = stages.plate(s, v, &plate.weights);
-            let rgb = display_rgb_with(planes, v.place, plate.lamps, table, field.as_ref());
-            // The outlines stand on the print's values, as the bars under
-            // them do. Where the screen shows the print's values the
-            // bytes are those; where it shows the file's samples the
-            // channels are counted through the table's other face.
-            let hist = if table.screen.is_print() {
-                rgb_histograms(&rgb)
-            } else {
-                plate_histograms(planes, v.place, plate.lamps, table, field.as_ref())
-            };
+            let (rgb, hist) =
+                preview_plate(planes, v.place, plate.lamps, table, field.as_ref(), mask.as_deref());
             (Some(rgb), Some(hist))
         }
         None => (None, None),
@@ -5028,13 +5045,13 @@ mod histogram_tests {
                     } else {
                         plate_histograms(&planes, 0.3, lamps, &table, field.as_ref())
                     };
-                    let (rgb, bins) = paper_plate(&planes, 0.3, lamps, &table, field.as_ref(), None);
+                    let (rgb, bins) = preview_plate(&planes, 0.3, lamps, &table, field.as_ref(), None);
                     assert_eq!(rgb, expected);
                     assert_eq!(bins, counts);
                     if let Some(field) = &field {
                         assert!(MaskRow::raster(field, w, h, 0).is_none());
                         let rows = MaskRow::raster(field, w, h, usize::MAX).unwrap();
-                        let cached = paper_plate(&planes, 0.3, lamps, &table, Some(field), Some(&rows));
+                        let cached = preview_plate(&planes, 0.3, lamps, &table, Some(field), Some(&rows));
                         assert_eq!(cached, (expected, counts));
                     }
                 }
