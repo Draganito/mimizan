@@ -4,9 +4,8 @@
 #
 # Nothing is published unless the tag is the version in Cargo.toml and CI
 # (ci.yml: the tests on Linux, Windows and macOS) has passed on the tagged
-# commit. The tag is pushed with main, so that CI run is already on its
-# way; the packages build beside it and wait for it. Where CI fails, it is
-# run again or the fault is fixed, and the `ci` job here is run again.
+# commit. A stable release waits for the push to main. A numbered RC runs
+# the same CI directly on the tag, without merging the candidate first.
 #
 # The cache: a cache saved by a tag's run belongs to that tag, and no later
 # run can read it; a tag reads what main saved. So every workflow that
@@ -28,20 +27,34 @@ permissions:
 jobs:
   # The tag names the version the programs will say they are.
   version:
-    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
+    outputs:
+      rc: ${{ steps.tag.outputs.rc }}
+      notes: ${{ steps.tag.outputs.notes }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: The tag is the version
+        id: tag
+        if: github.ref_type == 'tag'
         env:
           TAG: ${{ github.ref_name }}
-        run: bash dist/check_release_tag.sh "$TAG"
+        run: |
+          bash dist/check_release_tag.sh "$TAG"
+          if [[ -f "dist/notes/$TAG.md" ]]; then
+            {
+              echo 'notes<<END_RELEASE_NOTES'
+              cat "dist/notes/$TAG.md"
+              echo
+              echo 'END_RELEASE_NOTES'
+            } >> "$GITHUB_OUTPUT"
+          fi
 
-  # CI on the tagged commit, waited for.
+  # Stable tags still require a successful push to main at this exact SHA.
   ci:
-    if: startsWith(github.ref, 'refs/tags/')
+    needs: version
+    if: github.ref_type == 'tag' && needs.version.outputs.rc == ''
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -57,7 +70,15 @@ jobs:
           SHA: ${{ github.sha }}
         run: bash dist/wait_for_ci.sh "$REPO" "$SHA"
 
+  rc-ci:
+    needs: version
+    if: needs.version.outputs.rc != ''
+    uses: ./.github/workflows/ci.yml
+    with:
+      rc: ${{ needs.version.outputs.rc }}
+
   linux:
+    needs: version
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -71,6 +92,8 @@ jobs:
       - name: cargo-deb
         run: cargo install cargo-deb --version 3.8.0 --locked
       - name: Build artefacts
+        env:
+          MIMIZAN_RC: ${{ needs.version.outputs.rc }}
         run: dist/make_release.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -81,6 +104,7 @@ jobs:
           if-no-files-found: error
 
   windows:
+    needs: version
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -93,6 +117,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build artefacts
         shell: pwsh
+        env:
+          MIMIZAN_RC: ${{ needs.version.outputs.rc }}
         run: pwsh -ExecutionPolicy Bypass -File ./dist/make_release.ps1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -106,6 +132,7 @@ jobs:
           if-no-files-found: error
 
   macos:
+    needs: version
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -119,6 +146,8 @@ jobs:
           shared-key: dist
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build artefacts
+        env:
+          MIMIZAN_RC: ${{ needs.version.outputs.rc }}
         run: bash dist/make_release_macos.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -127,9 +156,15 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [version, ci, linux, windows, macos]
-    # By hand on main there is no tag to publish under.
-    if: startsWith(github.ref, 'refs/tags/')
+    needs: [version, ci, rc-ci, linux, windows, macos]
+    # Exactly one CI job is deliberately skipped. Require positive results
+    # from the other one and every packager, never just absence of failures.
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
+      needs.version.result == 'success' && needs.linux.result == 'success' &&
+      needs.windows.result == 'success' && needs.macos.result == 'success' &&
+      ((needs.version.outputs.rc != '' && needs.rc-ci.result == 'success') ||
+       (needs.version.outputs.rc == '' && needs.ci.result == 'success'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -142,6 +177,13 @@ jobs:
       - name: Upload to the release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
-          files: release-assets/*
+          files: |
+            release-assets/mimizan_*.deb
+            release-assets/mimizan-*-x86_64-linux.tar.gz
+            release-assets/mimizan-*-x86_64-windows.zip
+            release-assets/mimizan-*-aarch64-macos.zip
+          fail_on_unmatched_files: true
+          body: ${{ needs.version.outputs.notes }}
           generate_release_notes: true
-          prerelease: ${{ contains(github.ref_name, '-rc') }}
+          prerelease: ${{ needs.version.outputs.rc != '' }}
+          make_latest: ${{ needs.version.outputs.rc != '' && 'false' || 'true' }}

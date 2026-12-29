@@ -16,7 +16,7 @@ MINUTES="${3:-120}"
 NONE_AFTER=10
 
 for ((minute = 0; minute <= MINUTES; minute++)); do
-    RUN=$(gh run list --repo "$REPO" --workflow ci.yml --commit "$SHA" --event push --limit 1 \
+    RUN=$(gh run list --repo "$REPO" --workflow ci.yml --branch main --commit "$SHA" --event push --limit 1 \
         --json status,conclusion,url \
         --jq 'if length == 0 then "none" else .[0] | "\(.status) \(.conclusion) \(.url)" end')
     case "$RUN" in
