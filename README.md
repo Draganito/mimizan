@@ -9,7 +9,9 @@ The name comes from the beach where I had the idea. I’m an analog photographer
 **[From RAW to Print](docs/Mimizan-Lab-Handbook-EN.pdf)** — Illustrated beginner’s handbook (English · PDF, 20 pages)<br>
 **[Vom RAW zum Abzug](docs/Mimizan-Lab-Handbuch-DE.pdf)** — Bebildertes Handbuch für Einsteiger (Deutsch · PDF, 20 Seiten)
 
-In Mimizan Lab 0.99.45, you can **crop freely** or choose **6×4.5** for medium format. You can also set the strength of **Dodge & burn** with a slider or type an EV value, without a mouse wheel.
+In Mimizan Lab 0.99.46, the darkroom preview is faster when you change grade, exposure or Dodge & burn. Under **Negative → Development** you can also turn on **Darkroom preview on the graphics card**. It starts off, and the TIFF stays the same.
+
+Since 0.99.45, you can **crop freely** or choose **6×4.5** for medium format. You can also set the strength of **Dodge & burn** with a slider or type an EV value, without a mouse wheel.
 
 Since 0.99.44, **the contact sheet replaces the film strip**. Press **G** to open it. This also works in [0.99.43](https://github.com/Draganito/mimizan/releases/tag/v0.99.43), where the strip is still visible.
 
@@ -39,15 +41,15 @@ Your RAW file stays untouched. Mimizan saves your settings beside it in `<name>.
 
 Supported RAW formats include NEF, CR2, CR3, ARW, RAF, RW2, ORF, PEF and DNG.
 
-### Testing the graphics card preview (0.99.46 release candidates)
+### Darkroom preview on the graphics card
 
-In **Negative → Development**, tick **Darkroom preview on the graphics card**. It takes effect immediately for grade, exposure and Dodge & burn, in both Monochrome and Plate. It starts off at every launch, is independent of X-Trans and is never written to the recipe. The downloads below are still the stable version.
+In **Negative → Development**, tick **Darkroom preview on the graphics card**. It takes effect immediately for grade, exposure and Dodge & burn, in both Monochrome and Plate. It starts off at every launch, is independent of X-Trans and is never written to the recipe.
 
 The line below the switch shows what rendered the preview and how long it took, including transfers. Compare the same edits at the same zoom, skipping the first frame while the card starts. Try the whole picture and a close-up. The CPU still prepares the paper curves and brush masks, counts the full-resolution histograms and renders the print loupe and TIFF.
 
 The preview checks a calibration strip at startup and samples each result against the CPU. A difference of one 8-bit display level is allowed. If the card fails, times out or misses that check, the CPU takes over. Turn the option off and on to try again. Older curves, large windows (over eight million pixels) and the new strips exposed by panning use the CPU.
 
-Please [report your results](https://github.com/Draganito/mimizan/issues) with the version in the title bar, operating system, graphics card, zoom and the times with the switch off and on. If you see a difference in the picture or a fallback, include the steps and the status shown under the switch.
+If you see a difference in the picture or a fallback, please [tell me](https://github.com/Draganito/mimizan/issues) with the version in the title bar, operating system, graphics card, zoom, the times with the switch off and on, and the status shown under the switch.
 
 ## Developing film negatives
 
@@ -165,29 +167,29 @@ For comparison, the GitHub builds include AMaZE, RCD, LMMSE, DCB and DHT for Bay
 
 ### Debian and Ubuntu
 
-[mimizan_0.99.45-1_amd64.deb](https://github.com/Draganito/mimizan/releases/download/v0.99.45/mimizan_0.99.45-1_amd64.deb)
+[mimizan_0.99.46-1_amd64.deb](https://github.com/Draganito/mimizan/releases/download/v0.99.46/mimizan_0.99.46-1_amd64.deb)
 
 ```bash
-sudo apt install ./mimizan_0.99.45-1_amd64.deb
+sudo apt install ./mimizan_0.99.46-1_amd64.deb
 ```
 
 For Ubuntu 22.04 or later and Debian 12 or later (64-bit Intel and AMD).
 
 ### Other Linux, 64-bit Intel and AMD
 
-[mimizan-0.99.45-x86_64-linux.tar.gz](https://github.com/Draganito/mimizan/releases/download/v0.99.45/mimizan-0.99.45-x86_64-linux.tar.gz)
+[mimizan-0.99.46-x86_64-linux.tar.gz](https://github.com/Draganito/mimizan/releases/download/v0.99.46/mimizan-0.99.46-x86_64-linux.tar.gz)
 
 Unpack it and start `mimizan-gui`. Leave `cameras` and `look` next to the program.
 
 ### Windows, 64-bit Intel and AMD
 
-[mimizan-0.99.45-x86_64-windows.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.45/mimizan-0.99.45-x86_64-windows.zip)
+[mimizan-0.99.46-x86_64-windows.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.46/mimizan-0.99.46-x86_64-windows.zip)
 
 Windows 10 or later. Unzip it and start `mimizan-gui.exe`. Leave `cameras` and `look` next to the program. SmartScreen may ask for confirmation because the download is unsigned. A signed build is available in the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5).
 
 ### macOS, Apple silicon
 
-[mimizan-0.99.45-aarch64-macos.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.45/mimizan-0.99.45-aarch64-macos.zip)
+[mimizan-0.99.46-aarch64-macos.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.46/mimizan-0.99.46-aarch64-macos.zip)
 
 macOS 12 or later. Unzip the archive and open `Mimizan Lab.app`. The GitHub download is unsigned. If macOS blocks it, check that you downloaded the correct release before following [Apple’s instructions for opening an app from an unidentified developer](https://support.apple.com/guide/mac-help/mh40616/mac). If macOS reports the app as damaged, download a fresh copy or use the signed Mac App Store edition.
 
