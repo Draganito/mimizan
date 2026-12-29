@@ -34,10 +34,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y mesa-vulkan-drivers
+      # As on Windows, each X-Trans GPU test opens its own device. The
+      # parallel test process also crashed with SIGSEGV on Mesa Vulkan.
       - name: Tests
         env:
           MIMIZAN_TEST_CARD: "1"
-        run: cargo test --release --workspace
+        run: |
+          cargo test --release --workspace --exclude mimizan-lab-xtrans
+          cargo test --release -p mimizan-lab-xtrans --features gpu -- --test-threads=1
       # The programs carry the graphics card's path. The crate builds
       # without it, and then the processor is all there is.
       - name: The X-Trans crate without the graphics card
