@@ -2167,41 +2167,46 @@ impl ToneTable {
 
     /// The table of `tone` for a picture shown on `screen`.
     fn build_on(tone: &ToneMap, screen: Screen) -> Self {
-        let built: Vec<(u8, u8, u8)> = (0..TABLE_SLOTS)
-            .into_par_iter()
-            .map(|i| Self::faces_on(tone.eval(slot_value(i)), screen))
-            .collect();
-        let mut view = Vec::with_capacity(built.len());
-        let mut show = Vec::with_capacity(built.len());
-        let mut clip = Vec::with_capacity(built.len());
-        for (v, s, c) in built {
-            view.push(v);
-            show.push(s);
-            clip.push(c);
-        }
-        Self { view, show, clip, tone: tone.clone(), timed: tone.table(), screen }
+        let mut view = vec![0; TABLE_SLOTS];
+        let mut show = vec![0; TABLE_SLOTS];
+        let mut clip = vec![0; TABLE_SLOTS];
+        // Independent tables on the existing pool. Write each face directly
+        // into its final slot, with the same evaluation and rounding.
+        let ((), timed) = rayon::join(
+            || {
+                (&mut view, &mut show, &mut clip).into_par_iter().enumerate().for_each(|(i, (v, s, c))| {
+                    (*v, *s, *c) = Self::faces_on(tone.eval(slot_value(i)), screen);
+                });
+            },
+            || tone.table(),
+        );
+        Self { view, show, clip, tone: tone.clone(), timed, screen }
     }
 }
 
-/// The paper for `tone` on `screen`, kept while the exposures and the
-/// file's curve stay put. A pan reuses it.
+/// A few recent stops for the slider's return journey, most recent first.
+/// Four paper tables occupy 3 MiB. The preview worker owns and drops them.
 #[derive(Default)]
 pub struct ToneHold {
-    held: Option<(Tone, Screen, ToneTable)>,
+    held: Vec<(Tone, ToneTable)>,
 }
 
 impl ToneHold {
+    const LIMIT: usize = 4;
+
     pub fn get(&mut self, tone: &Tone, screen: Screen) -> &ToneTable {
-        let fresh = !matches!(&self.held, Some((t, on, _)) if t == tone && *on == screen);
-        if fresh {
-            self.held = Some((tone.clone(), screen, ToneTable::build_on(&tone.compile(), screen)));
+        if let Some(i) = self.held.iter().position(|(t, table)| t == tone && table.screen == screen) {
+            self.held[..=i].rotate_right(1);
+        } else {
+            self.held.truncate(Self::LIMIT - 1);
+            self.held.insert(0, (tone.clone(), ToneTable::build_on(&tone.compile(), screen)));
         }
-        &self.held.as_ref().unwrap().2
+        &self.held[0].1
     }
 
     #[cfg(test)]
     pub(crate) fn holds_a_table(&self) -> bool {
-        self.held.is_some()
+        !self.held.is_empty()
     }
 }
 
@@ -5215,12 +5220,36 @@ mod histogram_tests {
             assert!((i32::from(timed.show(l, third)) - want).abs() <= 1, "{l}");
         }
 
-        // The worker keeps one table: another screen is another table.
+        // Another screen is another table.
         let mut hold = ToneHold::default();
         assert_eq!(hold.get(&paper, Screen::PRINT).show, print.show);
         assert_eq!(hold.get(&paper, screen).show, file.show);
         assert_ne!(file.show, print.show);
         assert_eq!(hold.get(&paper, Screen::PRINT).show, print.show);
+    }
+
+    #[test]
+    fn recent_tables_keep_exact_slots_and_evict_the_least_recent_stop() {
+        let mut hold = ToneHold::default();
+        let base = paper::SplitGrade::default();
+        let digital = Tone::Paper(base.clone());
+        let film = Tone::Paper(base.clone().on_film(true));
+        let screen = Screen(GrayTrc::Srgb);
+        let first = hold.get(&digital, screen).show.as_ptr();
+        hold.get(&film, screen);
+        hold.get(&digital, Screen::PRINT);
+        hold.get(&Tone::Paper(base.graded(2)), screen);
+        assert_eq!(hold.get(&digital, screen).show.as_ptr(), first);
+        hold.get(&Tone::Paper(base.shifted(0.25)), screen);
+        assert_eq!(hold.held.len(), ToneHold::LIMIT);
+        assert!(!hold.held.iter().any(|(t, _)| t == &film));
+        for (tone, table) in &hold.held {
+            let map = tone.compile();
+            for i in 0..TABLE_SLOTS {
+                let expected = ToneTable::faces_on(map.eval(slot_value(i)), table.screen);
+                assert_eq!((table.view[i], table.show[i], table.clip[i]), expected);
+            }
+        }
     }
 
     /// The same plate shown in sRGB and in the Adobe space, with the same
