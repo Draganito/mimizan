@@ -1574,6 +1574,8 @@ enum PreviewMsg {
     Request(PreviewRequest),
     /// The session was let go. What the thread kept of it is dropped.
     Forget,
+    /// An explicit user toggle also resets a failed GPU probe.
+    ResetBackend,
 }
 
 pub struct Preview {
@@ -1608,6 +1610,10 @@ impl Preview {
     /// started is not started, and the next picture is taken after that.
     pub fn forget(&mut self) {
         self.worker.send_if_running(PreviewMsg::Forget);
+    }
+
+    pub fn reset_backend(&mut self) {
+        self.worker.send_if_running(PreviewMsg::ResetBackend);
     }
 
     /// All finished results since the last poll, oldest first (an image and
@@ -1729,6 +1735,10 @@ fn deliver_preview(
         match msg {
             PreviewMsg::Request(r) => pending = Some(r),
             PreviewMsg::Forget => {
+                pending = None;
+                *hold = PreviewHold { gpu: hold.gpu.forget_image(), ..Default::default() };
+            }
+            PreviewMsg::ResetBackend => {
                 pending = None;
                 *hold = PreviewHold::default();
             }

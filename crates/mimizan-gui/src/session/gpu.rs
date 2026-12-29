@@ -270,6 +270,14 @@ impl PreviewGpu {
 
     pub fn invalidate_tile(&mut self) {
         self.resident[1] = Resident::default();
+        // A pan may reuse the held tile and paint only its gaps on the
+        // CPU. A full GPU dispatch below replaces this status.
+        self.bypass = Some("pan");
+    }
+
+    /// Releasing an image must not automatically retry a broken driver.
+    pub fn forget_image(&mut self) -> Self {
+        Self { enabled: self.enabled, failed: self.failed.take(), ..Default::default() }
     }
 
     fn ready(&self) -> bool {
@@ -413,6 +421,9 @@ mod tests {
         assert!(gpu.ready() && gpu.helper.is_none());
         gpu.failed = Some("device lost".into());
         assert!(!gpu.ready() && !gpu.enable(true));
+        assert_eq!(gpu.status().as_deref(), Some("CPU: device lost"));
+        gpu = gpu.forget_image();
+        assert!(!gpu.enable(true) && !gpu.ready());
         assert_eq!(gpu.status().as_deref(), Some("CPU: device lost"));
         assert!(gpu.enable(false));
         assert!(gpu.enable(true) && gpu.ready());
