@@ -1441,6 +1441,52 @@ fn display_rgb_with(
     out
 }
 
+/// On paper, solve each channel once for both the screen and the histogram.
+/// Count the print, not the sRGB bytes. Where the screen already shows the
+/// print, keep counting its rounded file bytes as `rgb_histograms` does.
+fn paper_plate(
+    planes: &[Plane; 3],
+    place: f64,
+    lamps: [f64; 3],
+    table: &ToneTable,
+    field: Option<&Field>,
+) -> (Vec<u8>, [[u32; 256]; 3]) {
+    let width = planes[0].width.max(1);
+    let n = planes.iter().map(|p| p.data.len()).min().unwrap_or(0);
+    let gains = lamps.map(|l| table.gain(place + l));
+    let print = table.screen.is_print();
+    let mut rgb = vec![0; n * 3];
+    let hist = rgb
+        .par_chunks_mut(width * 3)
+        .enumerate()
+        .fold(
+            || [[0u32; 256]; 3],
+            |mut bins, (y, row)| {
+                let mut timed = Timed::new(table);
+                let line = FieldRow::varying(field, y, 0, width);
+                for (x, px) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                    let times = line.at(x);
+                    let i = y * width + x;
+                    for c in 0..3 {
+                        let (view, show, _) = timed.faces(planes[c].data[i] * gains[c], times);
+                        px[c] = show;
+                        bins[c][usize::from(if print { show } else { view })] += 1;
+                    }
+                }
+                bins
+            },
+        )
+        .reduce(|| [[0; 256]; 3], add_rgb_bins);
+    (rgb, hist)
+}
+
+fn add_rgb_bins(mut a: [[u32; 256]; 3], b: [[u32; 256]; 3]) -> [[u32; 256]; 3] {
+    for (x, y) in a.iter_mut().flatten().zip(b.iter().flatten()) {
+        *x += y;
+    }
+    a
+}
+
 /// The three channels of a plate print counted on the print's values:
 /// the pixels of [`display_rgb_with`], each in the bin the histogram
 /// gives its print value, whatever the screen shows it as.
@@ -1468,15 +1514,7 @@ fn plate_histograms(
             }
             bins
         })
-        .reduce(
-            || [[0u32; 256]; 3],
-            |mut a, b| {
-                for (x, y) in a.iter_mut().flatten().zip(b.iter().flatten()) {
-                    *x += y;
-                }
-                a
-            },
-        )
+        .reduce(|| [[0u32; 256]; 3], add_rgb_bins)
 }
 
 /// The visible window of a fitted print as the worker shows it, its two
@@ -3082,30 +3120,16 @@ pub fn render_preview(
     stages: &mut PreviewStages,
     table: &ToneTable,
 ) -> PreviewImage {
-    let g = Geometry::of(s, v);
-    let (fw, fh) = (g.fw, g.fh);
-    let (small, window) = {
-        let shown = stages.shown(s, v);
-        (shown.small, shown.window)
-    };
-    // The burns over the preview's pixels: a preview pixel to the small
-    // frame, the small frame to the full one by its sides, then through
-    // the straighten onto the upright negative.
-    let field = g.field(v).map(|f| {
-        let (sx, sy) = (fw as f64 / small.0.max(1) as f64, fh as f64 / small.1.max(1) as f64);
-        f.through(&Affine {
-            a: sx,
-            b: 0.0,
-            c: 0.0,
-            d: sy,
-            tx: f64::from(window.x) * sx,
-            ty: f64::from(window.y) * sy,
-        })
-    });
+    let field = preview_field(stages, s, v);
     let mixed = stages.mixed(s, v);
     let (width, height) = (mixed.width, mixed.height);
     let gray = display_bytes_with(mixed, v.place, table, field.as_ref());
     let (rgb, hist_rgb) = match v.plate.filter(|_| !s.is_mono()) {
+        Some(plate) if table.timed.is_some() => {
+            let planes = stages.plate(s, v, &plate.weights);
+            let (rgb, hist) = paper_plate(planes, v.place, plate.lamps, table, field.as_ref());
+            (Some(rgb), Some(hist))
+        }
         Some(plate) => {
             let planes = stages.plate(s, v, &plate.weights);
             let rgb = display_rgb_with(planes, v.place, plate.lamps, table, field.as_ref());
@@ -4877,6 +4901,60 @@ mod histogram_tests {
         assert_eq!(session.negative.plane.height, 0);
         assert!(session.negative.plane.data.is_empty());
         assert!(session.width > 0 && session.height > 0);
+    }
+
+    #[test]
+    fn one_pass_matches_separate_plate_and_print_counts_exactly() {
+        use mimizan_core::burn::{Light, Tip};
+        let (w, h) = (127, 91);
+        let planes = [17, 37, 73].map(|k| {
+            Plane::from_vec(w, h, (0..w * h).map(|i| ((i * k % 4093) as f64 / 1024.0).powi(2)).collect())
+        });
+        let lamps = [-0.5, 0.0, 0.25];
+        let strokes = [
+            Stroke::Hand {
+                tip: Tip { rx: 0.13, ry: 0.09, angle: 20.0, feather: 0.03 },
+                stops: -0.75,
+                light: Light::Both,
+                points: vec![[-0.3, 0.1], [0.2, -0.1]],
+            },
+            Stroke::Card {
+                x: -0.1,
+                y: 0.0,
+                angle: 40.0,
+                travel: 0.15,
+                feather: 0.06,
+                stops: 1.25,
+                light: Light::Soft,
+            },
+            Stroke::Card {
+                x: 0.1,
+                y: 0.0,
+                angle: 120.0,
+                travel: 0.05,
+                feather: 0.02,
+                stops: -0.5,
+                light: Light::Hard,
+            },
+        ];
+        for film in [false, true] {
+            let tone = Tone::Paper(paper::SplitGrade::new(0.35, -0.75).on_film(film));
+            for screen in [Screen::PRINT, Screen(GrayTrc::Srgb)] {
+                let table = ToneTable::build_on(&tone.compile(), screen);
+                for n in 0..=strokes.len() {
+                    let field = Field::new(&strokes[..n], burn::normalize(w, h));
+                    let expected = display_rgb_with(&planes, 0.3, lamps, &table, field.as_ref());
+                    let counts = if screen.is_print() {
+                        rgb_histograms(&expected)
+                    } else {
+                        plate_histograms(&planes, 0.3, lamps, &table, field.as_ref())
+                    };
+                    let (rgb, bins) = paper_plate(&planes, 0.3, lamps, &table, field.as_ref());
+                    assert_eq!(rgb, expected);
+                    assert_eq!(bins, counts);
+                }
+            }
+        }
     }
 
     /// The screen of a print is the sample its file holds. The grey sheet
