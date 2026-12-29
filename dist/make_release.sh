@@ -44,7 +44,7 @@ fi
 # --- tarball -----------------------------------------------------------------
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
-NAME="mimizan-$VERSION-x86_64-linux"
+NAME="mimizan-$VERSION${MIMIZAN_RC:-}-x86_64-linux"
 mkdir -p "$STAGE/$NAME"
 cp "$CLI" "$GUI" "$STAGE/$NAME/"
 cp -r "$PROJECT_DIR/cameras" "$PROJECT_DIR/look" "$STAGE/$NAME/"
@@ -67,7 +67,12 @@ echo "==> $TARBALL ($(du -h "$TARBALL" | cut -f1))"
 # --- .deb --------------------------------------------------------------------
 if command -v cargo-deb >/dev/null; then
     rm -f "$PROJECT_DIR"/dist/mimizan_*.deb
-    DEB=$(cd "$PROJECT_DIR" && cargo deb -p mimizan-cli --profile dist --no-build -o "$PROJECT_DIR/dist/" | tail -1)
+    # Debian orders 0.99.46~rc2 before 0.99.46, so the stable build upgrades it.
+    deb_args=()
+    if [[ -n "${MIMIZAN_RC:-}" ]]; then
+        deb_args=(--deb-version "$VERSION~${MIMIZAN_RC#-}-1")
+    fi
+    DEB=$(cd "$PROJECT_DIR" && cargo deb -p mimizan-cli --profile dist --no-build "${deb_args[@]}" -o "$PROJECT_DIR/dist/" | tail -1)
     [[ -f "$DEB" ]] || { echo "ERROR: cargo deb produced no package"; exit 1; }
     LISTING=$(dpkg-deb -c "$DEB")
     for f in \

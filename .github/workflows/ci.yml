@@ -4,12 +4,19 @@ on:
   push:
     branches: [main, master]
   pull_request:
+  # A candidate can be tested and published before its branch is merged.
+  workflow_call:
+    inputs:
+      rc:
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  MIMIZAN_RC: ${{ inputs.rc }}
 
 jobs:
   check:
@@ -24,6 +31,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Format
         run: cargo fmt --all -- --check
+      - name: Stable and candidate release tags
+        run: bash dist/test_release_tag.sh
       - name: Clippy
         run: cargo clippy --release --all-targets -- -D warnings
       # The X-Trans demosaic's first step also runs on a graphics card
@@ -34,10 +43,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y mesa-vulkan-drivers
+      # As on Windows, each X-Trans GPU test opens its own device. The
+      # parallel test process also crashed with SIGSEGV on Mesa Vulkan.
       - name: Tests
         env:
           MIMIZAN_TEST_CARD: "1"
-        run: cargo test --release --workspace
+        run: |
+          cargo test --release --workspace --exclude mimizan-lab-xtrans
+          cargo test --release -p mimizan-lab-xtrans --features gpu -- --test-threads=1
       # The programs carry the graphics card's path. The crate builds
       # without it, and then the processor is all there is.
       - name: The X-Trans crate without the graphics card

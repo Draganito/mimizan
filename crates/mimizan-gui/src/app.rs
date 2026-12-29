@@ -1110,6 +1110,11 @@ pub struct App {
     /// The program's own X-Trans demosaic works on the graphics card
     /// where one answers. Off, on the processor.
     xtrans_card: bool,
+    /// Deliberately not persisted. Even after a driver crash the next
+    /// launch uses the reference preview until explicitly opted in.
+    preview_card: bool,
+    preview_backend: Option<String>,
+    detail_backend: Option<String>,
     /// The graphics card, or why none answers. The system is asked the
     /// first time the box is on, and not before: a window that never
     /// uses the card never opens it.
@@ -1563,6 +1568,10 @@ impl App {
             xtrans_suppression: persisted.xtrans_suppression.unwrap_or(0).min(5),
             xtrans_pending: false,
             xtrans_card,
+            preview_card: std::env::var_os("MIMIZAN_SCREENSHOT").is_some()
+                && std::env::var("MIMIZAN_SCREENSHOT_PREVIEW_GPU").as_deref() == Ok("1"),
+            preview_backend: None,
+            detail_backend: None,
             card_answer: None,
             xtrans_ours: false,
             xtrans_mosaic: false,
@@ -5050,8 +5059,9 @@ impl App {
                 }
                 ctx.request_repaint();
             }
-            // 1:1 requested: wait for the full-resolution window to arrive.
-            4 if self.detail_rect.is_some() && self.wanted_detail == self.detail_rect => {
+            // A small negative is already full resolution in the fit
+            // texture. After the zoom is applied it needs no extra tile.
+            4 if !self.zoom_to_1to1 && self.wanted_detail == self.detail_rect => {
                 self.screenshot_state = 1;
                 ctx.request_repaint();
             }
@@ -5154,9 +5164,17 @@ impl App {
     }
 
     fn apply_preview(&mut self, ctx: &egui::Context, r: PreviewResult) {
+        if (r.image.is_some() || r.detail.is_some())
+            && self.screenshot_to.is_some()
+            && std::env::var_os("MIMIZAN_SCREENSHOT_PREVIEW_GPU").is_some()
+        {
+            tracing::info!("Preview: {} ({} ms)", r.backend.as_deref().unwrap_or("CPU"), r.ms);
+        }
         if r.image.is_some() {
+            self.preview_backend = r.backend;
             self.preview_ms = r.ms;
         } else if r.detail.is_some() {
+            self.detail_backend = r.backend;
             self.detail_ms = r.ms;
         }
         if let Some(im) = r.image {
@@ -5296,6 +5314,7 @@ impl App {
             }
         }
         self.preview.request(PreviewRequest {
+            gpu: self.preview_card,
             session: Arc::clone(s),
             view: view.clone(),
             detail: self.wanted_detail,
@@ -6014,6 +6033,7 @@ impl App {
             ui.separator();
             ui.add_space(4.0);
             self.card_box(ui);
+            self.preview_card_box(ui);
         }
     }
 
@@ -6174,9 +6194,12 @@ impl App {
         ui.add_space(10.0);
         ui.separator();
         self.histogram_section(ui);
-        ui.collapsing("Development", |ui| {
+        let capture =
+            self.screenshot_to.is_some() && std::env::var_os("MIMIZAN_SCREENSHOT_PREVIEW_GPU").is_some();
+        egui::CollapsingHeader::new("Development").default_open(capture).show(ui, |ui| {
             let editing = !self.another_file_on_the_way();
             ui.add_enabled_ui(editing, |ui| {
+                self.preview_card_box(ui);
                 if s.is_mono() {
                     ui.label(
                         RichText::new(
@@ -6572,6 +6595,43 @@ impl App {
         self.persist();
         if amaze_changed || rcd_changed || lmmse_changed || dcb_changed || dht_changed || was_demosaic {
             self.open_anew(s.path.clone());
+        }
+    }
+
+    fn preview_card_box(&mut self, ui: &mut egui::Ui) {
+        if ui
+            .checkbox(&mut self.preview_card, "Darkroom preview on the graphics card")
+            .on_hover_text(
+                "Experimental · grade, exposure and dodge & burn. Applies now, for this run only. \
+                Exports, full-resolution histogram counts and the print loupe stay on the CPU. Independent of X-Trans. \
+                Turn off and back on to retry after a fallback.",
+            )
+            .changed()
+        {
+            // A pending result may have exactly the same recipe. It must
+            // not overwrite the new backend's pixels or its timing.
+            self.preview.reset_backend();
+            self.last_view = None;
+            self.picture_gen = self.generation + 1;
+            self.preview_backend = None;
+            self.detail_backend = None;
+            self.preview_ms = 0;
+            self.detail_ms = 0;
+        }
+        if self.session.is_some() {
+            let (ms, backend) = if self.wanted_detail.is_some() {
+                (self.detail_ms, &self.detail_backend)
+            } else {
+                (self.preview_ms, &self.preview_backend)
+            };
+            let status =
+                backend.as_deref().unwrap_or(if self.preview_card { "Checking GPU…" } else { "CPU" });
+            let text = format!("{ms} ms · {status}");
+            ui.add(egui::Label::new(&text).truncate()).on_hover_text(format!(
+                "{text}\nPreview: {} ms · Detail window: {} ms, including transfers. \
+                    Compare after the first frame, which includes setup.",
+                self.preview_ms, self.detail_ms
+            ));
         }
     }
 

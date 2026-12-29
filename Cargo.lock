@@ -1904,7 +1904,7 @@ dependencies = [
 
 [[package]]
 name = "mimizan-cli"
-version = "0.99.45"
+version = "0.99.46"
 dependencies = [
  "anyhow",
  "clap",
@@ -1923,7 +1923,7 @@ dependencies = [
 
 [[package]]
 name = "mimizan-core"
-version = "0.99.45"
+version = "0.99.46"
 dependencies = [
  "criterion",
  "image",
@@ -1940,9 +1940,10 @@ dependencies = [
 
 [[package]]
 name = "mimizan-gui"
-version = "0.99.45"
+version = "0.99.46"
 dependencies = [
  "anyhow",
+ "bytemuck",
  "eframe",
  "egui",
  "egui-file-dialog",
@@ -1952,6 +1953,7 @@ dependencies = [
  "mimizan-core",
  "mimizan-lab-xtrans",
  "mimizan-mac",
+ "pollster",
  "rawler",
  "rayon",
  "serde",
@@ -1959,13 +1961,14 @@ dependencies = [
  "sysinfo",
  "tracing",
  "tracing-subscriber",
+ "wgpu",
  "winit",
  "winresource",
 ]
 
 [[package]]
 name = "mimizan-lab-xtrans"
-version = "0.99.45"
+version = "0.99.46"
 dependencies = [
  "bytemuck",
  "image",
@@ -1979,7 +1982,7 @@ dependencies = [
 
 [[package]]
 name = "mimizan-mac"
-version = "0.99.45"
+version = "0.99.46"
 dependencies = [
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",

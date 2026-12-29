@@ -15,7 +15,12 @@ VERSION=$(awk '/^\[workspace\.package\]/ { inside = 1; next }
                inside && /^version *=/ { gsub(/[" ]/, "", $0); sub(/^version=/, "", $0); print; exit }' \
     "$PROJECT_DIR/Cargo.toml")
 [[ -n "$VERSION" ]] || { echo "ERROR: no version in Cargo.toml"; exit 1; }
-case "$TAG" in
-    "v$VERSION" | "v$VERSION"-rc*) echo "==> tag $TAG is version $VERSION" ;;
-    *) echo "ERROR: the tag is $TAG and Cargo.toml says version $VERSION"; exit 1 ;;
-esac
+if [[ ! "$TAG" =~ ^"v$VERSION"(-rc[1-9][0-9]*)?$ ]]; then
+    echo "ERROR: expected v$VERSION or v$VERSION-rc<number>, got $TAG" >&2
+    exit 1
+fi
+SUFFIX="${TAG#"v$VERSION"}"
+echo "==> tag $TAG is version $VERSION$SUFFIX"
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+    echo "rc=$SUFFIX" >> "$GITHUB_OUTPUT"
+fi

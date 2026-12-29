@@ -48,6 +48,10 @@ egui-file-dialog.workspace = true
 rayon.workspace = true
 image.workspace = true
 rawler.workspace = true
+# Same compute backends as X-Trans, independent of the window renderer.
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "metal", "dx12", "vulkan"] }
+pollster = "1"
+bytemuck = { version = "1", features = ["derive"] }
 # Core load in the negative panel. CPU only: no process list, no extra thread pool.
 sysinfo = { version = "0.39.6", default-features = false, features = ["system"] }
 
