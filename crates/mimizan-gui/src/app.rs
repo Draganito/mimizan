@@ -1567,7 +1567,8 @@ impl App {
             xtrans_suppression: persisted.xtrans_suppression.unwrap_or(0).min(5),
             xtrans_pending: false,
             xtrans_card,
-            preview_card: false,
+            preview_card: std::env::var_os("MIMIZAN_SCREENSHOT").is_some()
+                && std::env::var("MIMIZAN_SCREENSHOT_PREVIEW_GPU").as_deref() == Ok("1"),
             preview_backend: None,
             card_answer: None,
             xtrans_ours: false,
@@ -5161,6 +5162,9 @@ impl App {
 
     fn apply_preview(&mut self, ctx: &egui::Context, r: PreviewResult) {
         if r.image.is_some() || r.detail.is_some() {
+            if self.screenshot_to.is_some() && std::env::var_os("MIMIZAN_SCREENSHOT_PREVIEW_GPU").is_some() {
+                tracing::info!("Preview: {} ({} ms)", r.backend.as_deref().unwrap_or("CPU"), r.ms);
+            }
             self.preview_backend = r.backend;
         }
         if r.image.is_some() {
@@ -6185,7 +6189,9 @@ impl App {
         ui.add_space(10.0);
         ui.separator();
         self.histogram_section(ui);
-        ui.collapsing("Development", |ui| {
+        let capture =
+            self.screenshot_to.is_some() && std::env::var_os("MIMIZAN_SCREENSHOT_PREVIEW_GPU").is_some();
+        egui::CollapsingHeader::new("Development").default_open(capture).show(ui, |ui| {
             let editing = !self.another_file_on_the_way();
             ui.add_enabled_ui(editing, |ui| {
                 self.preview_card_box(ui);
@@ -6592,7 +6598,7 @@ impl App {
             .checkbox(&mut self.preview_card, "Darkroom preview on the graphics card")
             .on_hover_text(
                 "Experimental · grade, exposure and dodge & burn. Applies now, for this run only. \
-                Exports, histogram counts and the print loupe stay on the CPU. Independent of X-Trans. \
+                Exports, full-resolution histogram counts and the print loupe stay on the CPU. Independent of X-Trans. \
                 Turn off and back on to retry after a fallback.",
             )
             .changed()
@@ -6612,11 +6618,12 @@ impl App {
             } else {
                 "CPU"
             });
-            let text = format!("{} ms · {status}", self.preview_ms);
+            let ms = if self.wanted_detail.is_some() { self.detail_ms } else { self.preview_ms };
+            let text = format!("{ms} ms · {status}");
             ui.add(egui::Label::new(RichText::new(&text).weak()).truncate()).on_hover_text(format!(
-                "{text}\nWhole preview, including transfers. Detail window: {} ms. \
+                "{text}\nPreview: {} ms · Detail window: {} ms, including transfers. \
                     Compare after the first frame, which includes setup.",
-                self.detail_ms
+                self.preview_ms, self.detail_ms
             ));
         }
     }

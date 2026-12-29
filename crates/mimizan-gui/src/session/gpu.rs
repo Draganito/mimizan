@@ -214,8 +214,22 @@ fn self_test(card: &mut compute::Card) -> Result<()> {
         rect: DetailRect { x: 0, y: 0, w: 257, h: 1 },
         slot: 0,
     };
-    let frame = input.frame(&mut Resident::default(), true)?;
-    input.verify(&card.run(&frame)?, 1)
+    let mut resident = Resident::default();
+    let frame = input.frame(&mut resident, true)?;
+    input.verify(&card.run(&frame)?, 1)?;
+    // Verify the separate-light path as well as the fast shared lookup.
+    let strokes = [Stroke::Card {
+        x: -0.45,
+        y: 0.0,
+        angle: 0.0,
+        travel: 0.8,
+        feather: 0.03,
+        stops: 1.25,
+        light: burn::Light::Soft,
+    }];
+    let field = Field::new(&strokes, burn::normalize(257, 1));
+    let input = Input { strokes: &strokes, field: field.as_ref(), ..input };
+    input.verify(&card.run(&input.frame(&mut resident, false)?)?, 1)
 }
 
 type PreviewKey = (ShownKey, Weights, Option<PlateWeights>);
@@ -251,7 +265,7 @@ impl PreviewGpu {
         if let Some(why) = self.bypass {
             return Some(format!("CPU: {why}"));
         }
-        self.helper.as_ref().map(|h| format!("GPU: {}", h.name))
+        self.helper.as_ref().map(|h| h.name.clone())
     }
 
     pub fn invalidate_tile(&mut self) {

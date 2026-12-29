@@ -45,7 +45,11 @@ impl Frame {
 pub fn serve() -> Result<()> {
     let mut input = io::stdin().lock();
     let mut out = io::BufWriter::new(io::stdout().lock());
-    let ready = Card::open(false).and_then(|mut card| {
+    // Exercise the real pipe and the real shader in headless screenshot
+    // tests. Never treat a software adapter as acceleration in the UI.
+    let test =
+        std::env::var_os("MIMIZAN_SCREENSHOT").is_some() && std::env::var_os("MIMIZAN_TEST_CARD").is_some();
+    let ready = Card::open(test).and_then(|mut card| {
         super::self_test(&mut card)?;
         Ok(card)
     });
@@ -65,7 +69,7 @@ pub fn serve() -> Result<()> {
 }
 
 pub(super) struct Helper {
-    child: Child,
+    child: Option<Child>,
     tx: Sender<Frame>,
     rx: Receiver<Vec<u8>>,
     pub name: String,
@@ -82,7 +86,7 @@ impl Helper {
         let mut input = child.stdin.take().context("no GPU input")?;
         let (tx, frames) = channel::<Frame>();
         let (reply, rx) = channel();
-        let mut helper = Self { child, tx, rx, name: String::new() };
+        let mut helper = Self { child: Some(child), tx, rx, name: String::new() };
         // Include both blocking pipe directions in the deadline. One frame
         // at a time, so a driver stall cannot queue photographs in memory.
         std::thread::Builder::new().name("preview-pipe".into()).spawn(move || -> Result<()> {
@@ -116,8 +120,10 @@ impl Drop for Helper {
     fn drop(&mut self) {
         // The driver can be stuck even during device teardown. Reap our
         // private helper off the preview thread in that case too.
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = std::thread::Builder::new().name("preview-reaper".into()).spawn(move || child.wait());
+        }
     }
 }
 

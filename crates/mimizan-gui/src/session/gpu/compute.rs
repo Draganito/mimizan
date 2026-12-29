@@ -57,7 +57,12 @@ impl Card {
         });
         let input = |_| buffer(&device, Usage::STORAGE | Usage::COPY_DST, 8);
         Ok(Self {
-            name: format!("{} ({})", info.name, info.backend),
+            name: format!(
+                "{}: {} ({})",
+                if info.device_type == wgpu::DeviceType::Cpu { "Software test" } else { "GPU" },
+                info.name,
+                info.backend
+            ),
             params: buffer(&device, Usage::STORAGE | Usage::COPY_DST, size_of::<Params>() as u64),
             tables: input(0),
             linear: std::array::from_fn(input),

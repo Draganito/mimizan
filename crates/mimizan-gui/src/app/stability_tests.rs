@@ -265,6 +265,43 @@ fn with_negative() -> App {
     app
 }
 
+#[test]
+fn darkroom_switch_is_session_only_and_never_edits_the_negative() {
+    let mut app = with_negative();
+    let recipe = app.recipe_for_file();
+    let xtrans = app.xtrans_card;
+    assert!(!app.preview_card);
+    let ctx = app.ctx.clone();
+    let mut panel = |events| {
+        let input = egui::RawInput { events, ..Default::default() };
+        ctx.run_ui(input, |ui| app.preview_card_box(ui)).shapes
+    };
+    let pos = panel(vec![])
+        .iter()
+        .find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text().starts_with("Darkroom preview") => {
+                Some(t.pos + Vec2::splat(3.0))
+            }
+            _ => None,
+        })
+        .expect("preview toggle");
+    panel(vec![InputEvent::PointerMoved(pos)]);
+    for pressed in [true, false] {
+        panel(vec![InputEvent::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        }]);
+    }
+    assert!(app.preview_card);
+    assert_eq!(app.xtrans_card, xtrans);
+    assert_eq!(app.recipe_for_file(), recipe);
+    assert_eq!(app.picture_gen, app.generation + 1);
+    assert!(app.last_view.is_none());
+    assert!(!window().preview_card);
+}
+
 fn toolbar_text(shapes: &[egui::epaint::ClippedShape], label: &str) -> Rect {
     shapes
         .iter()
