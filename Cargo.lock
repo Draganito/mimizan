@@ -1943,6 +1943,7 @@ name = "mimizan-gui"
 version = "0.99.46"
 dependencies = [
  "anyhow",
+ "bytemuck",
  "eframe",
  "egui",
  "egui-file-dialog",
@@ -1952,6 +1953,7 @@ dependencies = [
  "mimizan-core",
  "mimizan-lab-xtrans",
  "mimizan-mac",
+ "pollster",
  "rawler",
  "rayon",
  "serde",
@@ -1959,6 +1961,7 @@ dependencies = [
  "sysinfo",
  "tracing",
  "tracing-subscriber",
+ "wgpu",
  "winit",
  "winresource",
 ]

@@ -32,6 +32,8 @@ use rayon::prelude::*;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
+pub(crate) mod gpu;
+
 /// Longest preview edge in pixels (the texture the GUI shows).
 pub const PREVIEW_MAX: usize = 1800;
 

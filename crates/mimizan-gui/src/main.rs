@@ -44,9 +44,9 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 /// Name in the title bar, with the version this binary was built from.
 const WINDOW_TITLE: &str = if cfg!(debug_assertions) {
-    concat!("Mimizan Lab ", env!("CARGO_PKG_VERSION"), " debug")
+    concat!("Mimizan Lab ", env!("CARGO_PKG_VERSION"), "-rc1 debug")
 } else {
-    concat!("Mimizan Lab ", env!("CARGO_PKG_VERSION"))
+    concat!("Mimizan Lab ", env!("CARGO_PKG_VERSION"), "-rc1")
 };
 
 /// The letter M. The same drawing is the window icon, the Linux theme icon
@@ -60,6 +60,14 @@ fn app_icon() -> Arc<egui::IconData> {
 }
 
 fn main() -> eframe::Result {
+    // The helper uses stdout exclusively for framed replies. Run before
+    // logging, preferences, window creation or any photograph is opened.
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(session::gpu::ARG)) {
+        if let Err(e) = session::gpu::serve() {
+            eprintln!("Darkroom preview: {e}");
+        }
+        return Ok(());
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()

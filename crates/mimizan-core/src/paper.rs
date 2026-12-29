@@ -848,6 +848,18 @@ pub struct PaperTable {
 const SCENE_TABLE: usize = 65536;
 
 impl PaperTable {
+    /// Read-only samples for preview shaders. The two passes are centred
+    /// on their current exposure; the third table maps density to print.
+    /// Share the calibrated curves, not a second fit on the graphics card.
+    pub fn preview_passes(&self) -> (&[f32], &[f32], &[f32]) {
+        (&self.soft, &self.hard, &self.encode)
+    }
+
+    /// Stops to the right of centre, and clear-film light in stops.
+    pub fn preview_scale(&self) -> (f64, Option<f64>) {
+        (PASS_SPAN, self.film)
+    }
+
     pub fn new(curve: &PaperCurve) -> Self {
         let per_stop = (PASS_TABLE - 1) as f64 / (2.0 * PASS_SPAN);
         // Entry `i` is the pass at `time + i / per_stop − PASS_SPAN` stops.

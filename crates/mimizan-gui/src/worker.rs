@@ -19,6 +19,7 @@
 //!
 //! The thumbnail thread and the folder counter live in `browser`.
 
+use crate::session::gpu::PreviewGpu;
 use crate::session::{
     cover_detail, detail_repaint, extract_rect, field_strokes, kept_negative, negative_params,
     next_session_id, paint_preview_rect, preview_planes, preview_repaint, render_detail_linear,
@@ -1523,6 +1524,7 @@ fn export_linear(
 }
 
 pub struct PreviewRequest {
+    pub gpu: bool,
     pub session: Arc<Session>,
     pub view: ViewParams,
     /// Window the zoomed view needs, if any. Without `inspect` the
@@ -1535,6 +1537,7 @@ pub struct PreviewRequest {
 }
 
 pub struct PreviewResult {
+    pub backend: Option<String>,
     pub generation: u64,
     /// The session whose pixels these are.
     pub session: u64,
@@ -1551,7 +1554,16 @@ pub struct PreviewResult {
 
 impl PreviewResult {
     fn failed(generation: u64, session: u64, ms: u128, message: String) -> Self {
-        Self { generation, session, image: None, detail: None, histograms: None, ms, failed: Some(message) }
+        Self {
+            backend: None,
+            generation,
+            session,
+            image: None,
+            detail: None,
+            histograms: None,
+            ms,
+            failed: Some(message),
+        }
     }
 }
 
@@ -1610,6 +1622,7 @@ impl Preview {
 /// and a pan reuses the overlap of the last detail tile.
 #[derive(Default)]
 struct PreviewHold {
+    gpu: PreviewGpu,
     last: Option<(u64, ViewParams)>,
     last_detail: Option<DetailAsk>,
     last_inspect: Option<Recipe>,
@@ -1794,6 +1807,7 @@ enum DetailDraw {
 /// the picture on screen. The face keeps the strokes either way, so the
 /// next step is only its own box.
 fn live_preview(
+    gpu: &mut PreviewGpu,
     face: &mut Option<PreviewFace>,
     stages: &mut PreviewStages,
     req: &PreviewRequest,
@@ -1827,6 +1841,12 @@ fn live_preview(
         Repaint::Rect(rect) => {
             if colour.is_some() && face.rgb.is_none() {
                 return Live::Full;
+            }
+            if let Some(image) = gpu.preview(stages, &req.session, v, table, Some(rect)) {
+                // The face's CPU scratch rectangle is overwritten in full
+                // before it is ever extracted, including after fallback.
+                face.strokes = now;
+                return Live::Patch(Box::new(image));
             }
             let painted = {
                 let PreviewFace { gray, rgb, .. } = &mut *face;
@@ -1882,6 +1902,7 @@ fn remember_preview(face: &mut Option<PreviewFace>, req: &PreviewRequest, image:
 /// The sharp window, rewritten over the new step. `lin` is the linear
 /// tile the face was toned from.
 fn live_detail(
+    gpu: &mut PreviewGpu,
     face: &mut Option<DetailFace>,
     lin: &LinearTile,
     view: &ViewParams,
@@ -1910,6 +1931,10 @@ fn live_detail(
             DetailDraw::Stand
         }
         Repaint::Rect(rect) => {
+            if let Some(image) = gpu.tile(lin, view, recipe, table, Some(rect)) {
+                face.strokes = now;
+                return DetailDraw::Patch(image);
+            }
             {
                 let DetailFace { gray, rgb, .. } = &mut *face;
                 tone_rect(lin, view, recipe, table, gray, rgb.as_deref_mut(), rect);
@@ -1955,7 +1980,12 @@ fn paint_preview(
 ) {
     let t = Instant::now();
     let key = (req.session.id, req.view.clone());
-    let view_changed = hold.last.as_ref() != Some(&key);
+    let switched = hold.gpu.enable(req.gpu);
+    if switched {
+        hold.preview_face = None;
+        hold.detail_face = None;
+    }
+    let view_changed = switched || hold.last.as_ref() != Some(&key);
     // The held window is the previous exposure. Drop it even when this
     // frame shows no sharp window, or the next zoom would reuse those pixels.
     if view_changed {
@@ -1967,7 +1997,7 @@ fn paint_preview(
     // view differs then, and it is rendered), the window follows the hand.
     let window_covers = req.view.burn_live && req.detail.is_some();
     if view_changed && !window_covers {
-        let drawn = live_preview(&mut hold.preview_face, &mut hold.stages, &req, table);
+        let drawn = live_preview(&mut hold.gpu, &mut hold.preview_face, &mut hold.stages, &req, table);
         // The picture outside a new step already shows it. An off-tile
         // step changes nothing on this plane, and the next one is only
         // its own box because the strokes were stored.
@@ -1975,13 +2005,17 @@ fn paint_preview(
             Live::Stand => None,
             Live::Patch(image) => Some(*image),
             Live::Full => {
-                let image = render_preview(&req.session, &req.view, &mut hold.stages, table);
+                let image = hold
+                    .gpu
+                    .preview(&mut hold.stages, &req.session, &req.view, table, None)
+                    .unwrap_or_else(|| render_preview(&req.session, &req.view, &mut hold.stages, table));
                 remember_preview(&mut hold.preview_face, &req, &image);
                 Some(image)
             }
         };
         if let Some(image) = image {
             send(PreviewResult {
+                backend: hold.gpu.status(),
                 generation: req.generation,
                 session: req.session.id,
                 image: Some(image),
@@ -1999,6 +2033,7 @@ fn paint_preview(
             let t = Instant::now();
             let (negative, view) = hold.hists.histograms(&req.session, &req.view, table);
             send(PreviewResult {
+                backend: None,
                 generation: req.generation,
                 session: req.session.id,
                 image: None,
@@ -2045,7 +2080,7 @@ fn paint_preview(
         // step of the face already on screen.
         let drawn = {
             let (_, lin) = hold.linear.as_ref().unwrap();
-            live_detail(&mut hold.detail_face, lin, &req.view, req.inspect.as_ref(), table)
+            live_detail(&mut hold.gpu, &mut hold.detail_face, lin, &req.view, req.inspect.as_ref(), table)
         };
         match drawn {
             DetailDraw::Stand => {
@@ -2063,6 +2098,7 @@ fn paint_preview(
                     hold.last = Some(key);
                 }
                 send(PreviewResult {
+                    backend: hold.gpu.status(),
                     generation: req.generation,
                     session: req.session.id,
                     image: None,
@@ -2075,12 +2111,16 @@ fn paint_preview(
             }
             DetailDraw::Whole => {
                 let (_, lin) = hold.linear.as_ref().unwrap();
-                let d = tone_tile(lin, &req.view, req.inspect.as_ref(), table);
+                let d = hold
+                    .gpu
+                    .tile(lin, &req.view, req.inspect.as_ref(), table, None)
+                    .unwrap_or_else(|| tone_tile(lin, &req.view, req.inspect.as_ref(), table));
                 remember_detail(&mut hold.detail_face, lin, &req.view, req.inspect.as_ref(), &d);
                 DetailTile { ask: d.ask, gray: d.gray, rgb: d.rgb }
             }
         }
     } else {
+        hold.gpu.invalidate_tile();
         hold.detail_face = None;
         // Rendered whole, the linear picture is kept; a strip of a pan is
         // not, and the next change renders whole once.
@@ -2090,7 +2130,12 @@ fn paint_preview(
             cover_detail(hold.held.as_ref(), ask, |sub| {
                 let rect = DetailRect { x: sub.x, y: sub.y, w: sub.w, h: sub.h };
                 let lin = render_print_linear(&req.session, &req.view, &recipe, rect)?;
-                let d = tone_tile(&lin, &req.view, Some(&recipe), table);
+                let d = if sub == ask {
+                    hold.gpu.tile(&lin, &req.view, Some(&recipe), table, None)
+                } else {
+                    None
+                }
+                .unwrap_or_else(|| tone_tile(&lin, &req.view, Some(&recipe), table));
                 if sub == ask {
                     linear = Some(lin);
                 }
@@ -2099,7 +2144,8 @@ fn paint_preview(
         } else {
             cover_detail(hold.held.as_ref(), ask, |sub| {
                 let lin = render_detail_linear(&req.session, &req.view, sub)?;
-                let d = tone_tile(&lin, &req.view, None, table);
+                let d = if sub == ask { hold.gpu.tile(&lin, &req.view, None, table, None) } else { None }
+                    .unwrap_or_else(|| tone_tile(&lin, &req.view, None, table));
                 if sub == ask {
                     linear = Some(lin);
                 }
@@ -2119,6 +2165,7 @@ fn paint_preview(
     hold.last_detail = req.detail;
     hold.last_inspect = req.inspect;
     send(PreviewResult {
+        backend: hold.gpu.status(),
         generation: req.generation,
         session: req.session.id,
         image: None,
@@ -2469,6 +2516,7 @@ mod tests {
         let window = |hold: &mut PreviewHold, detail: Option<DetailAsk>, dpi: f64, generation: u64| {
             let sent = std::cell::RefCell::new(Vec::new());
             let req = PreviewRequest {
+                gpu: false,
                 session: Arc::clone(&session),
                 view: view.clone(),
                 detail,
@@ -2597,6 +2645,7 @@ mod tests {
         let mut preview = Preview::spawn(ctx.clone());
         let mut loupe = Loupe::spawn(ctx);
         preview.request(PreviewRequest {
+            gpu: false,
             session: session.clone(),
             generation: 11,
             detail: None,
@@ -2905,6 +2954,7 @@ mod tests {
         paint_preview(
             &mut PreviewHold::default(),
             PreviewRequest {
+                gpu: false,
                 session: Arc::clone(&session),
                 view: view.clone(),
                 detail: None,
@@ -2933,6 +2983,7 @@ mod tests {
         paint_preview(
             &mut PreviewHold::default(),
             PreviewRequest {
+                gpu: false,
                 session: Arc::clone(&session),
                 view: live,
                 detail: None,
@@ -2969,6 +3020,7 @@ mod tests {
         };
         let ask = DetailAsk { x: 2, y: 2, w: 12, h: 8, step: 1 };
         let request = |view: ViewParams, generation: u64| PreviewRequest {
+            gpu: false,
             session: Arc::clone(&session),
             view,
             detail: Some(ask),
