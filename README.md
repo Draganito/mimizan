@@ -39,6 +39,14 @@ Your RAW file stays untouched. Mimizan saves your settings beside it in `<name>.
 
 Supported RAW formats include NEF, CR2, CR3, ARW, RAF, RW2, ORF, PEF and DNG.
 
+### Testing the graphics card preview (0.99.46-rc1 only)
+
+In **Negative → Development**, tick **Darkroom preview on the graphics card**. It takes effect immediately for grade, exposure and Dodge & burn, in both Monochrome and Plate. It starts off at every launch, is independent of X-Trans and is never written to the recipe. The downloads below are still the stable version.
+
+The line below the switch shows what rendered the preview and how long it took, including transfers. Compare the same edits at the same zoom, skipping the first frame while the card starts. Try the whole picture and a close-up. The CPU still prepares the paper curves and brush masks, counts the full-resolution histograms and renders the print loupe and TIFF.
+
+The preview checks a calibration strip at startup and samples each result against the CPU. A difference of one 8-bit display level is allowed. If the card fails, times out or misses that check, the CPU takes over. Turn the option off and on to try again. Older curves, large windows (over eight million pixels) and the new strips exposed by panning use the CPU.
+
 ## Developing film negatives
 
 I don’t simply invert the scan. I expose the paper through your negative, just as I would under the enlarger. Where the film lets more light through, the paper gets darker.
