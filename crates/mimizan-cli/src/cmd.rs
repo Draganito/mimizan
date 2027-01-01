@@ -31,6 +31,9 @@ pub struct NegativeArgs {
     pub mask: Option<String>,
     /// `None` is the recipe's set of bands, else the default.
     pub bands: Option<String>,
+    /// Take chroma at the noise floor out of the separation. `None` is
+    /// the recipe's, else off.
+    pub chroma_noise: Option<bool>,
     pub weights: Option<String>,
     pub weights_space: String,
     pub filter: Option<String>,
@@ -152,7 +155,8 @@ pub fn parse_mask(s: &str) -> Result<MaskMode> {
     }
 }
 
-/// `default` or `pixel-sharp`.
+/// `default`. Older names (`pixel-sharp`, `compromise`, `open`) still
+/// read, and they are this set.
 pub fn parse_bands(s: &str) -> Result<Bands> {
     Bands::parse(s).ok_or_else(|| {
         let names: Vec<&str> = Bands::ALL.iter().map(|b| b.name()).collect();
@@ -307,6 +311,7 @@ pub fn negative(a: &NegativeArgs) -> Result<()> {
     .params();
     params.separate.cutoff = a.cutoff;
     params.separate.rounds_max = a.rounds;
+    params.separate.chroma_noise = a.chroma_noise.unwrap_or(develop.chroma_noise);
     warn_inert_flags(&params.separate, a.cutoff, a.rounds);
 
     let cam_path = match &a.camera {
@@ -928,6 +933,16 @@ mod tests {
     }
 
     /// The film and its clear film, in the command's words.
+    #[test]
+    fn the_bands_flag_reads_the_default_set_and_the_older_names() {
+        assert_eq!(parse_bands("default").unwrap(), Bands::Default);
+        assert_eq!(parse_bands("Default").unwrap(), Bands::Default);
+        assert_eq!(parse_bands("pixel-sharp").unwrap(), Bands::Default);
+        assert_eq!(parse_bands("compromise").unwrap(), Bands::Default);
+        assert_eq!(parse_bands("open").unwrap(), Bands::Default);
+        assert!(parse_bands("wide").unwrap_err().to_string().contains("unknown bands"));
+    }
+
     #[test]
     fn the_film_flags_are_read() {
         assert_eq!(parse_film_kind("bw").unwrap(), FilmKind::BlackAndWhite);

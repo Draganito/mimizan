@@ -93,10 +93,8 @@ pub struct NegativeInfo {
     /// the illuminant-independent form.
     pub weights_raw: Weights,
     pub mask: MaskMode,
-    /// The set of bands the `dubois` mask separated with, when it is not
-    /// the pixel-sharp one. A file without the field has the pixel-sharp
-    /// bands: that is what a file from before the default set was
-    /// separated with.
+    /// The set of bands the `dubois` mask separated with. A file without
+    /// the field has the default bands.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bands: Option<Bands>,
     /// Refinement rounds the separation ran.
@@ -271,9 +269,8 @@ pub fn negative_from_frame(frame: &RawFrame, p: &NegativeParams, decode_ms: u128
         filter: p.filter,
         weights_raw: weights.balanced_to_raw(mosaic.wb),
         mask: p.separate.mask,
-        bands: Bands::of(&p.separate.dubois).filter(|b| {
-            mosaic.phase.is_some() && p.separate.mask == MaskMode::Dubois && *b != Bands::PixelSharp
-        }),
+        bands: Bands::of(&p.separate.dubois)
+            .filter(|_| mosaic.phase.is_some() && p.separate.mask == MaskMode::Dubois),
         rounds: 0,
         cutoff: p.separate.cutoff,
         report: mosaic.report.clone(),

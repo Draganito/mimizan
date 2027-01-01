@@ -1266,11 +1266,16 @@ pub struct App {
     wb_choice: WbChoice,
     wb_manual: [f64; 3],
     mask_mode: MaskMode,
-    /// The bands a Bayer file is separated with: the choice *bands*.
+    /// The bands a Bayer file is separated with: the default set.
     bands: Bands,
-    /// The bands last chosen there. A file that names no development
-    /// opens with them, and the settings carry them over a restart.
+    /// The bands a file that names no development opens with. The
+    /// settings carry them over a restart.
     bands_kept: Bands,
+    /// Take chroma at the noise floor out of the separation.
+    chroma_noise: bool,
+    /// The chroma-noise choice last made. A file that names no
+    /// development opens with it.
+    chroma_noise_kept: bool,
     /// The panel's film: the file is a photographed negative of this
     /// kind, or a picture of the scene.
     film_choice: Option<FilmKind>,
@@ -1644,6 +1649,8 @@ impl App {
             mask_mode: Develop::default().mask,
             bands: persisted.bands.unwrap_or_default(),
             bands_kept: persisted.bands.unwrap_or_default(),
+            chroma_noise: persisted.chroma_noise.unwrap_or(false),
+            chroma_noise_kept: persisted.chroma_noise.unwrap_or(false),
             film_choice: None,
             film_base: FilmBase::Auto,
             // `MIMIZAN_SCREENSHOT_FILM=bw|colour`: the unattended capture
@@ -1771,6 +1778,7 @@ impl App {
             bayer_dht: Some(self.bayer_dht),
             pixel_sharp: Some(self.pixel_sharp),
             bands: Some(self.bands_kept),
+            chroma_noise: Some(self.chroma_noise_kept),
             xtrans_markesteijn: Some(self.xtrans_markesteijn),
             xtrans_passes: Some(self.xtrans_passes),
             xtrans_suppression: Some(self.xtrans_suppression),
@@ -2348,6 +2356,7 @@ impl App {
     fn show_development(&mut self, d: Develop) {
         self.mask_mode = if self.pixel_sharp { MaskMode::Dubois } else { d.mask };
         self.bands = d.bands;
+        self.chroma_noise = d.chroma_noise;
         self.film_choice = d.film.map(|f| f.kind);
         self.film_base = d.film.map(|f| f.base).unwrap_or_default();
         self.wb_choice = match d.wb {
@@ -2370,8 +2379,15 @@ impl App {
             WbChoice::Manual => WhiteBalance::Manual(self.wb_manual),
         };
         let film = self.film_choice.map(|kind| film::Film { kind, base: self.film_base });
-        Develop { wb, mask: self.mask_mode, pixel_sharp: false, bands: self.bands, film }
-            .with_pixel_sharp(self.pixel_sharp)
+        Develop {
+            wb,
+            mask: self.mask_mode,
+            pixel_sharp: false,
+            bands: self.bands,
+            film,
+            chroma_noise: self.chroma_noise,
+        }
+        .with_pixel_sharp(self.pixel_sharp)
     }
 
     /// Read a grey card at `(nx, ny)`, a fraction of the picture on the
@@ -4224,7 +4240,12 @@ impl App {
             .map(|p| (p.to_path_buf(), self.develop_params()));
         self.heavy.send(Job::Open {
             path,
-            panel: Panel { own, bands: self.bands_kept, film: self.film_kept },
+            panel: Panel {
+                own,
+                bands: self.bands_kept,
+                film: self.film_kept,
+                chroma_noise: self.chroma_noise_kept,
+            },
             cameras_dir: self.cameras_dir.clone(),
             bayer_amaze: self.bayer_amaze,
             bayer_rcd: self.bayer_rcd,
@@ -6156,11 +6177,6 @@ impl App {
             } else {
                 ui.label("mask");
                 val(ui, format!("{:?}, {} round(s)", info.mask, info.rounds));
-                if let Some(bands) = info.bands {
-                    ui.end_row();
-                    ui.label("bands");
-                    val(ui, bands.name());
-                }
             }
             ui.end_row();
             ui.label("timing");
@@ -6240,7 +6256,7 @@ impl App {
                     self.white_balance_box(ui);
                 });
                 if !s.is_channels() {
-                    self.bands_box(ui);
+                    self.chroma_noise_box(ui);
                 }
                 self.apply_development(ui, &s);
             });
@@ -6404,36 +6420,18 @@ impl App {
         }
     }
 
-    /// The bands the separation of this Bayer file is made with: the
-    /// default set, or the pixel-sharp one. Apply recomputes, and the
-    /// recipe beside the file carries the choice. What is chosen here
-    /// is kept for the files that follow.
-    fn bands_box(&mut self, ui: &mut egui::Ui) {
-        let before = self.bands;
-        let label = |bands: Bands| match bands {
-            Bands::Default => "default",
-            Bands::PixelSharp => "pixel-sharp",
-        };
-        ui.horizontal(|ui| {
-            egui::ComboBox::from_id_salt("bands").selected_text(label(self.bands)).show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.bands, Bands::Default, label(Bands::Default)).on_hover_text(
-                    "The bands a Bayer file opens with: C1 at 0.116 and 0.284, the ring opened with \
-                     power 1.20 and the tensor 0.290. Behind a lens the luminance is 0.68 dB over \
-                     pixel-sharp on Kodak; on McMaster as they are 0.38 dB over it. On Kodak as they \
-                     are 0.20 dB under it.",
-                );
-                ui.selectable_value(&mut self.bands, Bands::PixelSharp, label(Bands::PixelSharp))
-                    .on_hover_text("The bands measured for a picture sharp to the photosite.");
-            });
-            ui.label("bands").on_hover_text(
-                "The bands this Bayer file is separated with. Default until another is chosen. \
-                 Apply recomputes. What is chosen here stays for every file opened after it, and \
-                 when the program starts again. A file with a saved recipe opens with the bands \
-                 it was saved with.",
-            );
-        });
-        if self.bands != before {
-            self.bands_kept = self.bands;
+    /// The chroma-noise gate of this Bayer file. Apply recomputes. The
+    /// plate shows the difference; the luminance stays.
+    fn chroma_noise_box(&mut self, ui: &mut egui::Ui) {
+        let before = self.chroma_noise;
+        ui.checkbox(&mut self.chroma_noise, "chroma noise").on_hover_text(
+            "Takes chroma that sits at this file's noise floor out of the separation. \
+             Colour above that floor stays. The luminance stays. Off until you turn it on. \
+             Apply recomputes. Look at the plate: the colour blotches of a high-ISO file \
+             are what this takes. A file with a saved recipe opens with the choice it was saved with.",
+        );
+        if self.chroma_noise != before {
+            self.chroma_noise_kept = self.chroma_noise;
             self.persist();
         }
     }

@@ -45,6 +45,10 @@ pub struct SeparateParams {
     /// Parameters of the `Dubois` mode (ignored otherwise).
     #[serde(default)]
     pub dubois: crate::dubois::DuboisParams,
+    /// Take chroma that sits at this mosaic's noise floor out of `C1`
+    /// and `C2`. The luminance stays. Off by default.
+    #[serde(default)]
+    pub chroma_noise: bool,
 }
 
 impl Default for SeparateParams {
@@ -58,6 +62,7 @@ impl Default for SeparateParams {
             mask: MaskMode::Dubois,
             rounds_max: 1,
             dubois: Default::default(),
+            chroma_noise: false,
         }
     }
 }
@@ -224,7 +229,632 @@ pub fn separate(mosaic: &Mosaic, p: &SeparateParams) -> crate::Result<Separation
             );
         }
     }
+    if p.chroma_noise {
+        let t = std::time::Instant::now();
+        let (s1, s2) = gate_chroma_noise(mosaic, &mut sep);
+        tracing::debug!("chroma noise gate: sigma C1 {s1:.5} C2 {s2:.5} in {} ms", t.elapsed().as_millis());
+    }
     Ok(sep)
+}
+
+/// The measured chroma floor of this frame, the balanced level of the
+/// quiet blocks that set it, and where those blocks sit. The camera
+/// model supplies the shape of the floor against that level; the blocks
+/// supply the height. The same blocks set the floor of each chroma scale.
+struct ChromaFloor {
+    s1: f64,
+    s2: f64,
+    quiet_rgb: [f64; 3],
+    quiet: Vec<(usize, usize)>,
+    side: usize,
+}
+
+/// Chroma fluctuation at the noise floor of this mosaic is taken out of
+/// `C1` and `C2`, scale by scale. The local colour stays. Fine scales
+/// take the colour grain, coarse scales the blotches. A luminance edge
+/// holds the chrominance; a colour edge holds itself by its own power.
+/// `L̂` is not rewritten: the native mix stays the separation's
+/// luminance, and the plate loses the colour blotches.
+fn gate_chroma_noise(mosaic: &Mosaic, sep: &mut Separation) -> (f64, f64) {
+    let floor = chroma_floor(mosaic, sep);
+    if floor.s1 > 0.0 || floor.s2 > 0.0 {
+        atrous_chroma(mosaic, sep, &floor);
+    }
+    (floor.s1, floor.s2)
+}
+
+/// Noise floor of `C1` and `C2`: the median of the robust scatter inside
+/// each of the quietest luminance blocks. A flat red block and a flat
+/// blue block each contribute their own noise, not the difference of
+/// their colours. Where the frame has no quiet block, the camera noise
+/// model of the mosaic, after the white balance.
+fn chroma_floor(mosaic: &Mosaic, sep: &Separation) -> ChromaFloor {
+    let w = sep.lum.width;
+    let h = sep.lum.height;
+    let side = 16usize;
+    let cols = w / side;
+    let rows = h / side;
+    let mut blocks: Vec<(f64, usize, usize)> = (0..rows)
+        .into_par_iter()
+        .flat_map(|by| {
+            let y = by * side;
+            let mut row = Vec::with_capacity(cols);
+            for bx in 0..cols {
+                let x = bx * side;
+                let mut sum = 0.0;
+                let mut sq = 0.0;
+                let mut sat = false;
+                for yy in 0..side {
+                    for xx in 0..side {
+                        let i = (y + yy) * w + x + xx;
+                        if mosaic.saturated.get(i).copied().unwrap_or(0) != 0 {
+                            sat = true;
+                        }
+                        let v = sep.lum.data[i];
+                        sum += v;
+                        sq += v * v;
+                    }
+                }
+                if !sat {
+                    let n = (side * side) as f64;
+                    row.push(((sq / n - (sum / n).powi(2)).max(0.0), x, y));
+                }
+            }
+            row
+        })
+        .collect();
+    if blocks.len() >= 8 {
+        blocks.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let keep = (blocks.len() / 20).max(8).min(blocks.len());
+        let mut s1 = Vec::with_capacity(keep);
+        let mut s2 = Vec::with_capacity(keep);
+        let mut red = Vec::with_capacity(keep);
+        let mut green = Vec::with_capacity(keep);
+        let mut blue = Vec::with_capacity(keep);
+        let n = (side * side) as f64;
+        for &(_, x, y) in &blocks[..keep] {
+            let mut c1 = Vec::with_capacity(side * side);
+            let mut c2 = Vec::with_capacity(side * side);
+            let mut sum_l = 0.0;
+            let mut sum_1 = 0.0;
+            let mut sum_2 = 0.0;
+            for yy in 0..side {
+                for xx in 0..side {
+                    let l = sep.lum.at(x + xx, y + yy);
+                    let a = sep.c1.at(x + xx, y + yy);
+                    let b = sep.c2.at(x + xx, y + yy);
+                    c1.push(a);
+                    c2.push(b);
+                    sum_l += l;
+                    sum_1 += a;
+                    sum_2 += b;
+                }
+            }
+            s1.push(robust_sigma(&mut c1));
+            s2.push(robust_sigma(&mut c2));
+            let rgb = rgb_from_sep(sum_l / n, sum_1 / n, sum_2 / n);
+            red.push(rgb[0]);
+            green.push(rgb[1]);
+            blue.push(rgb[2]);
+        }
+        let quiet = blocks[..keep].iter().map(|&(_, x, y)| (x, y)).collect();
+        return ChromaFloor {
+            s1: median(&mut s1),
+            s2: median(&mut s2),
+            quiet_rgb: [median(&mut red), median(&mut green), median(&mut blue)],
+            quiet,
+            side,
+        };
+    }
+    let (s1, s2) = model_chroma_sigma(mosaic);
+    ChromaFloor { s1, s2, quiet_rgb: frame_rgb(mosaic), quiet: Vec::new(), side }
+}
+
+fn robust_sigma(v: &mut [f64]) -> f64 {
+    if v.is_empty() {
+        return 0.0;
+    }
+    let mid = median(v);
+    let mut dev: Vec<f64> = v.iter().map(|x| (x - mid).abs()).collect();
+    1.4826 * median(&mut dev)
+}
+
+fn median(v: &mut [f64]) -> f64 {
+    if v.is_empty() {
+        return 0.0;
+    }
+    v.sort_by(f64::total_cmp);
+    v[v.len() / 2]
+}
+
+/// Balanced R, G, B of the separation: the inverse of the native mix.
+fn rgb_from_sep(l: f64, c1: f64, c2: f64) -> [f64; 3] {
+    [(l - c1 + 2.0 * c2).max(0.0), (l + c1).max(0.0), (l - c1 - 2.0 * c2).max(0.0)]
+}
+
+fn frame_rgb(mosaic: &Mosaic) -> [f64; 3] {
+    let mut sum = [0.0; 3];
+    let mut n = [0.0; 3];
+    let Some(phase) = mosaic.phase else {
+        return [0.0; 3];
+    };
+    for y in 0..mosaic.plane.height {
+        for x in 0..mosaic.plane.width {
+            let c = phase.color_at(x, y) as usize;
+            sum[c] += mosaic.plane.at(x, y);
+            n[c] += 1.0;
+        }
+    }
+    [
+        if n[0] > 0.0 { (sum[0] / n[0]).max(0.0) } else { 0.0 },
+        if n[1] > 0.0 { (sum[1] / n[1]).max(0.0) } else { 0.0 },
+        if n[2] > 0.0 { (sum[2] / n[2]).max(0.0) } else { 0.0 },
+    ]
+}
+
+fn model_chroma_sigma(mosaic: &Mosaic) -> (f64, f64) {
+    model_chroma_sigma_at(mosaic, frame_rgb(mosaic))
+}
+
+fn model_chroma_sigma_at(mosaic: &Mosaic, rgb: [f64; 3]) -> (f64, f64) {
+    let vr = mosaic.balanced_variance(crate::cfa::Color::R, rgb[0]);
+    let vg = mosaic.balanced_variance(crate::cfa::Color::G, rgb[1]);
+    let vb = mosaic.balanced_variance(crate::cfa::Color::B, rgb[2]);
+    // C1 = (2G − R − B)/4, C2 = (R − B)/4, then the chroma low-pass
+    // keeps about a tenth of the photosite variance.
+    let gain = 0.1;
+    (((4.0 * vg + vr + vb) / 16.0 * gain).sqrt(), ((vr + vb) / 16.0 * gain).sqrt())
+}
+
+/// Scales of the à-trous chroma split. Step 1, 2, 4, 8, 16: colour grain
+/// through blotches of a few dozen pixels. `L̂` is not split.
+const CHROMA_SCALES: usize = 5;
+/// Wavelet threshold above the measured floor, per scale. The finest
+/// scale keeps a little colour grain; the coarse scales take the
+/// blotches. A colour edge still sits far above the floor.
+const CHROMA_K: [f64; CHROMA_SCALES] = [2.4, 2.6, 3.0, 3.4, 3.8];
+/// The coarsest remainder, same strength as the last detail scale.
+const CHROMA_K_COARSE: f64 = 3.8;
+
+fn clamp_coord(v: isize, n: usize) -> usize {
+    v.clamp(0, n as isize - 1) as usize
+}
+
+/// Summed-area table of a plane. A box mean then costs four lookups,
+/// independent of the window radius.
+struct Integral {
+    stride: usize,
+    data: Vec<f64>,
+}
+
+impl Integral {
+    fn of(src: &[f64], w: usize, h: usize) -> Self {
+        let stride = w + 1;
+        let mut data = vec![0.0; stride * (h + 1)];
+        data[stride..].par_chunks_mut(stride).enumerate().for_each(|(y, row)| {
+            let mut sum = 0.0;
+            for x in 0..w {
+                sum += src[y * w + x];
+                row[x + 1] = sum;
+            }
+        });
+        for y in 1..=h {
+            for x in 1..=w {
+                data[y * stride + x] += data[(y - 1) * stride + x];
+            }
+        }
+        Self { stride, data }
+    }
+
+    fn of_pair_sq(a: &[f64], b: &[f64], w: usize, h: usize) -> Self {
+        let mut sq = vec![0.0; w * h];
+        sq.par_iter_mut().enumerate().for_each(|(i, v)| {
+            *v = a[i] * a[i] + b[i] * b[i];
+        });
+        Self::of(&sq, w, h)
+    }
+
+    fn of_sq(src: &[f64], w: usize, h: usize) -> Self {
+        let mut sq = vec![0.0; w * h];
+        sq.par_iter_mut().enumerate().for_each(|(i, v)| {
+            *v = src[i] * src[i];
+        });
+        Self::of(&sq, w, h)
+    }
+
+    /// Sum and sample count of the box of radius `r` around `(x, y)`,
+    /// clipped to the plane. Matches a window that skips samples outside.
+    fn box_sum(&self, x: usize, y: usize, r: usize, w: usize, h: usize) -> (f64, f64) {
+        let x0 = x.saturating_sub(r);
+        let y0 = y.saturating_sub(r);
+        let x1 = (x + r + 1).min(w);
+        let y1 = (y + r + 1).min(h);
+        let s = self.stride;
+        let sum =
+            self.data[y1 * s + x1] - self.data[y0 * s + x1] - self.data[y1 * s + x0] + self.data[y0 * s + x0];
+        let n = ((x1 - x0) * (y1 - y0)) as f64;
+        (sum, n)
+    }
+}
+
+/// One à-trous smoothing of a plane. The B3 spline `[1 4 6 4 1]/16` with
+/// holes of `2^scale − 1` between the taps. Separable, edges clamped.
+fn atrous_smooth(src: &[f64], w: usize, h: usize, scale: usize) -> Vec<f64> {
+    let mut tmp = vec![0.0; w * h];
+    let mut out = vec![0.0; w * h];
+    atrous_smooth_into(src, &mut tmp, &mut out, w, h, scale);
+    out
+}
+
+fn atrous_smooth_into(src: &[f64], tmp: &mut [f64], out: &mut [f64], w: usize, h: usize, scale: usize) {
+    let step = 1usize << scale;
+    let margin = 2 * step;
+    tmp.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+        let src_row = &src[y * w..y * w + w];
+        let interior_end = w.saturating_sub(margin);
+        for (x, slot) in row.iter_mut().enumerate().take(w.min(margin)) {
+            *slot = atrous_tap_clamped(src_row, x, step, w);
+        }
+        if interior_end > margin {
+            for x in margin..interior_end {
+                row[x] = (src_row[x - 2 * step]
+                    + 4.0 * src_row[x - step]
+                    + 6.0 * src_row[x]
+                    + 4.0 * src_row[x + step]
+                    + src_row[x + 2 * step])
+                    / 16.0;
+            }
+        }
+        for (x, slot) in row.iter_mut().enumerate().skip(interior_end.max(margin)) {
+            *slot = atrous_tap_clamped(src_row, x, step, w);
+        }
+    });
+    out.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+        if y >= margin && y + margin < h {
+            let r0 = &tmp[(y - 2 * step) * w..(y - 2 * step) * w + w];
+            let r1 = &tmp[(y - step) * w..(y - step) * w + w];
+            let r2 = &tmp[y * w..y * w + w];
+            let r3 = &tmp[(y + step) * w..(y + step) * w + w];
+            let r4 = &tmp[(y + 2 * step) * w..(y + 2 * step) * w + w];
+            for x in 0..w {
+                row[x] = (r0[x] + 4.0 * r1[x] + 6.0 * r2[x] + 4.0 * r3[x] + r4[x]) / 16.0;
+            }
+        } else {
+            let y0 = clamp_coord(y as isize - 2 * step as isize, h);
+            let y1 = clamp_coord(y as isize - step as isize, h);
+            let y3 = clamp_coord(y as isize + step as isize, h);
+            let y4 = clamp_coord(y as isize + 2 * step as isize, h);
+            let r0 = &tmp[y0 * w..y0 * w + w];
+            let r1 = &tmp[y1 * w..y1 * w + w];
+            let r2 = &tmp[y * w..y * w + w];
+            let r3 = &tmp[y3 * w..y3 * w + w];
+            let r4 = &tmp[y4 * w..y4 * w + w];
+            for x in 0..w {
+                row[x] = (r0[x] + 4.0 * r1[x] + 6.0 * r2[x] + 4.0 * r3[x] + r4[x]) / 16.0;
+            }
+        }
+    });
+}
+
+fn atrous_tap_clamped(row: &[f64], x: usize, step: usize, w: usize) -> f64 {
+    let xm2 = clamp_coord(x as isize - 2 * step as isize, w);
+    let xm1 = clamp_coord(x as isize - step as isize, w);
+    let xp1 = clamp_coord(x as isize + step as isize, w);
+    let xp2 = clamp_coord(x as isize + 2 * step as isize, w);
+    (row[xm2] + 4.0 * row[xm1] + 6.0 * row[x] + 4.0 * row[xp1] + row[xp2]) / 16.0
+}
+
+fn plane_detail(a: &[f64], b: &[f64]) -> Vec<f64> {
+    a.par_iter().zip(b.par_iter()).map(|(x, y)| x - y).collect()
+}
+
+/// Robust scatter of a plane inside the quiet blocks, or of the whole
+/// plane when the frame named none.
+fn block_sigma(plane: &[f64], w: usize, h: usize, floor: &ChromaFloor) -> f64 {
+    if floor.quiet.is_empty() {
+        let mut v = plane.to_vec();
+        return robust_sigma(&mut v);
+    }
+    let mut sigs = Vec::with_capacity(floor.quiet.len());
+    let side = floor.side;
+    for &(x, y) in &floor.quiet {
+        if x + side > w || y + side > h {
+            continue;
+        }
+        let mut v = Vec::with_capacity(side * side);
+        for yy in 0..side {
+            for xx in 0..side {
+                v.push(plane[(y + yy) * w + x + xx]);
+            }
+        }
+        sigs.push(robust_sigma(&mut v));
+    }
+    median(&mut sigs)
+}
+
+fn lum_edge(lum: &[f64], w: usize, h: usize) -> Vec<f64> {
+    let mut edge = vec![0.0; w * h];
+    edge.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+        let ym = clamp_coord(y as isize - 1, h);
+        let yp = clamp_coord(y as isize + 1, h);
+        for x in 0..w {
+            let xm = clamp_coord(x as isize - 1, w);
+            let xp = clamp_coord(x as isize + 1, w);
+            let gx = lum[y * w + xp] - lum[y * w + xm];
+            let gy = lum[yp * w + x] - lum[ym * w + x];
+            row[x] = (gx * gx + gy * gy).sqrt();
+        }
+    });
+    edge
+}
+
+/// Gradient of the chroma pair. A colour edge holds its chrominance
+/// even where the luminance is flat.
+fn chroma_edge(c1: &[f64], c2: &[f64], w: usize, h: usize) -> Vec<f64> {
+    let mut edge = vec![0.0; w * h];
+    edge.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+        let ym = clamp_coord(y as isize - 1, h);
+        let yp = clamp_coord(y as isize + 1, h);
+        for x in 0..w {
+            let xm = clamp_coord(x as isize - 1, w);
+            let xp = clamp_coord(x as isize + 1, w);
+            let g1x = c1[y * w + xp] - c1[y * w + xm];
+            let g1y = c1[yp * w + x] - c1[ym * w + x];
+            let g2x = c2[y * w + xp] - c2[y * w + xm];
+            let g2y = c2[yp * w + x] - c2[ym * w + x];
+            row[x] = (g1x * g1x + g1y * g1y + g2x * g2x + g2y * g2y).sqrt();
+        }
+    });
+    edge
+}
+
+/// Local RGB of the separation, for the camera noise shape at this pixel.
+fn local_rgb(lum: f64, c1: f64, c2: f64) -> [f64; 3] {
+    rgb_from_sep(lum, c1, c2)
+}
+
+/// Wiener gain after the expected noise is taken out of the local power.
+/// Noise alone falls to zero; a colour edge stays through `protect`.
+fn chroma_gain(power: f64, noise: f64, k: f64, protect: f64) -> f64 {
+    let signal = (power - noise).max(0.0);
+    let var = k * k * noise;
+    let mut gain = if signal + var > 0.0 { signal / (signal + var) } else { 0.0 };
+    if protect > 0.0 {
+        gain += (1.0 - gain) * protect;
+    }
+    gain
+}
+
+fn edge_protect(edge: f64, thr: f64) -> f64 {
+    if thr > 0.0 {
+        edge / (edge + thr)
+    } else {
+        0.0
+    }
+}
+
+fn edge_threshold(edge: &[f64], w: usize, h: usize, floor: &ChromaFloor) -> f64 {
+    edge_threshold_k(edge, w, h, floor, 5.0)
+}
+
+fn edge_threshold_k(edge: &[f64], w: usize, h: usize, floor: &ChromaFloor, k: f64) -> f64 {
+    let mut v = if floor.quiet.is_empty() {
+        edge.to_vec()
+    } else {
+        let mut v = Vec::new();
+        for &(x, y) in &floor.quiet {
+            if x + floor.side > w || y + floor.side > h {
+                continue;
+            }
+            for yy in 0..floor.side {
+                for xx in 0..floor.side {
+                    v.push(edge[(y + yy) * w + x + xx]);
+                }
+            }
+        }
+        v
+    };
+    (k * robust_sigma(&mut v)).max(1e-6)
+}
+
+/// Vector Wiener gain of the chroma residual, held open on a luminance
+/// edge and on a colour edge. `C1` and `C2` share the gain, so the hue
+/// stays. The local power is read as signal plus noise; only the signal
+/// stays.
+fn chroma_shape(
+    mosaic: &Mosaic,
+    lum: &[f64],
+    c1: &[f64],
+    c2: &[f64],
+    floor: &ChromaFloor,
+) -> (Vec<f64>, Vec<f64>) {
+    let (q1, q2) = model_chroma_sigma_at(mosaic, floor.quiet_rgb);
+    let mut shape1 = vec![0.0; lum.len()];
+    let mut shape2 = vec![0.0; lum.len()];
+    shape1.par_iter_mut().zip(shape2.par_iter_mut()).enumerate().for_each(|(i, (a, b))| {
+        let (m1, m2) = model_chroma_sigma_at(mosaic, local_rgb(lum[i], c1[i], c2[i]));
+        *a = if q1 > 1e-12 { m1 / q1 } else { 1.0 };
+        *b = if q2 > 1e-12 { m2 / q2 } else { 1.0 };
+    });
+    (shape1, shape2)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn shrink_chroma_pair(
+    d1: &mut [f64],
+    d2: &mut [f64],
+    edge: &[f64],
+    edge_thr: f64,
+    chroma: &[f64],
+    chroma_thr: f64,
+    shape1: &[f64],
+    shape2: &[f64],
+    s1: f64,
+    s2: f64,
+    k: f64,
+    radius: isize,
+    w: usize,
+) {
+    let h = d1.len() / w;
+    let src1 = d1.to_vec();
+    let src2 = d2.to_vec();
+    let r = radius.max(0) as usize;
+    // A small window stays in cache as a direct sum. From radius 3 the
+    // integral table wins.
+    let power_ii = if r >= 3 { Some(Integral::of_pair_sq(&src1, &src2, w, h)) } else { None };
+    d1.par_chunks_mut(w).zip(d2.par_chunks_mut(w)).enumerate().for_each(|(y, (row1, row2))| {
+        for x in 0..w {
+            let i = y * w + x;
+            let power = if let Some(ii) = power_ii.as_ref() {
+                let (sum, n) = ii.box_sum(x, y, r, w, h);
+                if n > 0.0 {
+                    sum / n
+                } else {
+                    0.0
+                }
+            } else {
+                let mut sum = 0.0;
+                let mut n = 0.0;
+                let y0 = y.saturating_sub(r);
+                let y1 = (y + r + 1).min(h);
+                let x0 = x.saturating_sub(r);
+                let x1 = (x + r + 1).min(w);
+                for yy in y0..y1 {
+                    for xx in x0..x1 {
+                        let j = yy * w + xx;
+                        sum += src1[j] * src1[j] + src2[j] * src2[j];
+                        n += 1.0;
+                    }
+                }
+                if n > 0.0 {
+                    sum / n
+                } else {
+                    0.0
+                }
+            };
+            let noise = (s1 * shape1[i]).powi(2) + (s2 * shape2[i]).powi(2);
+            let protect = edge_protect(edge[i], edge_thr).max(edge_protect(chroma[i], chroma_thr));
+            let gain = chroma_gain(power, noise, k, protect);
+            row1[x] = src1[i] * gain;
+            row2[x] = src2[i] * gain;
+        }
+    });
+}
+
+/// Coarsest chroma: shrink the residual around the local colour, with a
+/// window wide enough for a blotch. The local colour stays.
+#[allow(clippy::too_many_arguments)]
+fn shrink_coarse_chroma(
+    c1: &mut [f64],
+    c2: &mut [f64],
+    edge: &[f64],
+    edge_thr: f64,
+    chroma: &[f64],
+    chroma_thr: f64,
+    shape1: &[f64],
+    shape2: &[f64],
+    floor: &ChromaFloor,
+    w: usize,
+) {
+    let h = c1.len() / w;
+    let s1 = block_sigma(c1, w, h, floor);
+    let s2 = block_sigma(c2, w, h, floor);
+    let src1 = c1.to_vec();
+    let src2 = c2.to_vec();
+    let r = 8usize;
+    let sum1 = Integral::of(&src1, w, h);
+    let sum2 = Integral::of(&src2, w, h);
+    let sq1 = Integral::of_sq(&src1, w, h);
+    let sq2 = Integral::of_sq(&src2, w, h);
+    c1.par_chunks_mut(w).zip(c2.par_chunks_mut(w)).enumerate().for_each(|(y, (row1, row2))| {
+        for x in 0..w {
+            let (s_1, n) = sum1.box_sum(x, y, r, w, h);
+            let (s_2, _) = sum2.box_sum(x, y, r, w, h);
+            let (q_1, _) = sq1.box_sum(x, y, r, w, h);
+            let (q_2, _) = sq2.box_sum(x, y, r, w, h);
+            let (mu_1, mu_2) = if n > 0.0 { (s_1 / n, s_2 / n) } else { (0.0, 0.0) };
+            // Mean of (c − μ)² is E[c²] − μ².
+            let power = if n > 0.0 {
+                (q_1 / n - mu_1 * mu_1).max(0.0) + (q_2 / n - mu_2 * mu_2).max(0.0)
+            } else {
+                0.0
+            };
+            let i = y * w + x;
+            let noise = (s1 * shape1[i]).powi(2) + (s2 * shape2[i]).powi(2);
+            let protect = edge_protect(edge[i], edge_thr).max(edge_protect(chroma[i], chroma_thr));
+            let gain = chroma_gain(power, noise, CHROMA_K_COARSE, protect);
+            row1[x] = mu_1 + (src1[i] - mu_1) * gain;
+            row2[x] = mu_2 + (src2[i] - mu_2) * gain;
+        }
+    });
+}
+
+/// À-trous chroma denoising. Each scale of `C1` and `C2` is shrunk
+/// against the floor of that scale in the quiet blocks. The coarsest
+/// remainder loses blotches around its local colour. `L̂` only says
+/// where an edge is.
+fn atrous_chroma(mosaic: &Mosaic, sep: &mut Separation, floor: &ChromaFloor) {
+    let (w, h) = (sep.lum.width, sep.lum.height);
+    let lum = sep.lum.data.clone();
+    // Pixel noise of L̂ is not an edge. The guide reads a once-smoothed
+    // luminance, so a noisy flat field stays unprotected and a real edge
+    // still holds the chrominance.
+    let lum_guide = atrous_smooth(&lum, w, h, 1);
+    let edge = lum_edge(&lum_guide, w, h);
+    let edge_thr = edge_threshold(&edge, w, h, floor);
+    let (c1_guide, c2_guide) =
+        rayon::join(|| atrous_smooth(&sep.c1.data, w, h, 1), || atrous_smooth(&sep.c2.data, w, h, 1));
+    // A second, wider smooth: grain and blotches lose their gradient,
+    // a colour edge keeps it.
+    let (c1_edge, c2_edge) =
+        rayon::join(|| atrous_smooth(&c1_guide, w, h, 2), || atrous_smooth(&c2_guide, w, h, 2));
+    let chroma = chroma_edge(&c1_edge, &c2_edge, w, h);
+    let chroma_thr = edge_threshold_k(&chroma, w, h, floor, 8.0);
+    let (shape1, shape2) = chroma_shape(mosaic, &lum, &c1_guide, &c2_guide, floor);
+    let mut cur1 = sep.c1.data.clone();
+    let mut cur2 = sep.c2.data.clone();
+    let mut out1 = vec![0.0; w * h];
+    let mut out2 = vec![0.0; w * h];
+    for (scale, &k) in CHROMA_K.iter().enumerate() {
+        let (sm1, sm2) =
+            rayon::join(|| atrous_smooth(&cur1, w, h, scale), || atrous_smooth(&cur2, w, h, scale));
+        let mut d1 = plane_detail(&cur1, &sm1);
+        let mut d2 = plane_detail(&cur2, &sm2);
+        let s1 = block_sigma(&d1, w, h, floor);
+        let s2 = block_sigma(&d2, w, h, floor);
+        let radius = (1 + scale as isize).min(4);
+        // The finest scale is colour grain. A luminance edge holds the
+        // chrominance from the next scale on. A colour edge holds from
+        // the third scale, where a blotch and an edge can be told apart.
+        let guide = if scale == 0 { 0.0 } else { edge_thr };
+        let chroma_guide = if scale < 2 { 0.0 } else { chroma_thr };
+        shrink_chroma_pair(
+            &mut d1,
+            &mut d2,
+            &edge,
+            guide,
+            &chroma,
+            chroma_guide,
+            &shape1,
+            &shape2,
+            s1,
+            s2,
+            k,
+            radius,
+            w,
+        );
+        out1.par_iter_mut().zip(d1.par_iter()).for_each(|(o, d)| *o += *d);
+        out2.par_iter_mut().zip(d2.par_iter()).for_each(|(o, d)| *o += *d);
+        cur1 = sm1;
+        cur2 = sm2;
+    }
+    shrink_coarse_chroma(
+        &mut cur1, &mut cur2, &edge, edge_thr, &chroma, chroma_thr, &shape1, &shape2, floor, w,
+    );
+    out1.par_iter_mut().zip(cur1.par_iter()).for_each(|(o, d)| *o += *d);
+    out2.par_iter_mut().zip(cur2.par_iter()).for_each(|(o, d)| *o += *d);
+    sep.c1.data = out1;
+    sep.c2.data = out2;
 }
 
 /// Side, in pixels, of the tiles [`chroma_below`] works in. A multiple of
@@ -623,7 +1253,7 @@ mod tests {
         phase: BayerPhase,
         w: usize,
         h: usize,
-        rgb: impl Fn(usize, usize) -> (f64, f64, f64),
+        mut rgb: impl FnMut(usize, usize) -> (f64, f64, f64),
     ) -> Plane {
         let mut m = Plane::zeros(w, h);
         for y in 0..h {
@@ -1182,5 +1812,120 @@ mod tests {
                 assert!((lum.at(x, y) - m.at(x, y)).abs() < 1e-9);
             }
         }
+    }
+
+    fn mosaic_full(w: usize, h: usize, rgb: impl FnMut(usize, usize) -> (f64, f64, f64)) -> Mosaic {
+        use crate::ingest::{CameraInfo, IngestReport, NoiseModel};
+        let phase = BayerPhase::RGGB;
+        Mosaic {
+            plane: mosaic_of(phase, w, h, rgb),
+            phase: Some(phase),
+            saturated: vec![0; w * h],
+            colour_ceiling: None,
+            noise: NoiseModel { a: 0.02, b: 0.002 },
+            wb: [1.8, 1.0, 1.5],
+            orientation: 1,
+            camera: CameraInfo {
+                make: String::new(),
+                model: String::new(),
+                clean_make: String::new(),
+                clean_model: String::new(),
+                bits: 16,
+                exposure: Default::default(),
+            },
+            xyz_to_cam: None,
+            report: IngestReport {
+                crop: crate::decode::Rect { x: 0, y: 0, w, h },
+                saturated_raw: 0,
+                saturated_dilated: 0,
+                colour_ceiling: None,
+                above_ceiling: 0,
+                defects: 0,
+                defects_repaired: false,
+                defect_hot_rows: vec![],
+                min_norm: 0.0,
+                max_norm: 1.0,
+                wb: [1.8, 1.0, 1.5],
+                wb_source: "exact".into(),
+            },
+        }
+    }
+
+    fn chroma_rms(sep: &Separation) -> f64 {
+        let n = sep.c1.data.len() as f64;
+        let s: f64 = sep.c1.data.iter().chain(&sep.c2.data).map(|v| v * v).sum();
+        (s / (2.0 * n)).sqrt()
+    }
+
+    /// Off, the gate leaves the separation as it is. On, a noisy neutral
+    /// field loses chroma mottle and the luminance stays; a colour edge
+    /// keeps its chrominance.
+    #[test]
+    fn chroma_noise_gate_takes_mottle_and_leaves_a_colour_edge() {
+        let (w, h) = (128, 96);
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut noise = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            ((seed >> 11) as f64 / ((1u64 << 53) as f64) - 0.5) * 0.08
+        };
+        let noisy = mosaic_full(w, h, |_, _| {
+            let n = noise();
+            (0.25 + n, 0.25 + noise(), 0.25 + noise())
+        });
+        let plain = separate(&noisy, &SeparateParams::default()).unwrap();
+        let gated =
+            separate(&noisy, &SeparateParams { chroma_noise: true, ..SeparateParams::default() }).unwrap();
+        assert_eq!(plain.lum.data, gated.lum.data);
+        assert!(
+            chroma_rms(&gated) < 0.6 * chroma_rms(&plain),
+            "{} vs {}",
+            chroma_rms(&gated),
+            chroma_rms(&plain)
+        );
+
+        let edge = mosaic_full(w, h, |x, _| if x < w / 2 { (0.7, 0.2, 0.15) } else { (0.15, 0.2, 0.7) });
+        let plain = separate(&edge, &SeparateParams::default()).unwrap();
+        let gated =
+            separate(&edge, &SeparateParams { chroma_noise: true, ..SeparateParams::default() }).unwrap();
+        let mut kept = 0.0;
+        let mut all = 0.0;
+        for y in 24..h - 24 {
+            for x in 24..w - 24 {
+                kept += gated.c2.at(x, y).abs();
+                all += plain.c2.at(x, y).abs();
+            }
+        }
+        assert!(kept > 0.85 * all, "colour edge lost chroma: {kept} of {all}");
+
+        // A coloured field keeps its colour; the mottle on it goes.
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut noise = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            ((seed >> 11) as f64 / ((1u64 << 53) as f64) - 0.5) * 0.08
+        };
+        let tinted = mosaic_full(w, h, |_, _| (0.55 + noise(), 0.22 + noise(), 0.18 + noise()));
+        let plain = separate(&tinted, &SeparateParams::default()).unwrap();
+        let gated =
+            separate(&tinted, &SeparateParams { chroma_noise: true, ..SeparateParams::default() }).unwrap();
+        assert_eq!(plain.lum.data, gated.lum.data);
+        let mean = |p: &Plane| p.data.iter().sum::<f64>() / p.data.len() as f64;
+        let rms_about = |p: &Plane, m: f64| {
+            (p.data.iter().map(|v| (v - m) * (v - m)).sum::<f64>() / p.data.len() as f64).sqrt()
+        };
+        let (m1, m2) = (mean(&plain.c1), mean(&plain.c2));
+        assert!((mean(&gated.c1) - m1).abs() < 0.15 * m1.abs().max(1e-3), "C1 colour moved");
+        assert!((mean(&gated.c2) - m2).abs() < 0.15 * m2.abs().max(1e-3), "C2 colour moved");
+        let chroma_len = |a: &Plane, b: &Plane| {
+            (a.data.iter().zip(&b.data).map(|(x, y)| x * x + y * y).sum::<f64>() / a.data.len() as f64).sqrt()
+        };
+        let sat_plain = chroma_len(&plain.c1, &plain.c2);
+        let sat_gated = chroma_len(&gated.c1, &gated.c2);
+        assert!(sat_gated > 0.95 * sat_plain, "saturation fell: {sat_gated} of {sat_plain}");
+        assert!(rms_about(&gated.c1, mean(&gated.c1)) < 0.7 * rms_about(&plain.c1, m1), "C1 mottle stayed");
+        assert!(rms_about(&gated.c2, mean(&gated.c2)) < 0.7 * rms_about(&plain.c2, m2), "C2 mottle stayed");
     }
 }

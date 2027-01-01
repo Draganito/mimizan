@@ -52,6 +52,7 @@ pub fn negative_params(develop: &Develop, cam: Option<CameraFile>) -> NegativePa
     p.film = develop.film;
     p.separate.mask = separate.mask;
     p.separate.dubois = separate.dubois;
+    p.separate.chroma_noise = separate.chroma_noise;
     if let Some(c) = cam {
         p = p.with_camera_file(c);
     }

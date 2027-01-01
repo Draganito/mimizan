@@ -4,10 +4,11 @@
 
 Dragan Bojovic, December 2026. Version of record for the separation,
 as of Mimizan Lab 0.99.45 (`github.com/Draganito/mimizan`,
-GPL-3.0-or-later). A Bayer file opens on the default bands. The
-pixel-sharp bands remain the other set. The figures of §7 are the
-default set. Where this text and the code disagree, the code and its
-tests are right and this text has a bug.
+GPL-3.0-or-later). A Bayer file opens on the default bands. An
+optional chroma-noise gate takes colour at the noise floor of that
+file; it starts off, and the luminance stays. The figures of §7 are
+the default set. Where this text and the code disagree, the code and
+its tests are right and this text has a bug.
 
 ---
 

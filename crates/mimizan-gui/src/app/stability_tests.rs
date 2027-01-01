@@ -274,7 +274,9 @@ fn darkroom_switch_is_session_only_and_never_edits_the_negative() {
     let ctx = app.ctx.clone();
     let mut panel = |events| {
         let input = egui::RawInput { events, ..Default::default() };
-        ctx.run_ui(input, |ui| app.preview_card_box(ui)).shapes
+        let mut output = ctx.run_ui(input, |ui| app.preview_card_box(ui));
+        output.textures_delta.clear();
+        output.shapes
     };
     let pos = panel(vec![])
         .iter()

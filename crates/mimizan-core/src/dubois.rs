@@ -102,9 +102,9 @@ impl DuboisParams {
         Self { tensor_power: 0.0, ring_tensor: 0.0, ..Self::default() }
     }
 
-    /// The bands measured for a pixel-sharp picture. A recipe that does
-    /// not name a set keeps these, because that is what such a file was
-    /// separated with.
+    /// The bands measured for a pixel-sharp picture. The product path
+    /// separates with [`Self::default`]; this set stays for the bench
+    /// and the paper.
     /// Same figure as the bench: luminance `(R+2G+B)/4`, sRGB-encoded
     /// 0..255, a border of 16 px, RGGB, no blur, all 24 Kodak images.
     /// Mean 39.39 dB, kodim19 38.95 dB, kodim08 36.06 dB, kodim13 32.55 dB.
@@ -119,40 +119,30 @@ impl DuboisParams {
     }
 }
 
-/// The sets of bands a development can ask for by name.
+/// The set of bands a development separates with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Bands {
-    /// [`DuboisParams::default`]: what a file opens with unless its
-    /// development names the pixel-sharp set.
+    /// [`DuboisParams::default`]: what every Bayer file opens with.
     #[default]
     Default,
-    /// [`DuboisParams::pixel_sharp`].
-    PixelSharp,
 }
 
 impl<'de> Deserialize<'de> for Bands {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let name = String::deserialize(deserializer)?;
-        match name.trim().to_ascii_lowercase().as_str() {
-            // Older recipes named the default set compromise, and some
-            // named the wider set that is no longer offered.
-            "default" | "compromise" | "open" => Ok(Self::Default),
-            "pixel-sharp" => Ok(Self::PixelSharp),
-            other => Err(serde::de::Error::unknown_variant(other, &["default", "pixel-sharp"])),
-        }
+        Self::parse(&name).ok_or_else(|| serde::de::Error::unknown_variant(&name, &["default"]))
     }
 }
 
 impl Bands {
     /// Every set a development has.
-    pub const ALL: [Self; 2] = [Self::Default, Self::PixelSharp];
+    pub const ALL: [Self; 1] = [Self::Default];
 
     /// The bands and weights of this set.
     pub fn params(self) -> DuboisParams {
         match self {
             Self::Default => DuboisParams::default(),
-            Self::PixelSharp => DuboisParams::pixel_sharp(),
         }
     }
 
@@ -160,13 +150,18 @@ impl Bands {
     pub fn name(self) -> &'static str {
         match self {
             Self::Default => "default",
-            Self::PixelSharp => "pixel-sharp",
         }
     }
 
-    /// The set of that name.
+    /// The set of that name. Older recipes and flags named the default
+    /// set `compromise`, the wider set `open`, and the set measured for
+    /// a picture sharp to the photosite `pixel-sharp`. Those words still
+    /// read, and they are the default set.
     pub fn parse(s: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|b| b.name().eq_ignore_ascii_case(s.trim()))
+        match s.trim().to_ascii_lowercase().as_str() {
+            "default" | "compromise" | "open" | "pixel-sharp" => Some(Self::Default),
+            _ => None,
+        }
     }
 
     /// The set that separates with `p`, when `p` is one of them.
@@ -701,8 +696,11 @@ mod tests {
         }
         assert_ne!(DuboisParams::default(), sharp);
         assert_eq!(Bands::default().params(), DuboisParams::default());
-        assert_eq!(Bands::parse("compromise"), None);
-        assert_eq!(Bands::parse("open"), None);
+        assert_eq!(Bands::parse("compromise"), Some(Bands::Default));
+        assert_eq!(Bands::parse("open"), Some(Bands::Default));
+        assert_eq!(Bands::parse("pixel-sharp"), Some(Bands::Default));
+        assert_eq!(Bands::parse("Pixel-Sharp"), Some(Bands::Default));
+        assert_eq!(Bands::of(&sharp), None);
         let c = DuboisParams::default();
         assert_eq!((c.c1_narrow, c.c1_wide, c.ring_power, c.ring_tensor), (0.116, 0.284, 1.20, 0.290));
         let s = DuboisParams::pixel_sharp();

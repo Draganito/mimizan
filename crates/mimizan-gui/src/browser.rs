@@ -905,11 +905,15 @@ pub struct Persisted {
     /// A Bayer file is the separation. Kept so an older settings file
     /// still reads. The window does not offer it as a switch.
     pub pixel_sharp: Option<bool>,
-    /// The bands last chosen in the Development panel: what a Bayer file
-    /// without a development of its own is separated with. `None` means
-    /// the default ones.
+    /// The bands a Bayer file without a development of its own is
+    /// separated with. `None` means the default ones. Older settings
+    /// named `pixel-sharp`; that word still reads, and it is the default
+    /// set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bands: Option<mimizan_core::dubois::Bands>,
+    /// The chroma-noise gate last chosen. `None` means off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chroma_noise: Option<bool>,
     /// X-Trans opens through Markesteijn. `None` means the program's own demosaic.
     pub xtrans_markesteijn: Option<bool>,
     /// 1 or 3. `None` means the 3-pass.
@@ -1292,10 +1296,12 @@ mod tests {
         );
         assert_eq!(
             Persisted::from_json(br#"{"bands": "pixel-sharp", "grade_moves": 3}"#).bands,
-            Some(mimizan_core::dubois::Bands::PixelSharp)
+            Some(mimizan_core::dubois::Bands::Default)
         );
         assert_eq!(Persisted::from_json(br#"{"bands": "auto", "grade_moves": 3}"#).bands, None);
         assert_eq!(Persisted::from_json(br#"{"bands": "wider", "grade_moves": 3}"#).bands, None);
+        assert_eq!(Persisted::from_json(br#"{"chroma_noise": true}"#).chroma_noise, Some(true));
+        assert_eq!(Persisted::from_json(br#"{}"#).chroma_noise, None);
         // What is whole reads as before, and what is no JSON is the defaults.
         let whole = Persisted {
             folder: Some("/a".into()),

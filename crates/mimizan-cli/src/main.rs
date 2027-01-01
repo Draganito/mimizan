@@ -76,13 +76,18 @@ enum Cmd {
         /// Without the flag: the recipe's (--recipe), else dubois
         #[arg(long)]
         mask: Option<String>,
-        /// Bands of the dubois separation: default | pixel-sharp.
-        /// Default: C1 at 0.116 and 0.284, the ring opened with power 1.20
-        /// and the tensor 0.290. Pixel-sharp: the bands measured for a
-        /// picture sharp to the photosite.
+        /// Bands of the dubois separation: default.
+        /// C1 at 0.116 and 0.284, the ring opened with power 1.20
+        /// and the tensor 0.290. Older names (`pixel-sharp`, `compromise`,
+        /// `open`) still read, and they are this set.
         /// Without the flag: the recipe's (--recipe), else default
         #[arg(long)]
         bands: Option<String>,
+        /// Take chroma that sits at this file's noise floor out of the
+        /// separation. Colour above that floor stays. The luminance stays.
+        /// Without the flag: the recipe's (--recipe), else off
+        #[arg(long)]
+        chroma_noise: bool,
         /// Override weights "r,g,b" (sum 1)
         #[arg(long)]
         weights: Option<String>,
@@ -311,6 +316,7 @@ fn main() -> Result<()> {
             camera,
             mask,
             bands,
+            chroma_noise,
             weights,
             weights_space,
             filter,
@@ -334,6 +340,7 @@ fn main() -> Result<()> {
             camera,
             mask,
             bands,
+            chroma_noise: chroma_noise.then_some(true),
             weights,
             weights_space,
             filter,

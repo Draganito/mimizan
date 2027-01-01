@@ -265,7 +265,12 @@ impl Renderer {
     pub(super) fn new(app: &App) -> Self {
         Self {
             cameras: app.cameras_dir.clone(),
-            panel: Panel { own: None, bands: app.bands_kept, film: app.film_kept },
+            panel: Panel {
+                own: None,
+                bands: app.bands_kept,
+                film: app.film_kept,
+                chroma_noise: app.chroma_noise_kept,
+            },
             bayer: BayerDemosaic {
                 amaze: app.bayer_amaze,
                 rcd: app.bayer_rcd,

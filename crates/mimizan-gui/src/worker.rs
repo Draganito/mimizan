@@ -168,6 +168,9 @@ pub struct Panel {
     /// development opens as the next negative of it, its clear film
     /// read from its own frame.
     pub film: Option<mimizan_core::film::FilmKind>,
+    /// The chroma-noise gate last chosen in the panel: what a Bayer file
+    /// opens with when no recipe beside it names a development.
+    pub chroma_noise: bool,
 }
 
 /// Work for the `Heavy` thread.
@@ -653,6 +656,7 @@ pub fn develop_for_open(panel: &Panel, opened: &Path, beside: impl FnOnce() -> O
         _ => beside().and_then(|r| r.develop).unwrap_or(Develop {
             bands: panel.bands,
             film: panel.film.map(|kind| mimizan_core::film::Film { kind, ..Default::default() }),
+            chroma_noise: panel.chroma_noise,
             ..Develop::default()
         }),
     }
@@ -2713,7 +2717,7 @@ mod tests {
         let card = Develop {
             wb: WhiteBalance::Manual([2.2, 1.0, 1.4]),
             mask: MaskMode::Off,
-            bands: mimizan_core::dubois::Bands::PixelSharp,
+            bands: mimizan_core::dubois::Bands::Default,
             ..Develop::default()
         };
         let gray = Develop { wb: WhiteBalance::GrayWorld, mask: MaskMode::Adaptive, ..Develop::default() };
@@ -2733,12 +2737,17 @@ mod tests {
         assert_eq!(develop_for_open(&own, dng, || None), Develop::default());
         // The bands last chosen go on to a file that names no development,
         // and to no other: not the balance, and not over a recipe's own.
-        let kept_choice = Panel { bands: mimizan_core::dubois::Bands::PixelSharp, ..own.clone() };
-        let kept = Develop { bands: mimizan_core::dubois::Bands::PixelSharp, ..Develop::default() };
+        let kept_choice = Panel { bands: mimizan_core::dubois::Bands::Default, ..own.clone() };
+        let kept = Develop { bands: mimizan_core::dubois::Bands::Default, ..Develop::default() };
         assert_eq!(develop_for_open(&kept_choice, Path::new("/f/b.nef"), || None), kept);
         assert_eq!(develop_for_open(&kept_choice, raw, || Some(Recipe::on_paper())), card);
         assert_eq!(develop_for_open(&kept_choice, dng, || Some(Recipe::on_paper())), kept);
         assert_eq!(develop_for_open(&kept_choice, dng, beside), gray);
+        // The chroma-noise choice last made goes on the same way.
+        let gated_choice = Panel { chroma_noise: true, ..own.clone() };
+        let gated = Develop { chroma_noise: true, ..Develop::default() };
+        assert_eq!(develop_for_open(&gated_choice, Path::new("/f/b.nef"), || None), gated);
+        assert_eq!(develop_for_open(&gated_choice, dng, beside), gray);
         assert_eq!(sidecar_of(dng), Some(PathBuf::from("/f/a.mimizan.recipe.json")));
         // The roll goes on: a file that names no development is the next
         // frame of the film last developed, its clear film read from its

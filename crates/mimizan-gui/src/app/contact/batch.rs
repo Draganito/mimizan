@@ -398,7 +398,12 @@ impl App {
                     targets,
                     parts,
                     source: Box::new(self.copied_look.as_ref().unwrap().1.clone()),
-                    panel: Panel { own: None, bands: self.bands_kept, film: self.film_kept },
+                    panel: Panel {
+                        own: None,
+                        bands: self.bands_kept,
+                        film: self.film_kept,
+                        chroma_noise: self.chroma_noise_kept,
+                    },
                 }
             }
             Question::Undo => {

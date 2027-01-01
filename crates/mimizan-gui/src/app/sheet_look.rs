@@ -415,8 +415,12 @@ mod tests {
         let parts = Parts { base: true, ..Default::default() };
         assert!(apply(&raw, &look, parts, &Panel::default()).is_err());
         assert!(!path.exists());
-        let panel =
-            Panel { own: None, film: Some(FilmKind::Colour), bands: mimizan_core::dubois::Bands::PixelSharp };
+        let panel = Panel {
+            own: None,
+            film: Some(FilmKind::Colour),
+            bands: mimizan_core::dubois::Bands::Default,
+            chroma_noise: false,
+        };
         apply(&raw, &look, parts, &panel).unwrap().unwrap();
         let develop = Recipe::load(&path).unwrap().develop.unwrap();
         assert_eq!(develop.film, source().develop.unwrap().film);
