@@ -127,6 +127,12 @@ An original Fuji RAF and its confirmed Mimizan DNG share one recipe. You can pas
 
 Noise and hot pixels belong to the sensor. Fringing and distortion belong to the lens. I leave them alone in the darkroom for the same reason I leave the grain in a film photograph. I want to see what that particular combination of lens and medium gave me.
 
+From 0.99.47, Mimizan can take colour noise out of a Bayer file. The work sits in the middle of the separation: the mosaic is already split into luminance and the two colour carriers, and those carriers are not yet mixed back into the plate. Colour that sits at this file’s noise floor is reduced. Colour above that floor stays. The luminance stays, with its grain and its sharpness. Under **Negative → Development**, **Reduce colour noise** starts off.
+
+On a high-ISO file the colour blotches in quiet areas fall by about half. Fine colour in the subject stays. The grain of the luminance stays as the sensor wrote it. A hot pixel can be taken out by hand with the spotting brush.
+
+Lens correction for distortion will come later. I am still settling the licence questions around that work.
+
 I kept the enlarger small on purpose. There you have the grade, the time, the tint, and the work of your hands. Those can make a stronger print out of a weak negative, but they can’t conjure up a photograph that was never taken. I want the thinking done when you release the shutter.
 
 I made Mimizan for natural-looking photographs, from the first contact sheet to a large fine-art print. If I had to match a product colour to an exact swatch, I’d use a different tool.
