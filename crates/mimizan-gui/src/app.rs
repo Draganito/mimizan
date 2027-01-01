@@ -6206,16 +6206,15 @@ impl App {
             );
             ui.end_row();
         });
+        ui.add_space(6.0);
+        self.preview_card_box(ui);
 
         ui.add_space(10.0);
         ui.separator();
         self.histogram_section(ui);
-        let capture =
-            self.screenshot_to.is_some() && std::env::var_os("MIMIZAN_SCREENSHOT_PREVIEW_GPU").is_some();
-        egui::CollapsingHeader::new("Development").default_open(capture).show(ui, |ui| {
+        egui::CollapsingHeader::new("Development").show(ui, |ui| {
             let editing = !self.another_file_on_the_way();
             ui.add_enabled_ui(editing, |ui| {
-                self.preview_card_box(ui);
                 if s.is_mono() {
                     ui.label(
                         RichText::new(
@@ -6248,7 +6247,6 @@ impl App {
                         self.bayer_demosaic_box(ui, &s);
                     }
                 }
-                ui.label(RichText::new("Changes here recompute the picture.").weak());
                 ui.label(RichText::new(self.reading_line(&s)).weak());
                 self.film_box(ui, &s);
                 // A film negative is balanced on its clear film.
@@ -6284,6 +6282,13 @@ impl App {
         // button at a time.
         ui.horizontal_wrapped(|ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            ui.label("Film negative").on_hover_text(
+                "The file is a film negative photographed on a light table. Nothing is inverted: the \
+                 picture stays the light the film lets through, and the paper darkens where more of it \
+                 arrives. Apply recomputes, and sets the grade and the time the negative measures for. \
+                 What is chosen here stays for the files opened after it, until the program closes: \
+                 the next frame of the roll.",
+            );
             egui::ComboBox::from_id_salt("film").selected_text(label(self.film_choice)).show_ui(ui, |ui| {
                 ui.selectable_value(&mut self.film_choice, None, label(None))
                     .on_hover_text("The file is a picture of the scene.");
@@ -6300,13 +6305,6 @@ impl App {
                      in colour, Negative in black and white.",
                 );
             });
-            ui.label("film negative").on_hover_text(
-                "The file is a film negative photographed on a light table. Nothing is inverted: the \
-                 picture stays the light the film lets through, and the paper darkens where more of it \
-                 arrives. Apply recomputes, and sets the grade and the time the negative measures for. \
-                 What is chosen here stays for the files opened after it, until the program closes: \
-                 the next frame of the roll.",
-            );
             if self.film_choice.is_some() {
                 let base = ui
                     .add_enabled(self.busy.is_none(), egui::Button::selectable(self.pick_base, "base"))
@@ -6364,7 +6362,14 @@ impl App {
     /// The Apply button of the Development panel.
     fn apply_development(&mut self, ui: &mut egui::Ui, s: &Session) {
         let differs = self.develop_params() != s.develop;
-        if ui.add_enabled(differs && self.busy.is_none(), egui::Button::new("Apply")).clicked() {
+        let mut apply = false;
+        ui.horizontal_wrapped(|ui| {
+            if ui.add_enabled(differs && self.busy.is_none(), egui::Button::new("Apply")).clicked() {
+                apply = true;
+            }
+            ui.label(RichText::new("Apply recomputes").weak());
+        });
+        if apply {
             // Sent at the start of the next frame, when this panel's
             // clone of the session is gone and `make_room` can free it.
             self.busy = Some("re-developing".into());
@@ -6377,7 +6382,8 @@ impl App {
     /// The white balance row of the Development panel, the grey card's
     /// pipette and the manual multipliers.
     fn white_balance_box(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("White balance");
             egui::ComboBox::from_id_salt("white balance")
                 .selected_text(match self.wb_choice {
                     WbChoice::AsShot => "as shot",
@@ -6391,9 +6397,8 @@ impl App {
                     ui.selectable_value(&mut self.wb_choice, WbChoice::None, "none");
                     ui.selectable_value(&mut self.wb_choice, WbChoice::Manual, "manual");
                 });
-            ui.label("white balance");
             let card = ui
-                .add_enabled(self.busy.is_none(), egui::Button::selectable(self.pick_card, "card"))
+                .add_enabled(self.busy.is_none(), egui::Button::selectable(self.pick_card, "grey card"))
                 .on_hover_text(
                     "Read a grey card: click the card in the picture. The next click averages a \
                      32×32 photosite window, leaving out clipped sites, and puts the balance \
@@ -6424,11 +6429,10 @@ impl App {
     /// plate shows the difference; the luminance stays.
     fn chroma_noise_box(&mut self, ui: &mut egui::Ui) {
         let before = self.chroma_noise;
-        ui.checkbox(&mut self.chroma_noise, "chroma noise").on_hover_text(
-            "Takes chroma that sits at this file's noise floor out of the separation. \
+        ui.checkbox(&mut self.chroma_noise, "Reduce colour noise").on_hover_text(
+            "Takes colour blotches at this file's noise floor out of the separation. \
              Colour above that floor stays. The luminance stays. Off until you turn it on. \
-             Apply recomputes. Look at the plate: the colour blotches of a high-ISO file \
-             are what this takes. A file with a saved recipe opens with the choice it was saved with.",
+             Apply recomputes. A file with a saved recipe opens with the choice it was saved with.",
         );
         if self.chroma_noise != before {
             self.chroma_noise_kept = self.chroma_noise;
@@ -6459,7 +6463,7 @@ impl App {
         } else if self.xtrans_ours {
             "This program's X-Trans demosaic, written out as the DNG beside the RAF. Markesteijn is the other reading."
         } else if s.is_channels() {
-            "The file's three channels: nothing to separate, the mask does not apply."
+            "The file's three channels. Nothing is separated."
         } else if self.bayer_amaze {
             "AMaZE demosaic: three colour values a pixel, computed as this file opens. Nothing is written beside it."
         } else if self.bayer_rcd {
@@ -6484,102 +6488,135 @@ impl App {
         } else if self.xtrans_ours {
             "This program's X-Trans demosaic, written out as the DNG beside the RAF."
         } else if s.is_channels() {
-            "The file's three channels: nothing to separate, the mask does not apply."
+            "The file's three channels. Nothing is separated."
         } else {
             "Separation: every pixel a sum of photosites."
         }
     }
 
-    /// *AMaZE demosaic*, *RCD demosaic*, *LMMSE demosaic*, *DCB demosaic*
-    /// and *DHT demosaic*. One of them is on at a time. All off, the file
-    /// is the separation, the default bands. The RAW stays the file.
+    /// One reading of a Bayer file: the separation, or one comparison
+    /// demosaic. The RAW stays the file. A change reopens it.
     #[cfg(feature = "ports")]
     fn bayer_demosaic_box(&mut self, ui: &mut egui::Ui, s: &Session) {
-        let mut amaze = self.bayer_amaze;
-        let mut rcd = self.bayer_rcd;
-        let mut lmmse = self.bayer_lmmse;
-        let mut dcb = self.bayer_dcb;
-        let mut dht = self.bayer_dht;
-        let was_demosaic = amaze || rcd || lmmse || dcb || dht;
-        let amaze_changed = ui
-            .add_enabled(self.busy.is_none(), egui::Checkbox::new(&mut amaze, "AMaZE demosaic"))
-            .on_hover_text(
-                "Demosaic this Bayer file with AMaZE when it opens. The picture is three colour values \
-                 a pixel, and the file stays the RAW: nothing is written beside it. The darkroom then \
-                 treats those channels as it treats a linear DNG. Optional, and off until it is turned \
-                 on. RCD, LMMSE, DCB and DHT turn off. Off, with the others off too, the file \
-                 is the separation, every pixel a sum of photosites.",
-            )
-            .changed();
-        let rcd_changed = ui
-            .add_enabled(self.busy.is_none(), egui::Checkbox::new(&mut rcd, "RCD demosaic"))
-            .on_hover_text(
-                "Demosaic this Bayer file with RCD when it opens. The picture is three colour values \
-                 a pixel, and the file stays the RAW: nothing is written beside it. The darkroom then \
-                 treats those channels as it treats a linear DNG. Optional, and off until it is turned \
-                 on. AMaZE, LMMSE, DCB and DHT turn off. Off, with the others off too, the \
-                 file is the separation, every pixel a sum of photosites.",
-            )
-            .changed();
-        let lmmse_changed = ui
-            .add_enabled(self.busy.is_none(), egui::Checkbox::new(&mut lmmse, "LMMSE demosaic"))
-            .on_hover_text(
-                "Demosaic this Bayer file with LMMSE when it opens. The picture is three colour values \
-                 a pixel, and the file stays the RAW: nothing is written beside it. The darkroom then \
-                 treats those channels as it treats a linear DNG. Optional, and off until it is turned \
-                 on. AMaZE, RCD, DCB and DHT turn off. Off, with the others off too, the file \
-                 is the separation, every pixel a sum of photosites.",
-            )
-            .changed();
-        let dcb_changed = ui
-            .add_enabled(self.busy.is_none(), egui::Checkbox::new(&mut dcb, "DCB demosaic"))
-            .on_hover_text(
-                "Demosaic this Bayer file with DCB when it opens, two iterations and enhance. \
-                 The picture is three colour values a pixel, and the file stays the RAW: nothing is \
-                 written beside it. The darkroom then treats those channels as it treats a linear DNG. \
-                 Optional, and off until it is turned on. AMaZE, RCD, LMMSE and DHT turn \
-                 off. Off, with the others off too, the file is the separation, every pixel \
-                 a sum of photosites.",
-            )
-            .changed();
-        let dht_changed = ui
-            .add_enabled(self.busy.is_none(), egui::Checkbox::new(&mut dht, "DHT demosaic"))
-            .on_hover_text(
-                "Demosaic this Bayer file with DHT when it opens. The picture is three colour values \
-                 a pixel, and the file stays the RAW: nothing is written beside it. The darkroom then \
-                 treats those channels as it treats a linear DNG. Optional, and off until it is turned \
-                 on. AMaZE, RCD, LMMSE and DCB turn off. Off, with the others off too, the \
-                 file is the separation, every pixel a sum of photosites.",
-            )
-            .changed();
-        if !amaze_changed && !rcd_changed && !lmmse_changed && !dcb_changed && !dht_changed {
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum Reading {
+            Separation,
+            Demosaic,
+        }
+        let demosaic_name = if self.bayer_rcd {
+            "RCD"
+        } else if self.bayer_lmmse {
+            "LMMSE"
+        } else if self.bayer_dcb {
+            "DCB"
+        } else if self.bayer_dht {
+            "DHT"
+        } else {
+            "AMaZE"
+        };
+        let mut reading =
+            if self.bayer_amaze || self.bayer_rcd || self.bayer_lmmse || self.bayer_dcb || self.bayer_dht {
+                Reading::Demosaic
+            } else {
+                Reading::Separation
+            };
+        let mut chosen = demosaic_name;
+        let mut changed = false;
+        ui.label("Reading").on_hover_text(
+            "How this Bayer file is read. Separation is every pixel a sum of photosites. \
+             A comparison demosaic makes three colour values a pixel as the file opens. \
+             The RAW stays the file: nothing is written beside it. Changing the reading \
+             opens the file again.",
+        );
+        ui.horizontal_wrapped(|ui| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            if ui
+                .add_enabled(
+                    self.busy.is_none(),
+                    egui::RadioButton::new(reading == Reading::Separation, "Separation"),
+                )
+                .on_hover_text("Every pixel a sum of photosites. This is how a Bayer file opens.")
+                .clicked()
+            {
+                reading = Reading::Separation;
+                changed = true;
+            }
+            if ui
+                .add_enabled(
+                    self.busy.is_none(),
+                    egui::RadioButton::new(reading == Reading::Demosaic, "Demosaic"),
+                )
+                .on_hover_text(
+                    "A comparison demosaic: three colour values a pixel, computed as this file opens. \
+                     The darkroom then treats those channels as it treats a linear DNG.",
+                )
+                .clicked()
+            {
+                reading = Reading::Demosaic;
+                changed = true;
+            }
+            if reading == Reading::Demosaic {
+                ui.add_enabled_ui(self.busy.is_none(), |ui| {
+                    egui::ComboBox::from_id_salt("bayer reading").selected_text(chosen).show_ui(ui, |ui| {
+                        changed |= ui
+                            .selectable_value(&mut chosen, "AMaZE", "AMaZE")
+                            .on_hover_text(
+                                "Demosaic this Bayer file with AMaZE when it opens. The picture is three \
+                                 colour values a pixel, and the file stays the RAW: nothing is written \
+                                 beside it.",
+                            )
+                            .changed();
+                        changed |= ui
+                            .selectable_value(&mut chosen, "RCD", "RCD")
+                            .on_hover_text(
+                                "Demosaic this Bayer file with RCD when it opens. The picture is three \
+                                 colour values a pixel, and the file stays the RAW: nothing is written \
+                                 beside it.",
+                            )
+                            .changed();
+                        changed |= ui
+                            .selectable_value(&mut chosen, "LMMSE", "LMMSE")
+                            .on_hover_text(
+                                "Demosaic this Bayer file with LMMSE when it opens. The picture is three \
+                                 colour values a pixel, and the file stays the RAW: nothing is written \
+                                 beside it.",
+                            )
+                            .changed();
+                        changed |= ui
+                            .selectable_value(&mut chosen, "DCB", "DCB")
+                            .on_hover_text(
+                                "Demosaic this Bayer file with DCB when it opens, two iterations and \
+                                 enhance. The picture is three colour values a pixel, and the file stays \
+                                 the RAW: nothing is written beside it.",
+                            )
+                            .changed();
+                        changed |= ui
+                            .selectable_value(&mut chosen, "DHT", "DHT")
+                            .on_hover_text(
+                                "Demosaic this Bayer file with DHT when it opens. The picture is three \
+                                 colour values a pixel, and the file stays the RAW: nothing is written \
+                                 beside it.",
+                            )
+                            .changed();
+                    });
+                });
+            }
+        });
+        if !changed {
             return;
         }
-        if amaze_changed && amaze {
-            rcd = false;
-            lmmse = false;
-            dcb = false;
-            dht = false;
-        } else if rcd_changed && rcd {
-            amaze = false;
-            lmmse = false;
-            dcb = false;
-            dht = false;
-        } else if lmmse_changed && lmmse {
-            amaze = false;
-            rcd = false;
-            dcb = false;
-            dht = false;
-        } else if dcb_changed && dcb {
-            amaze = false;
-            rcd = false;
-            lmmse = false;
-            dht = false;
-        } else if dht_changed && dht {
-            amaze = false;
-            rcd = false;
-            lmmse = false;
-            dcb = false;
+        let amaze = reading == Reading::Demosaic && chosen == "AMaZE";
+        let rcd = reading == Reading::Demosaic && chosen == "RCD";
+        let lmmse = reading == Reading::Demosaic && chosen == "LMMSE";
+        let dcb = reading == Reading::Demosaic && chosen == "DCB";
+        let dht = reading == Reading::Demosaic && chosen == "DHT";
+        if amaze == self.bayer_amaze
+            && rcd == self.bayer_rcd
+            && lmmse == self.bayer_lmmse
+            && dcb == self.bayer_dcb
+            && dht == self.bayer_dht
+        {
+            return;
         }
         self.bayer_amaze = amaze;
         self.bayer_rcd = rcd;
@@ -6591,9 +6628,7 @@ impl App {
             self.mask_mode = MaskMode::Dubois;
         }
         self.persist();
-        if amaze_changed || rcd_changed || lmmse_changed || dcb_changed || dht_changed || was_demosaic {
-            self.open_anew(s.path.clone());
-        }
+        self.open_anew(s.path.clone());
     }
 
     fn preview_card_box(&mut self, ui: &mut egui::Ui) {

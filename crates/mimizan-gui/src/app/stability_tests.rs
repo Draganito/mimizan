@@ -304,6 +304,93 @@ fn darkroom_switch_is_session_only_and_never_edits_the_negative() {
     assert!(!window().preview_card);
 }
 
+#[cfg(feature = "ports")]
+fn panel_text(shapes: &[egui::epaint::ClippedShape]) -> Vec<String> {
+    shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[cfg(feature = "ports")]
+fn panel_pos(shapes: &[egui::epaint::ClippedShape], label: &str) -> Pos2 {
+    shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == label => Some(t.pos + Vec2::splat(3.0)),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("missing panel label: {label}"))
+}
+
+#[cfg(feature = "ports")]
+fn analysis_frame(app: &mut App, events: Vec<InputEvent>) -> Vec<egui::epaint::ClippedShape> {
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(420., 1400.))),
+        events,
+        ..Default::default()
+    };
+    let ctx = app.ctx.clone();
+    let mut output = ctx.run_ui(input, |ui| app.analysis_panel(ui));
+    output.textures_delta.clear();
+    output.shapes
+}
+
+#[cfg(feature = "ports")]
+fn click_panel(app: &mut App, pos: Pos2) {
+    analysis_frame(app, vec![InputEvent::PointerMoved(pos)]);
+    for pressed in [true, false] {
+        analysis_frame(
+            app,
+            vec![InputEvent::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+    }
+}
+
+#[cfg(feature = "ports")]
+#[test]
+fn development_is_a_form_and_the_preview_card_sits_beside_the_preview() {
+    let mut app = with_negative();
+    app.help = false;
+    let closed = panel_text(&analysis_frame(&mut app, vec![]));
+    assert!(closed.iter().any(|t| t.starts_with("Darkroom preview")), "closed panel texts: {closed:?}");
+    assert!(!closed.iter().any(|t| t == "AMaZE demosaic" || t == "chroma noise"));
+    let development = panel_pos(&analysis_frame(&mut app, vec![]), "Development");
+    click_panel(&mut app, development);
+    for _ in 0..8 {
+        analysis_frame(&mut app, vec![]);
+    }
+    let open = panel_text(&analysis_frame(&mut app, vec![]));
+    for label in [
+        "Reading",
+        "Separation",
+        "Demosaic",
+        "Film negative",
+        "White balance",
+        "Reduce colour noise",
+        "Apply",
+        "Apply recomputes",
+    ] {
+        assert!(open.iter().any(|t| t == label), "missing {label} in {open:?}");
+    }
+    assert!(!open.iter().any(|t| t == "AMaZE demosaic" || t == "chroma noise" || t == "card"));
+    assert!(open.iter().any(|t| t == "grey card"));
+    assert!(!app.bayer_amaze);
+    let demosaic = panel_pos(&analysis_frame(&mut app, vec![]), "Demosaic");
+    click_panel(&mut app, demosaic);
+    assert!(app.bayer_amaze);
+    assert!(!app.bayer_rcd && !app.bayer_lmmse && !app.bayer_dcb && !app.bayer_dht);
+    assert!(!app.pixel_sharp);
+}
+
 fn toolbar_text(shapes: &[egui::epaint::ClippedShape], label: &str) -> Rect {
     shapes
         .iter()

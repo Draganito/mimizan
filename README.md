@@ -9,7 +9,7 @@ The name comes from the beach where I had the idea. I’m an analog photographer
 **[From RAW to Print](docs/Mimizan-Lab-Handbook-EN.pdf)** — Illustrated beginner’s handbook (English · PDF, 20 pages)<br>
 **[Vom RAW zum Abzug](docs/Mimizan-Lab-Handbuch-DE.pdf)** — Bebildertes Handbuch für Einsteiger (Deutsch · PDF, 20 Seiten)
 
-In Mimizan Lab 0.99.46, the darkroom preview is faster when you change grade, exposure or Dodge & burn. Under **Negative → Development** you can also turn on **Darkroom preview on the graphics card**. It starts off, and the TIFF stays the same.
+In Mimizan Lab 0.99.46, the darkroom preview is faster when you change grade, exposure or Dodge & burn. Under **Negative**, beside the preview, you can also turn on **Darkroom preview on the graphics card**. It starts off, and the TIFF stays the same.
 
 Since 0.99.45, you can **crop freely** or choose **6×4.5** for medium format. You can also set the strength of **Dodge & burn** with a slider or type an EV value, without a mouse wheel.
 
@@ -43,7 +43,7 @@ Supported RAW formats include NEF, CR2, CR3, ARW, RAF, RW2, ORF, PEF and DNG.
 
 ### Darkroom preview on the graphics card
 
-In **Negative → Development**, tick **Darkroom preview on the graphics card**. It takes effect immediately for grade, exposure and Dodge & burn, in both Monochrome and Plate. It starts off at every launch, is independent of X-Trans and is never written to the recipe.
+In **Negative**, beside the preview, tick **Darkroom preview on the graphics card**. It takes effect immediately for grade, exposure and Dodge & burn, in both Monochrome and Plate. It starts off at every launch, is independent of X-Trans and is never written to the recipe.
 
 The line below the switch shows what rendered the preview and how long it took, including transfers. Compare the same edits at the same zoom, skipping the first frame while the card starts. Try the whole picture and a close-up. The CPU still prepares the paper curves and brush masks, counts the full-resolution histograms and renders the print loupe and TIFF.
 
@@ -56,7 +56,7 @@ If you see a difference in the picture or a fallback, please [tell me](https://g
 I don’t simply invert the scan. I expose the paper through your negative, just as I would under the enlarger. Where the film lets more light through, the paper gets darker.
 
 1. Open a RAW scan of the negative, or photograph it on a light table and open the RAW file. Keep a strip of clear film in the frame if you can. There’s no mirror control yet, so check which way round the film is.
-2. In **Negative → Development**, set *film negative* to *black-and-white* or *colour*.
+2. In **Negative → Development**, set **Film negative** to *black-and-white* or *colour*.
 3. Press **Apply**. Mimizan measures the negative and gives you a grade and an exposure time to start from.
 
 For a colour negative, Mimizan balances on the clear film to remove the orange mask. The film base is estimated automatically. To measure it yourself, choose *base*, click the clear edge or the gap between frames, then press **Apply** again. Choose **Plate** to print in colour.
