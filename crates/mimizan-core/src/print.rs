@@ -1117,22 +1117,42 @@ pub fn burn_field_on(
     let angle = r.angle;
     let crop = r.crop;
     let (sw, sh) = if matches!(orientation, 5..=8) { (full_h, full_w) } else { (full_w, full_h) };
-    Some(field.mapped(move |x, y| {
-        let (sx, sy) = crate::distortion::print_to_sensor(
-            &profile,
-            orientation,
-            sw,
-            sh,
-            angle,
-            crop,
-            image_w,
-            image_h,
-            x,
-            y,
-        );
-        let (ux, uy) = crate::distortion::sensor_to_upright(&profile, orientation, sw, sh, sx, sy);
-        crate::burn::normalize(full_w, full_h).apply(ux, uy)
-    }))
+    let back = profile.clone();
+    Some(field.mapped_back(
+        move |x, y| {
+            let (sx, sy) = crate::distortion::print_to_sensor(
+                &profile,
+                orientation,
+                sw,
+                sh,
+                angle,
+                crop,
+                image_w,
+                image_h,
+                x,
+                y,
+            );
+            let (ux, uy) = crate::straighten::orient_map(orientation, sw, sh).apply(sx, sy);
+            crate::burn::normalize(full_w, full_h).apply(ux, uy)
+        },
+        move |nx, ny| {
+            let n = crate::burn::normalize(full_w, full_h)
+                .inverse()
+                .unwrap_or(crate::straighten::Affine::IDENTITY);
+            let (ux, uy) = n.apply(nx, ny);
+            let (uw, uh) = if matches!(orientation, 5..=8) { (sh, sw) } else { (sw, sh) };
+            let (sx, sy) = crate::straighten::orient_map(orientation, sw, sh)
+                .inverse()
+                .unwrap_or(crate::straighten::Affine::IDENTITY)
+                .apply(ux, uy);
+            let (sx, sy) = back.corrected(sx, sy, sw, sh);
+            let (ux, uy) = crate::straighten::orient_map(orientation, sw, sh).apply(sx, sy);
+            crate::straighten::print_map(uw, uh, angle, crop, image_w, image_h)
+                .inverse()
+                .unwrap_or(crate::straighten::Affine::IDENTITY)
+                .apply(ux, uy)
+        },
+    ))
 }
 
 /// One line for the log: how many, and each one's tool, stops and light.

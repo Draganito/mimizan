@@ -21,11 +21,12 @@
 
 use crate::session::gpu::PreviewGpu;
 use crate::session::{
-    cover_detail, detail_repaint, extract_rect, field_strokes, kept_negative, negative_params,
-    next_session_id, paint_preview_rect, preview_planes, preview_repaint, render_detail_linear,
-    render_preview, render_print_linear, render_sharpen_loupe, tone_rect, tone_tile, DetailAsk, DetailImage,
-    DetailRect, DetailTile, HistCache, LinearTile, PlateView, PreviewHistograms, PreviewImage, PreviewStages,
-    RawHistogram, Repaint, Session, SharpenLoupe, ToneHold, ToneTable, ViewParams,
+    cover_detail, detail_linear_map, detail_repaint, extract_rect, field_strokes, kept_negative,
+    negative_params, next_session_id, paint_preview_rect, preview_planes, preview_repaint, print_linear_map,
+    render_detail_linear, render_preview, render_print_linear, render_sharpen_loupe, stitch_linear,
+    tile_mask, tone_rect, tone_tile_masked, DetailAsk, DetailImage, DetailRect, DetailTile, HistCache,
+    LinearTile, MaskRow, PlateView, PreviewHistograms, PreviewImage, PreviewStages, RawHistogram, Repaint,
+    Session, SharpenLoupe, ToneHold, ToneTable, ViewParams,
 };
 use anyhow::{Context, Result};
 use mimizan_core::burn::Stroke;
@@ -1658,6 +1659,9 @@ struct PreviewHold {
     /// The linear picture of the held tile, when it was rendered whole:
     /// the next tone, placing or stroke re-tones it instead of rendering.
     linear: Option<(LinearKey, LinearTile)>,
+    /// Settled stroke times of the held linear tile. A slider reads them
+    /// and does not ask the lens again.
+    detail_mask: Option<DetailMask>,
     /// The last full tone of the sharp window. A stroke being painted
     /// rewrites only the new step of it; the rest is already on screen.
     detail_face: Option<DetailFace>,
@@ -1680,6 +1684,9 @@ struct DetailFace {
     rgb: Option<Vec<u8>>,
 }
 
+/// Settled stroke times of one linear tile.
+type DetailMask = (Vec<Stroke>, DetailAsk, bool, Arc<[MaskRow]>);
+
 /// The toned small preview a stroke is painted into. The strokes are
 /// turned with the picture, as the preview's field reads them.
 struct PreviewFace {
@@ -1692,6 +1699,7 @@ struct PreviewFace {
     tone: Tone,
     lamps: Option<[f64; 3]>,
     plate: Option<PlateWeights>,
+    distortion: bool,
     width: usize,
     height: usize,
     strokes: Vec<Stroke>,
@@ -1711,11 +1719,26 @@ struct LinearKey {
     crop: Option<CropRect>,
     weights: Weights,
     plate: Option<PlateWeights>,
+    /// The lens correction the linear picture was read through.
+    distortion: bool,
     /// The print's recipe with what the tone stage reads taken out.
     print: Option<Recipe>,
 }
 
 impl LinearKey {
+    /// The same picture, mix and print, on what may be another window.
+    fn same_picture(&self, other: &Self) -> bool {
+        self.session == other.session
+            && self.rotation == other.rotation
+            && self.angle == other.angle
+            && self.crop == other.crop
+            && self.weights == other.weights
+            && self.plate == other.plate
+            && self.distortion == other.distortion
+            && self.print == other.print
+            && self.ask.step() == other.ask.step()
+    }
+
     fn of(req: &PreviewRequest, ask: DetailAsk) -> Self {
         let print = req.inspect.as_ref().map(|r| Recipe {
             place: 0.0,
@@ -1731,6 +1754,7 @@ impl LinearKey {
             crop: req.view.crop,
             weights: req.view.weights,
             plate: req.view.plate.map(|p| p.weights),
+            distortion: req.view.distortion,
             print,
         }
     }
@@ -1858,6 +1882,7 @@ fn live_preview(
         && face.tone == v.tone
         && face.lamps == colour.map(|p| p.lamps)
         && face.plate == colour.map(|p| p.weights)
+        && face.distortion == v.distortion
         && face.gray.len() == face.width.saturating_mul(face.height);
     if !same {
         return Live::Full;
@@ -1922,6 +1947,7 @@ fn remember_preview(face: &mut Option<PreviewFace>, req: &PreviewRequest, image:
         tone: v.tone.clone(),
         lamps: colour.map(|p| p.lamps),
         plate: colour.map(|p| p.weights),
+        distortion: v.distortion,
         width: image.width,
         height: image.height,
         strokes: mimizan_core::burn::turned(&v.burns, v.rotation),
@@ -1976,6 +2002,29 @@ fn live_detail(
             DetailDraw::Patch(DetailImage { ask: lin.ask, gray, rgb, patch: Some(rect) })
         }
     }
+}
+
+/// The settled times of `lin`, reused while the strokes, the ask and the
+/// correction stand. A live stroke reads the field itself.
+fn ensure_detail_mask(
+    slot: &mut Option<DetailMask>,
+    lin: &LinearTile,
+    view: &ViewParams,
+    recipe: Option<&Recipe>,
+) -> Option<Arc<[MaskRow]>> {
+    if view.burn_live {
+        *slot = None;
+        return None;
+    }
+    let strokes = field_strokes(lin, view, recipe);
+    if let Some((kept, ask, distortion, rows)) = slot.as_ref() {
+        if *kept == strokes && *ask == lin.ask && *distortion == view.distortion {
+            return Some(Arc::clone(rows));
+        }
+    }
+    let rows = tile_mask(lin, view, recipe)?;
+    *slot = Some((strokes, lin.ask, view.distortion, Arc::clone(&rows)));
+    Some(rows)
 }
 
 fn remember_detail(
@@ -2141,11 +2190,15 @@ fn paint_preview(
                 return;
             }
             DetailDraw::Whole => {
+                let mask = {
+                    let (_, lin) = hold.linear.as_ref().unwrap();
+                    ensure_detail_mask(&mut hold.detail_mask, lin, &req.view, req.inspect.as_ref())
+                };
                 let (_, lin) = hold.linear.as_ref().unwrap();
-                let d = hold
-                    .gpu
-                    .tile(lin, &req.view, req.inspect.as_ref(), table, None)
-                    .unwrap_or_else(|| tone_tile(lin, &req.view, req.inspect.as_ref(), table));
+                let d =
+                    hold.gpu.tile(lin, &req.view, req.inspect.as_ref(), table, None).unwrap_or_else(|| {
+                        tone_tile_masked(lin, &req.view, req.inspect.as_ref(), table, mask.as_deref())
+                    });
                 remember_detail(&mut hold.detail_face, lin, &req.view, req.inspect.as_ref(), &d);
                 DetailTile { ask: d.ask, gray: d.gray, rgb: d.rgb }
             }
@@ -2153,20 +2206,23 @@ fn paint_preview(
     } else {
         hold.gpu.invalidate_tile();
         hold.detail_face = None;
-        // Rendered whole, the linear picture is kept; a strip of a pan is
-        // not, and the next change renders whole once.
+        hold.detail_mask = None;
+        // A pan keeps the linear picture of the overlap, so the next
+        // stroke reads that picture instead of warping the window again.
+        let previous = hold.linear.take();
         let mut linear: Option<LinearTile> = None;
         let tile = if let Some(recipe) = &req.inspect {
             let recipe = recipe.clone();
             cover_detail(hold.held.as_ref(), ask, |sub| {
                 let rect = DetailRect { x: sub.x, y: sub.y, w: sub.w, h: sub.h };
                 let lin = render_print_linear(&req.session, &req.view, &recipe, rect)?;
+                let mask = tile_mask(&lin, &req.view, Some(&recipe));
                 let d = if sub == ask {
                     hold.gpu.tile(&lin, &req.view, Some(&recipe), table, None)
                 } else {
                     None
                 }
-                .unwrap_or_else(|| tone_tile(&lin, &req.view, Some(&recipe), table));
+                .unwrap_or_else(|| tone_tile_masked(&lin, &req.view, Some(&recipe), table, mask.as_deref()));
                 if sub == ask {
                     linear = Some(lin);
                 }
@@ -2175,16 +2231,45 @@ fn paint_preview(
         } else {
             cover_detail(hold.held.as_ref(), ask, |sub| {
                 let lin = render_detail_linear(&req.session, &req.view, sub)?;
+                let mask = tile_mask(&lin, &req.view, None);
                 let d = if sub == ask { hold.gpu.tile(&lin, &req.view, None, table, None) } else { None }
-                    .unwrap_or_else(|| tone_tile(&lin, &req.view, None, table));
+                    .unwrap_or_else(|| tone_tile_masked(&lin, &req.view, None, table, mask.as_deref()));
                 if sub == ask {
                     linear = Some(lin);
                 }
                 Some(d)
             })
         };
+        if linear.is_none() {
+            if let Some((old_key, old)) = previous.as_ref() {
+                if old_key.same_picture(&linear_key) {
+                    if let Some(recipe) = &req.inspect {
+                        let rect = DetailRect { x: ask.x, y: ask.y, w: ask.w, h: ask.h };
+                        if let Some(map) = print_linear_map(&req.session, &req.view, recipe, rect) {
+                            linear = stitch_linear(old, map.ask, map, |sub| {
+                                let rect = DetailRect { x: sub.x, y: sub.y, w: sub.w, h: sub.h };
+                                render_print_linear(&req.session, &req.view, recipe, rect)
+                            });
+                        }
+                    } else if let Some(map) = detail_linear_map(&req.session, &req.view, ask) {
+                        linear = stitch_linear(old, map.ask, map, |sub| {
+                            render_detail_linear(&req.session, &req.view, sub)
+                        });
+                    }
+                }
+            }
+        }
+        if linear.is_none() {
+            linear = if let Some(recipe) = &req.inspect {
+                let rect = DetailRect { x: ask.x, y: ask.y, w: ask.w, h: ask.h };
+                render_print_linear(&req.session, &req.view, recipe, rect)
+            } else {
+                render_detail_linear(&req.session, &req.view, ask)
+            };
+        }
         hold.linear = linear.map(|l| (linear_key, l));
         if let Some((_, lin)) = hold.linear.as_ref() {
+            let _ = ensure_detail_mask(&mut hold.detail_mask, lin, &req.view, req.inspect.as_ref());
             let d =
                 DetailImage { ask: tile.ask, gray: tile.gray.clone(), rgb: tile.rgb.clone(), patch: None };
             remember_detail(&mut hold.detail_face, lin, &req.view, req.inspect.as_ref(), &d);
@@ -3165,5 +3250,62 @@ mod tests {
             assert!(matches!(session.frame.kind, SensorKind::Bayer(BayerPhase::RGGB)));
             assert!(session.note.is_none());
         }
+    }
+
+    /// A pan keeps the linear window, so the next stroke does not read it again.
+    #[test]
+    fn a_pan_keeps_the_linear_window_for_the_next_stroke() {
+        use mimizan_core::burn::{Light, Stroke, Tip};
+        let session = Arc::new(grey_session());
+        let view = ViewParams {
+            weights: Weights::default(),
+            tone: Tone::paper(),
+            place: 0.0,
+            rotation: 0,
+            angle: 0.0,
+            crop: None,
+            burns: Vec::new(),
+            burn_live: false,
+            plate: None,
+            distortion: false,
+        };
+        let ask = DetailAsk { x: 2, y: 2, w: 16, h: 12, step: 1 };
+        let panned = DetailAsk { x: 6, y: 4, w: 16, h: 12, step: 1 };
+        let paint = |hold: &mut PreviewHold, view: ViewParams, detail: DetailAsk, generation: u64| {
+            paint_preview(
+                hold,
+                PreviewRequest {
+                    gpu: false,
+                    session: Arc::clone(&session),
+                    view,
+                    detail: Some(detail),
+                    inspect: None,
+                    generation,
+                },
+                &|| false,
+                &|_| {},
+            );
+        };
+        let mut hold = PreviewHold::default();
+        paint(&mut hold, view.clone(), ask, 1);
+        assert!(hold.linear.is_some());
+        paint(&mut hold, view.clone(), panned, 2);
+        let held = hold.linear.as_ref().expect("the pan keeps the linear window");
+        let fresh = render_detail_linear(&session, &view, panned).expect("fresh window");
+        assert_eq!(held.1.ask, fresh.ask);
+        assert_eq!(held.1.gray.data, fresh.gray.data);
+        let live = ViewParams {
+            burns: vec![Stroke::Hand {
+                tip: Tip { rx: 0.2, ry: 0.2, angle: 0.0, feather: 0.05 },
+                stops: 0.8,
+                light: Light::Both,
+                points: vec![[0.0, 0.0], [0.05, 0.0]],
+            }],
+            burn_live: true,
+            ..view
+        };
+        paint(&mut hold, live, panned, 3);
+        assert!(hold.linear.is_some(), "the stroke reads the window the pan kept");
+        assert!(hold.detail_face.is_some());
     }
 }

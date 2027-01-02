@@ -158,8 +158,10 @@ impl Input<'_> {
         let mut times = Vec::new();
         if mask == 2 {
             times.resize(w * h, [1.0; 2]);
+            let plain = self.field.and_then(|f| f.locally_plain(x, y, w, h));
+            let field = plain.as_ref().or(self.field);
             times.par_chunks_mut(w).enumerate().for_each(|(j, dst)| {
-                let line = FieldRow::varying(self.field, y + j, x, x + w);
+                let line = FieldRow::varying(field, y + j, x, x + w);
                 for (i, out) in dst.iter_mut().enumerate() {
                     let t = line.at(x + i);
                     *out = [t.soft as f32, t.hard as f32];

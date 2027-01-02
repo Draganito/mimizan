@@ -701,16 +701,31 @@ impl Geometry {
         let orientation = self.orientation;
         let (sw, sh, uw, uh) = (self.sw, self.sh, self.uw, self.uh);
         let map = self.map.unwrap_or(Affine::IDENTITY);
-        Some(field.mapped(move |x, y| {
-            let (ux, uy) = map.apply(x, y);
-            let (sx, sy) = straighten::orient_map(orientation, sw, sh)
-                .inverse()
-                .unwrap_or(Affine::IDENTITY)
-                .apply(ux, uy);
-            let (sx, sy) = profile.source(sx, sy, sw, sh);
-            let (ux, uy) = mimizan_core::distortion::sensor_to_upright(&profile, orientation, sw, sh, sx, sy);
-            burn::normalize(uw, uh).apply(ux, uy)
-        }))
+        let back = profile.clone();
+        let inv = map.inverse().unwrap_or(Affine::IDENTITY);
+        Some(field.mapped_back(
+            move |x, y| {
+                let (ux, uy) = map.apply(x, y);
+                let (sx, sy) = straighten::orient_map(orientation, sw, sh)
+                    .inverse()
+                    .unwrap_or(Affine::IDENTITY)
+                    .apply(ux, uy);
+                let (sx, sy) = profile.source(sx, sy, sw, sh);
+                let (ux, uy) = straighten::orient_map(orientation, sw, sh).apply(sx, sy);
+                burn::normalize(uw, uh).apply(ux, uy)
+            },
+            move |nx, ny| {
+                let n = burn::normalize(uw, uh).inverse().unwrap_or(Affine::IDENTITY);
+                let (ux, uy) = n.apply(nx, ny);
+                let (sx, sy) = straighten::orient_map(orientation, sw, sh)
+                    .inverse()
+                    .unwrap_or(Affine::IDENTITY)
+                    .apply(ux, uy);
+                let (sx, sy) = back.corrected(sx, sy, sw, sh);
+                let (ux, uy) = straighten::orient_map(orientation, sw, sh).apply(sx, sy);
+                inv.apply(ux, uy)
+            },
+        ))
     }
 
     /// Frame pixels `rect` through the turn: the upright footprint the
@@ -1048,19 +1063,37 @@ impl LinearTile {
                 let (orientation, sw, sh, uw, uh) = (*orientation, *sw, *sh, *uw, *uh);
                 let map = *map;
                 let (x, y, step) = (*x, *y, *step);
-                Some(field.mapped(move |px, py| {
-                    let fx = x as f64 + px * step as f64 + 0.5 * step as f64;
-                    let fy = y as f64 + py * step as f64 + 0.5 * step as f64;
-                    let (ux, uy) = map.apply(fx, fy);
-                    let (sx, sy) = straighten::orient_map(orientation, sw, sh)
-                        .inverse()
-                        .unwrap_or(Affine::IDENTITY)
-                        .apply(ux, uy);
-                    let (sx, sy) = profile.source(sx, sy, sw, sh);
-                    let (ux, uy) =
-                        mimizan_core::distortion::sensor_to_upright(&profile, orientation, sw, sh, sx, sy);
-                    burn::normalize(uw, uh).apply(ux, uy)
-                }))
+                let back = profile.clone();
+                let inv = map.inverse().unwrap_or(Affine::IDENTITY);
+                Some(field.mapped_back(
+                    move |px, py| {
+                        let fx = x as f64 + px * step as f64 + 0.5 * step as f64;
+                        let fy = y as f64 + py * step as f64 + 0.5 * step as f64;
+                        let (ux, uy) = map.apply(fx, fy);
+                        let (sx, sy) = straighten::orient_map(orientation, sw, sh)
+                            .inverse()
+                            .unwrap_or(Affine::IDENTITY)
+                            .apply(ux, uy);
+                        let (sx, sy) = profile.source(sx, sy, sw, sh);
+                        let (ux, uy) = straighten::orient_map(orientation, sw, sh).apply(sx, sy);
+                        burn::normalize(uw, uh).apply(ux, uy)
+                    },
+                    move |nx, ny| {
+                        let n = burn::normalize(uw, uh).inverse().unwrap_or(Affine::IDENTITY);
+                        let (ux, uy) = n.apply(nx, ny);
+                        let (sx, sy) = straighten::orient_map(orientation, sw, sh)
+                            .inverse()
+                            .unwrap_or(Affine::IDENTITY)
+                            .apply(ux, uy);
+                        let (sx, sy) = back.corrected(sx, sy, sw, sh);
+                        let (ux, uy) = straighten::orient_map(orientation, sw, sh).apply(sx, sy);
+                        let (fx, fy) = inv.apply(ux, uy);
+                        (
+                            (fx - (x as f64 + 0.5 * step as f64)) / step as f64,
+                            (fy - (y as f64 + 0.5 * step as f64)) / step as f64,
+                        )
+                    },
+                ))
             }
             BurnMap::Print { full_w, full_h, image_w, image_h, x, y, distortion, orientation } => {
                 mimizan_core::print::burn_field_on(
@@ -1081,12 +1114,24 @@ impl LinearTile {
 /// The 8-bit face of a linear tile: each pixel placed, then through the
 /// table, or through the paper at its own times where a stroke reaches.
 /// `recipe` is the print's, for a print tile's strokes.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn tone_tile(t: &LinearTile, v: &ViewParams, recipe: Option<&Recipe>, table: &ToneTable) -> DetailImage {
+    tone_tile_masked(t, v, recipe, table, None)
+}
+
+/// The same face, reading settled stroke times from `mask` when they stand.
+pub(crate) fn tone_tile_masked(
+    t: &LinearTile,
+    v: &ViewParams,
+    recipe: Option<&Recipe>,
+    table: &ToneTable,
+    mask: Option<&[MaskRow]>,
+) -> DetailImage {
     let field = t.field(v, recipe);
-    let gray = display_bytes_with(&t.gray, v.place, table, field.as_ref());
+    let gray = gray_preview(&t.gray, v.place, table, field.as_ref(), mask);
     let rgb = match (&t.rgb, v.plate) {
         (Some(planes), Some(plate)) => {
-            Some(display_rgb_with(planes, v.place, plate.lamps, table, field.as_ref()))
+            Some(rgb_preview(planes, v.place, plate.lamps, table, field.as_ref(), mask))
         }
         _ => None,
     };
@@ -1198,6 +1243,8 @@ fn paint_gray(
     let global = table.gain(place);
     let x0 = rect.x;
     let x1 = rect.x + rect.w;
+    let plain = field.and_then(|f| f.locally_plain(rect.x, rect.y, rect.w, rect.h));
+    let field = plain.as_ref().or(field);
     let paint_row = |y: usize, row: &mut [u8]| {
         let src = plane.row(y);
         let mut timed = Timed::new(table);
@@ -1243,6 +1290,8 @@ fn paint_rgb(
     let x0 = rect.x;
     let x1 = rect.x + rect.w;
     let stride = width * 3;
+    let plain = field.and_then(|f| f.locally_plain(rect.x, rect.y, rect.w, rect.h));
+    let field = plain.as_ref().or(field);
     let paint_row = |y: usize, row: &mut [u8]| {
         let mut timed = Timed::new(table);
         let line = FieldRow::varying(field, y, 0, width);
@@ -1453,14 +1502,20 @@ fn sampled(g: &Geometry, rect: DetailRect, step: usize, at: impl Fn(usize, usize
 
 /// Keep only the varying band of each row. The two constant sides of a
 /// card cost two times, not a full-width raster. Never round mask values.
-struct MaskRow {
+pub(crate) struct MaskRow {
     band: burn::Varying,
     samples: Vec<Times>,
 }
 
 impl MaskRow {
     fn raster(field: &Field, w: usize, h: usize, budget: usize) -> Option<Arc<[Self]>> {
-        let bands: Vec<_> = (0..h).map(|y| field.row(y).varying(0, w)).collect();
+        let plain = field.locally_plain(0, 0, w, h);
+        let field = plain.as_ref().unwrap_or(field);
+        let bands: Vec<_> = if field.is_mapped() {
+            (0..h).into_par_iter().map(|y| mapped_band(field, y, w)).collect()
+        } else {
+            (0..h).map(|y| field.row(y).varying(0, w)).collect()
+        };
         let samples: usize = bands.iter().map(|b| b.range.len()).sum();
         if samples > budget / size_of::<Times>() {
             return None;
@@ -1477,6 +1532,25 @@ impl MaskRow {
             })
             .collect();
         rows.map(Into::into)
+    }
+}
+
+/// The span of a mapped row: the pixels whose times are not unit, once
+/// the lens has placed the strokes. Outside that span the paper is bare.
+fn mapped_band(field: &Field, y: usize, w: usize) -> burn::Varying {
+    let row = field.row(y);
+    let mut x0 = w;
+    let mut x1 = 0usize;
+    for x in 0..w {
+        if !row.at(x).is_unit() {
+            x0 = x0.min(x);
+            x1 = x + 1;
+        }
+    }
+    if x0 >= x1 {
+        burn::Varying { range: 0..0, left: Times::UNIT, right: Times::UNIT }
+    } else {
+        burn::Varying { range: x0..x1, left: Times::UNIT, right: Times::UNIT }
     }
 }
 
@@ -1618,6 +1692,7 @@ fn plate_upright(
 /// then the same table as the grey, interleaved R, G, B. The planes must
 /// agree in size. With a field, the burns give the same times to the three
 /// positives, as one card over the paper is for the three passes of a plate.
+#[cfg(test)]
 fn display_rgb_with(
     planes: &[Plane; 3],
     place: f64,
@@ -1642,6 +1717,8 @@ fn rgb_preview(
     let mut out = vec![0u8; n * 3];
     if let Some(field) = field {
         let width = planes[0].width.max(1);
+        let plain = mask.is_none().then(|| field.locally_plain(0, 0, width, planes[0].height)).flatten();
+        let field = plain.as_ref().unwrap_or(field);
         out.par_chunks_mut(width * 3).enumerate().for_each(|(y, row)| {
             let mut timed = Timed::new(table);
             let line = FieldRow::preview(Some(field), mask, y, width);
@@ -1702,6 +1779,9 @@ fn preview_plate(
     let width = planes[0].width.max(1);
     let n = planes.iter().map(|p| p.data.len()).min().unwrap_or(0);
     let gains = lamps.map(|l| table.gain(place + l));
+    let plain =
+        mask.is_none().then(|| field.and_then(|f| f.locally_plain(0, 0, width, planes[0].height))).flatten();
+    let field = plain.as_ref().or(field);
     let mut rgb = vec![0; n * 3];
     let hist = rgb
         .par_chunks_mut(width * 3)
@@ -2047,6 +2127,177 @@ pub fn cover_detail(
         }
     }
     DetailTile { ask, gray, rgb }
+}
+
+/// The linear picture of `ask`, taking from `old` every sample that
+/// already sits on this grid. A pan then reads only the new strip, and
+/// the next stroke does not warp the window again.
+pub(crate) fn stitch_linear(
+    old: &LinearTile,
+    ask: DetailAsk,
+    burns: LinearTile,
+    mut render: impl FnMut(DetailAsk) -> Option<LinearTile>,
+) -> Option<LinearTile> {
+    let step = ask.step();
+    let aligned = ask.x.is_multiple_of(step)
+        && ask.y.is_multiple_of(step)
+        && old.ask.step() == step
+        && old.ask.x.is_multiple_of(step)
+        && old.ask.y.is_multiple_of(step)
+        && old.gray.width == old.ask.w
+        && old.gray.height == old.ask.h
+        && old.rgb.is_some() == burns.rgb.is_some();
+    let (Some(shift_i), Some(shift_j)) = (
+        aligned.then(|| grid_shift(ask.x, old.ask.x, step)).flatten(),
+        aligned.then(|| grid_shift(ask.y, old.ask.y, step)).flatten(),
+    ) else {
+        return None;
+    };
+    let ni0 = (-shift_i).max(0) as usize;
+    let ni1 = (old.ask.w as isize - shift_i).clamp(0, ask.w as isize) as usize;
+    let nj0 = (-shift_j).max(0) as usize;
+    let nj1 = (old.ask.h as isize - shift_j).clamp(0, ask.h as isize) as usize;
+    if ni0 >= ni1 || nj0 >= nj1 {
+        return None;
+    }
+    let mut gray = Plane::zeros(ask.w, ask.h);
+    let mut rgb = burns
+        .rgb
+        .as_ref()
+        .map(|_| [Plane::zeros(ask.w, ask.h), Plane::zeros(ask.w, ask.h), Plane::zeros(ask.w, ask.h)]);
+    let from = ((ni0 as isize + shift_i) as usize, (nj0 as isize + shift_j) as usize);
+    copy_plane(&mut gray, (ni0, nj0), &old.gray, from, (ni1 - ni0, nj1 - nj0));
+    if let (Some(dst), Some(src)) = (rgb.as_mut(), old.rgb.as_ref()) {
+        for c in 0..3 {
+            copy_plane(&mut dst[c], (ni0, nj0), &src[c], from, (ni1 - ni0, nj1 - nj0));
+        }
+    }
+    if !(ni0 == 0 && ni1 == ask.w && nj0 == 0 && nj1 == ask.h) {
+        let mut gaps = Vec::with_capacity(4);
+        if ni0 > 0 {
+            gaps.push((0, 0, ni0, ask.h));
+        }
+        if ni1 < ask.w {
+            gaps.push((ni1, 0, ask.w - ni1, ask.h));
+        }
+        if nj0 > 0 && ni1 > ni0 {
+            gaps.push((ni0, 0, ni1 - ni0, nj0));
+        }
+        if nj1 < ask.h && ni1 > ni0 {
+            gaps.push((ni0, nj1, ni1 - ni0, ask.h - nj1));
+        }
+        for (gx, gy, gw, gh) in gaps {
+            let sub = DetailAsk { x: ask.x + gx * step, y: ask.y + gy * step, w: gw, h: gh, step };
+            let got = render(sub)?;
+            if got.ask.w != gw || got.ask.h != gh || got.rgb.is_some() != rgb.is_some() {
+                return None;
+            }
+            copy_plane(&mut gray, (gx, gy), &got.gray, (0, 0), (gw, gh));
+            if let (Some(dst), Some(src)) = (rgb.as_mut(), got.rgb.as_ref()) {
+                for c in 0..3 {
+                    copy_plane(&mut dst[c], (gx, gy), &src[c], (0, 0), (gw, gh));
+                }
+            }
+        }
+    }
+    Some(LinearTile { ask, gray, rgb, burns: burns.burns })
+}
+
+fn copy_plane(dst: &mut Plane, at: (usize, usize), src: &Plane, from: (usize, usize), span: (usize, usize)) {
+    for j in 0..span.1 {
+        let d = (at.1 + j) * dst.width + at.0;
+        let s = (from.1 + j) * src.width + from.0;
+        dst.data[d..d + span.0].copy_from_slice(&src.data[s..s + span.0]);
+    }
+}
+
+/// The burns map of a file tile, without reading the pixels.
+pub(crate) fn detail_linear_map(s: &Session, v: &ViewParams, ask: DetailAsk) -> Option<LinearTile> {
+    let step = ask.step();
+    let g = Geometry::of(s, v);
+    let (rect, origin) = frame_ask(&g, s, v, ask)?;
+    let DetailRect { x, y, w, h } = rect;
+    let to_upright = g.map.unwrap_or(Affine::IDENTITY);
+    let to_frame = Affine {
+        a: step as f64,
+        b: 0.0,
+        c: 0.0,
+        d: step as f64,
+        tx: x as f64 + 0.5 - 0.5 * step as f64,
+        ty: y as f64 + 0.5 - 0.5 * step as f64,
+    };
+    let burns = if let Some(profile) = g.profile.clone() {
+        BurnMap::ViewCorrected {
+            rotation: v.rotation,
+            profile,
+            orientation: g.orientation,
+            sw: g.sw,
+            sh: g.sh,
+            uw: g.uw,
+            uh: g.uh,
+            map: to_upright,
+            x,
+            y,
+            step,
+        }
+    } else {
+        let to_norm = burn::normalize(g.uw, g.uh).after(&to_upright).after(&to_frame);
+        BurnMap::View { to_norm, rotation: v.rotation }
+    };
+    Some(LinearTile {
+        ask: DetailAsk { x: x.saturating_sub(origin.0), y: y.saturating_sub(origin.1), w, h, step },
+        gray: Plane::zeros(1, 1),
+        rgb: v
+            .plate
+            .filter(|_| !s.is_mono())
+            .map(|_| [Plane::zeros(1, 1), Plane::zeros(1, 1), Plane::zeros(1, 1)]),
+        burns,
+    })
+}
+
+/// The burns map of a print tile, without reading the pixels.
+pub(crate) fn print_linear_map(
+    s: &Session,
+    v: &ViewParams,
+    recipe: &Recipe,
+    rect: DetailRect,
+) -> Option<LinearTile> {
+    let (sensor_w, sensor_h) = s.size();
+    let orientation = rotated(s.negative.orientation, v.rotation);
+    let (full_w, full_h) =
+        if matches!(orientation, 5..=8) { (sensor_h, sensor_w) } else { (sensor_w, sensor_h) };
+    let params = PrintParams { recipe: recipe.clone(), ..PrintParams::default() };
+    let lay = layout(full_w, full_h, 1, &params);
+    if lay.image_w == 0 || lay.image_h == 0 || rect.x >= lay.image_w || rect.y >= lay.image_h {
+        return None;
+    }
+    let rect = DetailRect {
+        x: rect.x,
+        y: rect.y,
+        w: rect.w.min(lay.image_w - rect.x).max(1),
+        h: rect.h.min(lay.image_h - rect.y).max(1),
+    };
+    let correcting = v.distortion.then(|| s.negative.info.distortion.clone()).flatten();
+    let (distortion, burn_orientation) =
+        if let Some(profile) = correcting { (Some(profile), orientation) } else { (None, 1) };
+    Some(LinearTile {
+        ask: DetailAsk::pixels(rect),
+        gray: Plane::zeros(1, 1),
+        rgb: v
+            .plate
+            .filter(|_| !s.is_mono())
+            .map(|_| [Plane::zeros(1, 1), Plane::zeros(1, 1), Plane::zeros(1, 1)]),
+        burns: BurnMap::Print {
+            full_w,
+            full_h,
+            image_w: lay.image_w,
+            image_h: lay.image_h,
+            x: rect.x,
+            y: rect.y,
+            distortion,
+            orientation: burn_orientation,
+        },
+    })
 }
 
 fn grid_shift(new_origin: usize, old_origin: usize, step: usize) -> Option<isize> {
@@ -2616,8 +2867,19 @@ fn display_bytes(plane: &Plane, place: f64, table: &ToneTable) -> Vec<u8> {
 /// 8-bit face of the print. `place == 0` quantises `v`; a placing quantises
 /// `v · 2^place`, which is what the histogram counts. `field` is the burns
 /// over this plane's own pixels; without one every pixel has unit times.
+#[cfg(test)]
 fn display_bytes_with(plane: &Plane, place: f64, table: &ToneTable, field: Option<&Field>) -> Vec<u8> {
     gray_preview(plane, place, table, field, None)
+}
+
+/// The settled stroke times of a linear tile, held so a slider reads the
+/// shown grid and not the lens again.
+pub(crate) fn tile_mask(t: &LinearTile, v: &ViewParams, recipe: Option<&Recipe>) -> Option<Arc<[MaskRow]>> {
+    if v.burn_live {
+        return None;
+    }
+    let field = t.field(v, recipe)?;
+    MaskRow::raster(&field, t.gray.width, t.gray.height, 24 * 1024 * 1024)
 }
 
 fn gray_preview(
@@ -2633,6 +2895,8 @@ fn gray_preview(
         return plane.data.par_iter().map(|&v| table.show_of(placed(v))).collect();
     };
     let width = plane.width.max(1);
+    let plain = mask.is_none().then(|| field.locally_plain(0, 0, plane.width, plane.height)).flatten();
+    let field = plain.as_ref().unwrap_or(field);
     let mut out = vec![0u8; plane.data.len()];
     out.par_chunks_mut(width).enumerate().for_each(|(y, row)| {
         let src = plane.row(y);
@@ -6444,5 +6708,194 @@ mod spot_tests {
         assert!(differ > 0, "the correction moves the crop on the sensor");
         let window = crop_window(&session, &corrected).expect("meter window");
         assert_eq!(window, (on.x, on.y, on.w, on.h));
+    }
+
+    /// Settled stroke times on the corrected tile give the same face as
+    /// reading the lens again, so a slider pays only the table.
+    #[test]
+    fn settled_times_of_a_corrected_tile_match_the_live_field() {
+        use mimizan_core::burn::{Light, Stroke, Tip};
+        let mut session = session_of(dusty_frame(160, 120, SensorKind::Bayer(BayerPhase::RGGB), 1));
+        session.negative.info.distortion = Some(mimizan_core::distortion::Profile {
+            source: mimizan_core::distortion::Source::File,
+            lens: None,
+            focal_mm: None,
+            cx: 80.0,
+            cy: 60.0,
+            model: mimizan_core::distortion::Model::Poly3 { k1: -0.08 },
+        });
+        let stroke = Stroke::Hand {
+            tip: Tip { rx: 0.12, ry: 0.08, angle: 10.0, feather: 0.03 },
+            stops: 1.0,
+            light: Light::Both,
+            points: vec![[-0.1, 0.0], [0.15, 0.05]],
+        };
+        let view = ViewParams {
+            weights: Weights::default(),
+            tone: Tone::paper(),
+            place: 0.25,
+            rotation: 0,
+            angle: 0.0,
+            crop: None,
+            burns: vec![stroke],
+            burn_live: false,
+            plate: None,
+            distortion: true,
+        };
+        let tile = render_detail_linear(&session, &view, DetailAsk { x: 8, y: 6, w: 48, h: 36, step: 1 })
+            .expect("corrected tile");
+        let table = ToneTable::build(&view.tone.compile());
+        let live = tone_tile(&tile, &view, None, &table);
+        let mask = tile_mask(&tile, &view, None).expect("settled times");
+        let held = tone_tile_masked(&tile, &view, None, &table, Some(&mask));
+        assert_eq!(live.gray, held.gray);
+        let later = ViewParams { place: -0.2, ..view };
+        let table = ToneTable::build(&later.tone.compile());
+        let live = tone_tile(&tile, &later, None, &table);
+        let held = tone_tile_masked(&tile, &later, None, &table, Some(&mask));
+        assert_eq!(live.gray, held.gray);
+    }
+
+    /// A stroke stays on the uncorrected negative: the corrected tile
+    /// reads it where that grain appears.
+    #[test]
+    fn a_corrected_tile_reads_the_stroke_on_the_uncorrected_negative() {
+        use mimizan_core::burn::{self, Light, Stroke, Tip};
+        let mut session = session_of(dusty_frame(160, 120, SensorKind::Bayer(BayerPhase::RGGB), 1));
+        let profile = mimizan_core::distortion::Profile {
+            source: mimizan_core::distortion::Source::File,
+            lens: None,
+            focal_mm: None,
+            cx: 80.0,
+            cy: 60.0,
+            model: mimizan_core::distortion::Model::Poly3 { k1: -0.08 },
+        };
+        session.negative.info.distortion = Some(profile.clone());
+        let stroke = Stroke::Hand {
+            tip: Tip { rx: 0.06, ry: 0.06, angle: 0.0, feather: 0.01 },
+            stops: 1.0,
+            light: Light::Both,
+            points: vec![[0.25, 0.1]],
+        };
+        let view = ViewParams {
+            weights: Weights::default(),
+            tone: Tone::paper(),
+            place: 0.0,
+            rotation: 0,
+            angle: 0.0,
+            crop: None,
+            burns: vec![stroke.clone()],
+            burn_live: false,
+            plate: None,
+            distortion: true,
+        };
+        let tile = render_detail_linear(&session, &view, DetailAsk { x: 0, y: 0, w: 160, h: 120, step: 1 })
+            .expect("tile");
+        let field = tile.field(&view, None).expect("field");
+        let plain = Field::new(std::slice::from_ref(&stroke), burn::normalize(160, 120)).unwrap();
+        let (sx, sy) = {
+            let unit = 160.0;
+            let ux = 0.25 * unit + 80.0;
+            let uy = 0.1 * unit + 60.0;
+            profile.corrected(ux, uy, 160, 120)
+        };
+        let px = (sx - 0.5).round() as usize;
+        let py = (sy - 0.5).round() as usize;
+        let shown = field.times_at(px, py);
+        let stored = plain.times_at(
+            (0.25f64 * 160.0 + 80.0 - 0.5).round() as usize,
+            (0.1f64 * 160.0 + 60.0 - 0.5).round() as usize,
+        );
+        assert!((shown.soft - stored.soft).abs() < 0.15, "shown {} stored {}", shown.soft, stored.soft);
+        assert!(shown.soft > 1.2, "the stroke reaches the grain it was laid on");
+    }
+
+    /// A pan of the linear window keeps the overlap and reads only the new
+    /// strip, with the lens correction on or off.
+    #[test]
+    fn a_pan_stitches_the_linear_window() {
+        let mut session = session_of(dusty_frame(96, 64, SensorKind::Bayer(BayerPhase::RGGB), 1));
+        session.negative.info.distortion = Some(mimizan_core::distortion::Profile {
+            source: mimizan_core::distortion::Source::File,
+            lens: None,
+            focal_mm: None,
+            cx: 48.0,
+            cy: 32.0,
+            model: mimizan_core::distortion::Model::Poly3 { k1: -0.06 },
+        });
+        let base = ViewParams {
+            weights: Weights::default(),
+            tone: Tone::paper(),
+            place: 0.0,
+            rotation: 0,
+            angle: 0.0,
+            crop: None,
+            burns: Vec::new(),
+            burn_live: false,
+            plate: None,
+            distortion: false,
+        };
+        for distortion in [false, true] {
+            let view = ViewParams { distortion, ..base.clone() };
+            let first = DetailAsk { x: 8, y: 6, w: 40, h: 28, step: 1 };
+            let old = render_detail_linear(&session, &view, first).expect("first window");
+            let next = DetailAsk { x: 14, y: 10, w: 40, h: 28, step: 1 };
+            let map = detail_linear_map(&session, &view, next).expect("map");
+            let mut strips = 0usize;
+            let got = stitch_linear(&old, map.ask, map, |sub| {
+                strips += 1;
+                assert!(sub.w * sub.h < next.w * next.h, "a pan must not rebuild the window");
+                render_detail_linear(&session, &view, sub)
+            })
+            .expect("stitched");
+            let fresh = render_detail_linear(&session, &view, next).expect("fresh");
+            assert_eq!(got.ask, fresh.ask, "distortion={distortion}");
+            assert_eq!(got.gray.data, fresh.gray.data, "distortion={distortion}");
+            assert!((1..=4).contains(&strips), "strips {strips} distortion={distortion}");
+        }
+    }
+
+    /// A pan of the print's linear window is the same picture as reading
+    /// the new window whole.
+    #[test]
+    fn a_pan_stitches_the_print_linear_window() {
+        let session = session_of(dusty_frame(96, 64, SensorKind::Bayer(BayerPhase::RGGB), 1));
+        let view = ViewParams {
+            weights: Weights::default(),
+            tone: Tone::paper(),
+            place: 0.0,
+            rotation: 0,
+            angle: 0.0,
+            crop: None,
+            burns: Vec::new(),
+            burn_live: false,
+            plate: None,
+            distortion: false,
+        };
+        let recipe = Recipe {
+            size: Some(mimizan_core::print::PrintSize::Physical { width_in: 0.4, height_in: 0.25 }),
+            dpi: 300.0,
+            ..Recipe::default()
+        };
+        let first = DetailRect { x: 4, y: 3, w: 40, h: 28 };
+        let old = render_print_linear(&session, &view, &recipe, first).expect("first print window");
+        let next = DetailRect { x: 10, y: 7, w: 40, h: 28 };
+        let map = print_linear_map(&session, &view, &recipe, next).expect("print map");
+        let mut strips = 0usize;
+        let got = stitch_linear(&old, map.ask, map, |sub| {
+            strips += 1;
+            assert!(sub.w * sub.h < next.w * next.h, "a print pan must not rebuild the window");
+            render_print_linear(
+                &session,
+                &view,
+                &recipe,
+                DetailRect { x: sub.x, y: sub.y, w: sub.w, h: sub.h },
+            )
+        })
+        .expect("stitched print");
+        let fresh = render_print_linear(&session, &view, &recipe, next).expect("fresh print");
+        assert_eq!(got.ask, fresh.ask);
+        assert_eq!(got.gray.data, fresh.gray.data);
+        assert!((1..=4).contains(&strips), "strips {strips}");
     }
 }

@@ -1800,6 +1800,9 @@ pub struct Field {
     /// When set, plane coordinates go through this map to the normalised
     /// negative. Distortion is not affine, so a row is no longer a line.
     map: Option<Arc<MapFn>>,
+    /// Inverse of `map`: a normalised point to the plane. A live stroke
+    /// finds its rectangle from the box corners instead of walking the plane.
+    unmap: Option<Arc<MapFn>>,
 }
 
 impl std::fmt::Debug for Field {
@@ -1816,14 +1819,32 @@ impl Field {
         }
         let ready: Arc<[Arc<Ready>]> = strokes.iter().map(prepared).collect();
         let index = Arc::new(Index::new(&ready));
-        Some(Self { ready, index, to_norm, map: None })
+        Some(Self { ready, index, to_norm, map: None, unmap: None })
     }
 
     /// The same strokes read through `map` from plane coordinates to the
     /// normalised negative.
     pub fn mapped(mut self, map: impl Fn(f64, f64) -> (f64, f64) + Send + Sync + 'static) -> Self {
         self.map = Some(Arc::new(map));
+        self.unmap = None;
         self
+    }
+
+    /// The same, with the inverse that takes a normalised point back to
+    /// the plane.
+    pub fn mapped_back(
+        mut self,
+        map: impl Fn(f64, f64) -> (f64, f64) + Send + Sync + 'static,
+        unmap: impl Fn(f64, f64) -> (f64, f64) + Send + Sync + 'static,
+    ) -> Self {
+        self.map = Some(Arc::new(map));
+        self.unmap = Some(Arc::new(unmap));
+        self
+    }
+
+    /// The strokes are read through a map that is not affine.
+    pub fn is_mapped(&self) -> bool {
+        self.map.is_some()
     }
 
     /// Pixels of a `width`×`height` plane whose centres can fall in the
@@ -1843,6 +1864,22 @@ impl Field {
         }
         let (x0, x1) = (x0.min(x1), x0.max(x1));
         let (y0, y1) = (y0.min(y1), y0.max(y1));
+        if self.map.is_some() {
+            return self.pixels_mapped(x0, y0, x1, y1, width, height);
+        }
+        self.pixels_affine(x0, y0, x1, y1, width, height)
+    }
+
+    /// The plane rectangle of a normalised box under the affine alone.
+    fn pixels_affine(
+        &self,
+        x0: f64,
+        y0: f64,
+        x1: f64,
+        y1: f64,
+        width: usize,
+        height: usize,
+    ) -> Option<(usize, usize, usize, usize)> {
         let inv = self.to_norm.inverse()?;
         let mut minx = f64::INFINITY;
         let mut miny = f64::INFINITY;
@@ -1865,6 +1902,186 @@ impl Field {
         let x_end = ((maxx - 0.5).ceil() as isize + 2).clamp(0, width as isize) as usize;
         let y_end = ((maxy - 0.5).ceil() as isize + 2).clamp(0, height as isize) as usize;
         (x_end > x_start && y_end > y_start).then_some((x_start, y_start, x_end - x_start, y_end - y_start))
+    }
+
+    /// Plane pixels whose mapped centres can fall in the normalised box.
+    /// The lens stays near the affine, so the search starts on that box
+    /// and only walks the whole plane when the hit sits on the search edge.
+    fn pixels_mapped(
+        &self,
+        x0: f64,
+        y0: f64,
+        x1: f64,
+        y1: f64,
+        width: usize,
+        height: usize,
+    ) -> Option<(usize, usize, usize, usize)> {
+        let pad = 0.01;
+        let (x0, x1) = (x0 - pad, x1 + pad);
+        let (y0, y1) = (y0 - pad, y1 + pad);
+        if let Some(unmap) = &self.unmap {
+            return pixels_unmap(unmap.as_ref(), (x0, y0, x1, y1), (width, height));
+        }
+        if let Some(near) = self.pixels_affine(x0, y0, x1, y1, width, height) {
+            let shift = self.map_shift_px(near, width, height);
+            let (sx, sy, sw, sh) = expand_rect(near, shift, width, height);
+            if let Some(found) = self.scan_mapped((x0, y0, x1, y1), (width, height), (sx, sy, sw, sh)) {
+                let (fx, fy, fw, fh) = found;
+                let edge = 2usize;
+                let touches = (sx > 0 && fx <= sx + edge)
+                    || (sy > 0 && fy <= sy + edge)
+                    || (sx + sw < width && fx + fw + edge >= sx + sw)
+                    || (sy + sh < height && fy + fh + edge >= sy + sh);
+                if !touches {
+                    return Some(found);
+                }
+            }
+        }
+        self.scan_mapped((x0, y0, x1, y1), (width, height), (0, 0, width, height))
+    }
+
+    /// How far the map walks a pixel off the affine, over `rect`.
+    fn map_shift_px(&self, rect: (usize, usize, usize, usize), width: usize, height: usize) -> usize {
+        let Some(inv) = self.to_norm.inverse() else {
+            return width.max(height);
+        };
+        let (x, y, w, h) = rect;
+        let mut shift = 0.0f64;
+        let xs = [x, x + w / 2, x + w.saturating_sub(1)];
+        let ys = [y, y + h / 2, y + h.saturating_sub(1)];
+        for py in ys {
+            for px in xs {
+                if px >= width || py >= height {
+                    continue;
+                }
+                let (nx, ny) = self.norm_at(px as f64 + 0.5, py as f64 + 0.5);
+                let (ax, ay) = self.to_norm.apply(px as f64 + 0.5, py as f64 + 0.5);
+                let (mx, my) = inv.apply(nx, ny);
+                let (ux, uy) = inv.apply(ax, ay);
+                if mx.is_finite() && my.is_finite() && ux.is_finite() && uy.is_finite() {
+                    shift = shift.max((mx - ux).hypot(my - uy));
+                }
+            }
+        }
+        (shift.ceil() as usize).saturating_add(4)
+    }
+
+    fn norm_at(&self, x: f64, y: f64) -> (f64, f64) {
+        match &self.map {
+            Some(map) => map(x, y),
+            None => self.to_norm.apply(x, y),
+        }
+    }
+
+    fn scan_mapped(
+        &self,
+        area: (f64, f64, f64, f64),
+        plane: (usize, usize),
+        window: (usize, usize, usize, usize),
+    ) -> Option<(usize, usize, usize, usize)> {
+        let (x0, y0, x1, y1) = area;
+        let (width, height) = plane;
+        let (sx, sy, sw, sh) = window;
+        let step = 2usize;
+        let x_end = sx.saturating_add(sw).min(width);
+        let y_end = sy.saturating_add(sh).min(height);
+        if x_end <= sx || y_end <= sy {
+            return None;
+        }
+        let mut minx = width;
+        let mut miny = height;
+        let mut maxx = 0usize;
+        let mut maxy = 0usize;
+        let mut hit = false;
+        let mut consider = |x: usize, y: usize| {
+            let (nx, ny) = self.norm_at(x as f64 + 0.5, y as f64 + 0.5);
+            if nx >= x0 && nx <= x1 && ny >= y0 && ny <= y1 {
+                hit = true;
+                minx = minx.min(x);
+                miny = miny.min(y);
+                maxx = maxx.max(x);
+                maxy = maxy.max(y);
+            }
+        };
+        let mut y = sy;
+        while y < y_end {
+            let mut x = sx;
+            while x < x_end {
+                consider(x, y);
+                x = x.saturating_add(step);
+            }
+            consider(x_end - 1, y);
+            y = y.saturating_add(step);
+        }
+        let mut x = sx;
+        while x < x_end {
+            consider(x, y_end - 1);
+            x = x.saturating_add(step);
+        }
+        consider(x_end - 1, y_end - 1);
+        if !hit {
+            return None;
+        }
+        let margin = step + 2;
+        let x_start = minx.saturating_sub(margin);
+        let y_start = miny.saturating_sub(margin);
+        let x_stop = (maxx + 1 + margin).min(width);
+        let y_stop = (maxy + 1 + margin).min(height);
+        (x_stop > x_start && y_stop > y_start).then_some((
+            x_start,
+            y_start,
+            x_stop - x_start,
+            y_stop - y_start,
+        ))
+    }
+
+    /// The strokes on this plane as an affine, when the lens over `rect`
+    /// stays within a quarter pixel of one. Live paint then costs the
+    /// same lookup as without the correction.
+    pub fn locally_plain(&self, x: usize, y: usize, w: usize, h: usize) -> Option<Self> {
+        let map = self.map.as_ref()?;
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let x1 = x.saturating_add(w.saturating_sub(1));
+        let y1 = y.saturating_add(h.saturating_sub(1));
+        let p00 = map(x as f64 + 0.5, y as f64 + 0.5);
+        let p10 = map(x1 as f64 + 0.5, y as f64 + 0.5);
+        let p01 = map(x as f64 + 0.5, y1 as f64 + 0.5);
+        let dx = (x1.saturating_sub(x)).max(1) as f64;
+        let dy = (y1.saturating_sub(y)).max(1) as f64;
+        let fitted = Affine {
+            a: (p10.0 - p00.0) / dx,
+            b: (p01.0 - p00.0) / dy,
+            c: (p10.1 - p00.1) / dx,
+            d: (p01.1 - p00.1) / dy,
+            tx: p00.0 - (p10.0 - p00.0) / dx * (x as f64 + 0.5) - (p01.0 - p00.0) / dy * (y as f64 + 0.5),
+            ty: p00.1 - (p10.1 - p00.1) / dx * (x as f64 + 0.5) - (p01.1 - p00.1) / dy * (y as f64 + 0.5),
+        };
+        let inv = fitted.inverse()?;
+        let samples = [
+            (x as f64 + 0.5, y as f64 + 0.5),
+            (x1 as f64 + 0.5, y as f64 + 0.5),
+            (x as f64 + 0.5, y1 as f64 + 0.5),
+            (x1 as f64 + 0.5, y1 as f64 + 0.5),
+            ((x + x1) as f64 * 0.5 + 0.5, (y + y1) as f64 * 0.5 + 0.5),
+            ((x + x1) as f64 * 0.5 + 0.5, y as f64 + 0.5),
+            (x as f64 + 0.5, (y + y1) as f64 * 0.5 + 0.5),
+        ];
+        for (sx, sy) in samples {
+            let (nx, ny) = map(sx, sy);
+            let (fx, fy) = fitted.apply(sx, sy);
+            let (px, py) = inv.apply(nx, ny);
+            let (qx, qy) = inv.apply(fx, fy);
+            if !px.is_finite() || !py.is_finite() || (px - qx).hypot(py - qy) > 0.25 {
+                return None;
+            }
+        }
+        let mut out = self.clone();
+        out.to_norm = fitted;
+        out.map = None;
+        out.unmap = None;
+        Some(out)
     }
 
     /// The times at the centre of pixel `(px, py)` of the plane.
@@ -1932,10 +2149,19 @@ impl Field {
             let map = Arc::clone(map);
             let inner = *inner;
             let mut out = self.clone();
+            out.to_norm = self.to_norm.after(&inner);
             out.map = Some(Arc::new(move |x, y| {
                 let (u, v) = inner.apply(x, y);
                 map(u, v)
             }));
+            out.unmap = self.unmap.as_ref().and_then(|unmap| {
+                let inv = inner.inverse()?;
+                let unmap = Arc::clone(unmap);
+                Some(Arc::new(move |x: f64, y: f64| {
+                    let (u, v) = unmap(x, y);
+                    inv.apply(u, v)
+                }) as Arc<MapFn>)
+            });
             return out;
         }
         Self { to_norm: self.to_norm.after(inner), map: None, ..self.clone() }
@@ -1944,14 +2170,56 @@ impl Field {
     /// The same strokes read from a plane whose pixel `(0, 0)` is this
     /// one's `(dx, dy)`: a tile of the picture.
     pub fn shifted(&self, dx: usize, dy: usize) -> Self {
-        if let Some(map) = &self.map {
-            let map = Arc::clone(map);
-            let mut out = self.clone();
-            out.map = Some(Arc::new(move |x, y| map(x + dx as f64, y + dy as f64)));
-            return out;
-        }
         self.through(&Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: dx as f64, ty: dy as f64 })
     }
+}
+
+fn pixels_unmap(
+    unmap: &MapFn,
+    area: (f64, f64, f64, f64),
+    plane: (usize, usize),
+) -> Option<(usize, usize, usize, usize)> {
+    let (x0, y0, x1, y1) = area;
+    let (width, height) = plane;
+    let mut minx = f64::INFINITY;
+    let mut miny = f64::INFINITY;
+    let mut maxx = f64::NEG_INFINITY;
+    let mut maxy = f64::NEG_INFINITY;
+    let steps = 8;
+    for i in 0..=steps {
+        let t = i as f64 / steps as f64;
+        let xs = [x0 + (x1 - x0) * t, x0 + (x1 - x0) * t, x0, x1];
+        let ys = [y0, y1, y0 + (y1 - y0) * t, y0 + (y1 - y0) * t];
+        for (nx, ny) in xs.into_iter().zip(ys) {
+            let (px, py) = unmap(nx, ny);
+            if !px.is_finite() || !py.is_finite() {
+                return None;
+            }
+            minx = minx.min(px);
+            miny = miny.min(py);
+            maxx = maxx.max(px);
+            maxy = maxy.max(py);
+        }
+    }
+    let x_start = ((minx - 0.5).floor() as isize - 2).clamp(0, width as isize) as usize;
+    let y_start = ((miny - 0.5).floor() as isize - 2).clamp(0, height as isize) as usize;
+    let x_end = ((maxx - 0.5).ceil() as isize + 3).clamp(0, width as isize) as usize;
+    let y_end = ((maxy - 0.5).ceil() as isize + 3).clamp(0, height as isize) as usize;
+    (x_end > x_start && y_end > y_start).then_some((x_start, y_start, x_end - x_start, y_end - y_start))
+}
+
+fn expand_rect(
+    rect: (usize, usize, usize, usize),
+    pad: usize,
+    width: usize,
+    height: usize,
+) -> (usize, usize, usize, usize) {
+    let (x, y, w, h) = rect;
+    let x0 = x.saturating_sub(pad);
+    let y0 = y.saturating_sub(pad);
+    let x1 = x.saturating_add(w).saturating_add(pad).min(width);
+    let y1 = y.saturating_add(h).saturating_add(pad).min(height);
+    (x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0))
 }
 
 /// One row of a plane under a field: pixel `px` is at the normalised
@@ -3334,5 +3602,60 @@ mod tests {
         let field = Field::new(std::slice::from_ref(&grown), Affine::IDENTITY).unwrap();
         let (x, y, w, h) = field.pixels(x0, y0, x1, y1, 40, 30).unwrap();
         assert!(w < 40 && h < 30 && w > 0 && h > 0, "{x},{y} {w}x{h}");
+    }
+
+    /// A mapped field finds the plane pixels a normalised box reaches,
+    /// even when the map is not affine.
+    #[test]
+    fn a_mapped_box_finds_the_plane_pixels_it_reaches() {
+        let n = normalize(80, 60);
+        let stroke = hand(tip(0.08, 0.08, 0.0, 0.02), 1.0, Light::Both, &[[0.2, 0.0]]);
+        let inv = n.inverse().unwrap();
+        let field = Field::new(std::slice::from_ref(&stroke), n).unwrap().mapped_back(
+            move |x, y| n.apply(x + 3.0, y - 2.0),
+            move |nx, ny| {
+                let (x, y) = inv.apply(nx, ny);
+                (x - 3.0, y + 2.0)
+            },
+        );
+        let (bx0, by0, bx1, by1) = box_of(&stroke).unwrap();
+        let (x, y, w, h) = field.pixels(bx0, by0, bx1, by1, 80, 60).expect("the mapped tip");
+        assert!(w < 80 && h < 60, "{x},{y} {w}x{h}");
+        let mut covered = 0usize;
+        for py in 0..60 {
+            for px in 0..80 {
+                if !field.times_at(px, py).is_unit() {
+                    covered += 1;
+                    assert!(
+                        px >= x && px < x + w && py >= y && py < y + h,
+                        "pixel {px},{py} sits outside {x},{y} {w}x{h}"
+                    );
+                }
+            }
+        }
+        assert!(covered > 0);
+    }
+
+    /// A mapped field read through a window still finds a local box, and
+    /// over a small rectangle the lens is an affine.
+    #[test]
+    fn a_mapped_window_keeps_a_local_box_and_a_plain_fit() {
+        let n = normalize(80, 60);
+        let stroke = hand(tip(0.08, 0.08, 0.0, 0.02), 1.0, Light::Both, &[[0.2, 0.0]]);
+        let field = Field::new(std::slice::from_ref(&stroke), n)
+            .unwrap()
+            .mapped(move |x, y| n.apply(x + 3.0, y - 2.0))
+            .through(&Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 4.0, ty: 1.0 });
+        let (bx0, by0, bx1, by1) = box_of(&stroke).unwrap();
+        let (x, y, w, h) = field.pixels(bx0, by0, bx1, by1, 80, 60).expect("the mapped tip");
+        assert!(w < 80 && h < 60, "{x},{y} {w}x{h}");
+        let plain = field.locally_plain(x, y, w, h).expect("a shift is affine");
+        for py in y..y + h {
+            for px in x..x + w {
+                let a = field.times_at(px, py);
+                let b = plain.times_at(px, py);
+                assert!((a.soft - b.soft).abs() < 1e-9, "{px},{py}");
+            }
+        }
     }
 }
