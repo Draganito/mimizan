@@ -5272,7 +5272,16 @@ impl App {
             return;
         }
         let shows_picture = r.image.is_some();
+        let latest = r.generation == self.generation;
         self.apply_preview(ctx, r);
+        // The paint of this generation has already read the spotted film.
+        // An older result must not drop that list: the next paint still
+        // needs it.
+        if latest {
+            if let Some(s) = self.session.as_mut().and_then(Arc::get_mut) {
+                s.spots.clear_touch();
+            }
+        }
         if shows_picture {
             // The stage shows this session's pixels: the edit's dress fits them.
             self.held_dress = None;

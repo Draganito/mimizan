@@ -9,7 +9,9 @@ The name comes from the beach where I had the idea. I’m an analog photographer
 **[From RAW to Print](docs/Mimizan-Lab-Handbook-EN.pdf)** — Illustrated beginner’s handbook (English · PDF, 20 pages)<br>
 **[Vom RAW zum Abzug](docs/Mimizan-Lab-Handbuch-DE.pdf)** — Bebildertes Handbuch für Einsteiger (Deutsch · PDF, 20 Seiten)
 
-In Mimizan Lab 0.99.50, grade, exposure, Dodge & burn and spotting stay as quick with **Correct distortion** on as with it off. After a pan of the 1:1 window, the first stroke is as quick as the next. The switch still starts off. The negative stays on the sensor grid.
+In Mimizan Lab 0.99.51, after a zoom, after a window that sits on the edge of the picture, or after a spot, the first Dodge & burn stroke is as quick as the next. Grade, exposure, Dodge & burn and spotting stay as quick with **Correct distortion** on as with it off. The switch still starts off. The negative stays on the sensor grid.
+
+Since 0.99.50, grade, exposure, Dodge & burn and spotting stay as quick with **Correct distortion** on as with it off. After a pan of the 1:1 window, the first stroke is as quick as the next.
 
 Since 0.99.49, **Correct distortion** uses the current lens database. It starts off. The negative stays on the sensor grid.
 
@@ -141,6 +143,8 @@ From 0.99.49, that lens database is the Lensfun snapshot of 27 December 2026.
 
 From 0.99.50, with **Correct distortion** on, grade, exposure, Dodge & burn and spotting stay as quick as with it off.
 
+From 0.99.51, after a zoom, after a window that sits on the edge of the picture, or after a spot, the first Dodge & burn stroke is as quick as the next.
+
 I kept the enlarger small on purpose. There you have the grade, the time, the tint, and the work of your hands. Those can make a stronger print out of a weak negative, but they can’t conjure up a photograph that was never taken. I want the thinking done when you release the shutter.
 
 I made Mimizan for natural-looking photographs, from the first contact sheet to a large fine-art print. If I had to match a product colour to an exact swatch, I’d use a different tool.
@@ -183,29 +187,29 @@ For comparison, the GitHub builds include AMaZE, RCD, LMMSE, DCB and DHT for Bay
 
 ### Debian and Ubuntu
 
-[mimizan_0.99.50-1_amd64.deb](https://github.com/Draganito/mimizan/releases/download/v0.99.50/mimizan_0.99.50-1_amd64.deb)
+[mimizan_0.99.51-1_amd64.deb](https://github.com/Draganito/mimizan/releases/download/v0.99.51/mimizan_0.99.51-1_amd64.deb)
 
 ```bash
-sudo apt install ./mimizan_0.99.50-1_amd64.deb
+sudo apt install ./mimizan_0.99.51-1_amd64.deb
 ```
 
 For Ubuntu 22.04 or later and Debian 12 or later (64-bit Intel and AMD).
 
 ### Other Linux, 64-bit Intel and AMD
 
-[mimizan-0.99.50-x86_64-linux.tar.gz](https://github.com/Draganito/mimizan/releases/download/v0.99.50/mimizan-0.99.50-x86_64-linux.tar.gz)
+[mimizan-0.99.51-x86_64-linux.tar.gz](https://github.com/Draganito/mimizan/releases/download/v0.99.51/mimizan-0.99.51-x86_64-linux.tar.gz)
 
 Unpack it and start `mimizan-gui`. Leave `cameras` and `look` next to the program.
 
 ### Windows, 64-bit Intel and AMD
 
-[mimizan-0.99.50-x86_64-windows.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.50/mimizan-0.99.50-x86_64-windows.zip)
+[mimizan-0.99.51-x86_64-windows.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.51/mimizan-0.99.51-x86_64-windows.zip)
 
 Windows 10 or later. Unzip it and start `mimizan-gui.exe`. Leave `cameras` and `look` next to the program. SmartScreen may ask for confirmation because the download is unsigned. A signed build is available in the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5).
 
 ### macOS, Apple silicon
 
-[mimizan-0.99.50-aarch64-macos.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.50/mimizan-0.99.50-aarch64-macos.zip)
+[mimizan-0.99.51-aarch64-macos.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.51/mimizan-0.99.51-aarch64-macos.zip)
 
 macOS 12 or later. Unzip the archive and open `Mimizan Lab.app`. The GitHub download is unsigned. If macOS blocks it, check that you downloaded the correct release before following [Apple’s instructions for opening an app from an unidentified developer](https://support.apple.com/guide/mac-help/mh40616/mac). If macOS reports the app as damaged, download a fresh copy or use the signed Mac App Store edition.
 

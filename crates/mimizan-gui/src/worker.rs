@@ -21,12 +21,12 @@
 
 use crate::session::gpu::PreviewGpu;
 use crate::session::{
-    cover_detail, detail_linear_map, detail_repaint, extract_rect, field_strokes, kept_negative,
-    negative_params, next_session_id, paint_preview_rect, preview_planes, preview_repaint, print_linear_map,
-    render_detail_linear, render_preview, render_print_linear, render_sharpen_loupe, stitch_linear,
-    tile_mask, tone_rect, tone_tile_masked, DetailAsk, DetailImage, DetailRect, DetailTile, HistCache,
-    LinearTile, MaskRow, PlateView, PreviewHistograms, PreviewImage, PreviewStages, RawHistogram, Repaint,
-    Session, SharpenLoupe, ToneHold, ToneTable, ViewParams,
+    clipped_window, cover_detail, detail_linear_map, detail_repaint, extract_rect, field_strokes,
+    kept_negative, negative_params, next_session_id, paint_preview_rect, patch_linear_spots, preview_planes,
+    preview_repaint, print_linear_map, render_detail_linear, render_preview, render_print_linear,
+    render_sharpen_loupe, stitch_linear, tile_mask, tone_rect, tone_tile_masked, DetailAsk, DetailImage,
+    DetailRect, DetailTile, HistCache, LinearTile, MaskRow, PlateView, PreviewHistograms, PreviewImage,
+    PreviewStages, RawHistogram, Repaint, Session, SharpenLoupe, ToneHold, ToneTable, ViewParams,
 };
 use anyhow::{Context, Result};
 use mimizan_core::burn::Stroke;
@@ -1726,10 +1726,10 @@ struct LinearKey {
 }
 
 impl LinearKey {
-    /// The same picture, mix and print, on what may be another window.
-    fn same_picture(&self, other: &Self) -> bool {
-        self.session == other.session
-            && self.rotation == other.rotation
+    /// The same mix, geometry and print, on what may be another window
+    /// or another spotting of the same file.
+    fn same_view(&self, other: &Self) -> bool {
+        self.rotation == other.rotation
             && self.angle == other.angle
             && self.crop == other.crop
             && self.weights == other.weights
@@ -1737,6 +1737,11 @@ impl LinearKey {
             && self.distortion == other.distortion
             && self.print == other.print
             && self.ask.step() == other.ask.step()
+    }
+
+    /// The same picture, mix and print, on what may be another window.
+    fn same_picture(&self, other: &Self) -> bool {
+        self.session == other.session && self.same_view(other)
     }
 
     fn of(req: &PreviewRequest, ask: DetailAsk) -> Self {
@@ -1768,6 +1773,10 @@ impl LinearKey {
 /// picture already being painted is not in this queue, so it finishes and
 /// the forget applies to what that paint kept. A picture asked for after
 /// the forget is taken once the hold is empty.
+///
+/// A zoom asks for a new window, and the first stroke may already be
+/// waiting. The window is painted first, on the stroke's generation, so
+/// the stroke then reads the held picture.
 fn deliver_preview(
     hold: &mut PreviewHold,
     first: PreviewMsg,
@@ -1775,19 +1784,39 @@ fn deliver_preview(
     mut paint: impl FnMut(&mut PreviewHold, PreviewRequest),
 ) {
     let mut pending: Option<PreviewRequest> = None;
+    let mut window_first: Option<PreviewRequest> = None;
     let mut incoming = Some(first);
     while let Some(msg) = incoming.take().or_else(|| more.try_recv().ok()) {
         match msg {
-            PreviewMsg::Request(r) => pending = Some(r),
+            PreviewMsg::Request(r) => {
+                if let Some(prev) = pending.take() {
+                    if !prev.view.burn_live && r.view.burn_live && prev.detail.is_some() {
+                        window_first = Some(PreviewRequest {
+                            gpu: r.gpu,
+                            session: Arc::clone(&r.session),
+                            view: ViewParams { burn_live: false, burns: prev.view.burns, ..r.view.clone() },
+                            detail: r.detail,
+                            inspect: r.inspect.clone(),
+                            generation: r.generation,
+                        });
+                    }
+                }
+                pending = Some(r);
+            }
             PreviewMsg::Forget => {
                 pending = None;
+                window_first = None;
                 *hold = PreviewHold { gpu: hold.gpu.forget_image(), ..Default::default() };
             }
             PreviewMsg::ResetBackend => {
                 pending = None;
+                window_first = None;
                 *hold = PreviewHold::default();
             }
         }
+    }
+    if let Some(req) = window_first {
+        paint(hold, req);
     }
     if let Some(req) = pending {
         paint(hold, req);
@@ -1830,6 +1859,70 @@ fn start_preview(
         }
     })?;
     Ok((tx, rx))
+}
+
+/// The held linear window is this request's picture when the mix, the
+/// geometry and the clipped grid stand. The request may still name the
+/// unclipped ask; the renderer already cut that to the picture.
+fn held_linear_window(
+    linear: &Option<(LinearKey, LinearTile)>,
+    req: &PreviewRequest,
+    ask: DetailAsk,
+    key: &LinearKey,
+) -> bool {
+    let Some((held, lin)) = linear.as_ref() else {
+        return false;
+    };
+    if !held.same_picture(key) {
+        return false;
+    }
+    match clipped_window(&req.session, &req.view, req.inspect.as_ref(), ask) {
+        Some(clipped) => lin.ask == clipped,
+        None => held == key,
+    }
+}
+
+/// A spot changes the session id and a few sensor windows. The held
+/// linear picture of the same clipped grid is read again only there.
+fn adopt_spots(
+    linear: &mut Option<(LinearKey, LinearTile)>,
+    gpu: &mut PreviewGpu,
+    face: &mut Option<DetailFace>,
+    mask: &mut Option<DetailMask>,
+    req: &PreviewRequest,
+    ask: DetailAsk,
+    key: &LinearKey,
+) {
+    let patched = {
+        let Some((old_key, lin)) = linear.as_mut() else {
+            return;
+        };
+        if old_key.session == req.session.id || !old_key.same_view(key) {
+            return;
+        }
+        match clipped_window(&req.session, &req.view, req.inspect.as_ref(), ask) {
+            None => None,
+            Some(clipped) if lin.ask != clipped => return,
+            Some(_) => Some(patch_linear_spots(
+                lin,
+                &req.session,
+                &req.view,
+                req.inspect.as_ref(),
+                req.session.spots.touch(),
+            )),
+        }
+    };
+    match patched {
+        Some(true) => {
+            if let Some((old_key, _)) = linear.as_mut() {
+                old_key.session = req.session.id;
+            }
+            gpu.invalidate_tile();
+            *face = None;
+            *mask = None;
+        }
+        Some(false) | None => *linear = None,
+    }
 }
 
 /// The held window's samples may be reused only while they sit on the same
@@ -2153,7 +2246,16 @@ fn paint_preview(
     }
     hold.held_print = print;
     let linear_key = LinearKey::of(&req, ask);
-    let same_linear = hold.linear.as_ref().is_some_and(|(k, _)| *k == linear_key);
+    adopt_spots(
+        &mut hold.linear,
+        &mut hold.gpu,
+        &mut hold.detail_face,
+        &mut hold.detail_mask,
+        &req,
+        ask,
+        &linear_key,
+    );
+    let same_linear = held_linear_window(&hold.linear, &req, ask, &linear_key);
     let tile = if same_linear {
         // Only the tone, the placing or the strokes changed: re-tone the
         // held linear picture. A stroke being painted rewrites the new
@@ -3307,5 +3409,366 @@ mod tests {
         paint(&mut hold, live, panned, 3);
         assert!(hold.linear.is_some(), "the stroke reads the window the pan kept");
         assert!(hold.detail_face.is_some());
+    }
+
+    /// A zoom and the first stroke can sit in the queue together. The
+    /// window is painted first, and the stroke then reads that window.
+    #[test]
+    fn a_stroke_waiting_behind_a_zoom_reads_the_window_the_zoom_held() {
+        use mimizan_core::burn::{Light, Stroke, Tip};
+        let session = Arc::new(grey_session());
+        let view = ViewParams {
+            weights: Weights::default(),
+            tone: Tone::paper(),
+            place: 0.0,
+            rotation: 0,
+            angle: 0.0,
+            crop: None,
+            burns: Vec::new(),
+            burn_live: false,
+            plate: None,
+            distortion: false,
+        };
+        let first = DetailAsk { x: 2, y: 2, w: 16, h: 12, step: 1 };
+        let zoomed = DetailAsk { x: 4, y: 3, w: 18, h: 14, step: 1 };
+        let request = |view: ViewParams, detail: DetailAsk, generation: u64| PreviewRequest {
+            gpu: false,
+            session: Arc::clone(&session),
+            view,
+            detail: Some(detail),
+            inspect: None,
+            generation,
+        };
+        let mut hold = PreviewHold::default();
+        paint_preview(&mut hold, request(view.clone(), first, 1), &|| false, &|_| {});
+        let live = ViewParams {
+            burns: vec![Stroke::Hand {
+                tip: Tip { rx: 0.2, ry: 0.2, angle: 0.0, feather: 0.05 },
+                stops: 0.8,
+                light: Light::Both,
+                points: vec![[0.0, 0.0], [0.05, 0.0]],
+            }],
+            burn_live: true,
+            ..view.clone()
+        };
+        let (tx, rx) = channel();
+        tx.send(PreviewMsg::Request(request(live.clone(), zoomed, 3))).unwrap();
+        let painted = std::cell::RefCell::new(Vec::new());
+        deliver_preview(&mut hold, PreviewMsg::Request(request(view, zoomed, 2)), &rx, |hold, req| {
+            painted.borrow_mut().push(req.view.burn_live);
+            paint_preview(hold, req, &|| false, &|_| {});
+        });
+        assert_eq!(painted.into_inner(), vec![false, true], "the window, then the stroke");
+        let held = hold.linear.as_ref().expect("the zoom held the window");
+        let fresh = render_detail_linear(
+            &session,
+            &ViewParams { burn_live: false, burns: Vec::new(), ..live },
+            zoomed,
+        )
+        .expect("fresh zoom window");
+        assert_eq!(held.1.ask, fresh.ask);
+        assert_eq!(held.1.gray.data, fresh.gray.data);
+        assert!(hold.detail_face.is_some(), "the stroke reads the window the zoom held");
+        assert_eq!(hold.linear.as_ref().unwrap().0.ask, zoomed);
+    }
+
+    /// The renderer clips an ask that hangs over the picture. The next
+    /// request names that clipped grid. It is the same window: a stroke
+    /// re-tones it and does not read it again.
+    #[test]
+    fn a_clipped_ask_is_the_same_window_for_the_next_stroke() {
+        use mimizan_core::burn::{Light, Stroke, Tip};
+        let session = Arc::new(grey_session());
+        let view = ViewParams {
+            weights: Weights::default(),
+            tone: Tone::paper(),
+            place: 0.0,
+            rotation: 0,
+            angle: 0.0,
+            crop: None,
+            burns: Vec::new(),
+            burn_live: false,
+            plate: None,
+            distortion: false,
+        };
+        let over = DetailAsk { x: 28, y: 14, w: 20, h: 16, step: 1 };
+        let clipped = render_detail_linear(&session, &view, over).expect("clipped").ask;
+        assert!(clipped.w < over.w || clipped.h < over.h, "the ask hangs over the picture");
+        let paint = |hold: &mut PreviewHold, view: ViewParams, detail: DetailAsk, generation: u64| {
+            paint_preview(
+                hold,
+                PreviewRequest {
+                    gpu: false,
+                    session: Arc::clone(&session),
+                    view,
+                    detail: Some(detail),
+                    inspect: None,
+                    generation,
+                },
+                &|| false,
+                &|_| {},
+            );
+        };
+        let mut hold = PreviewHold::default();
+        paint(&mut hold, view.clone(), over, 1);
+        let held = hold.linear.as_ref().expect("the clipped window is held").1.gray.data.clone();
+        paint(&mut hold, view.clone(), clipped, 2);
+        assert_eq!(
+            hold.linear.as_ref().unwrap().0.ask,
+            over,
+            "the clipped follow-up keeps the window already read"
+        );
+        assert_eq!(hold.linear.as_ref().unwrap().1.gray.data, held);
+        let live = ViewParams {
+            burns: vec![Stroke::Hand {
+                tip: Tip { rx: 0.2, ry: 0.2, angle: 0.0, feather: 0.05 },
+                stops: 0.8,
+                light: Light::Both,
+                points: vec![[0.0, 0.0], [0.05, 0.0]],
+            }],
+            burn_live: true,
+            ..view
+        };
+        paint(&mut hold, live, clipped, 3);
+        assert_eq!(hold.linear.as_ref().unwrap().0.ask, over, "the stroke reads the held window");
+        assert_eq!(hold.linear.as_ref().unwrap().1.gray.data, held, "the stroke reads the held window");
+        assert!(hold.detail_face.is_some());
+    }
+
+    /// The same clipped-grid rule with the lens correction on.
+    #[test]
+    fn a_clipped_ask_with_distortion_is_the_same_window_for_the_next_stroke() {
+        use mimizan_core::burn::{Light, Stroke, Tip};
+        let mut session = grey_session();
+        session.negative.info.distortion = Some(mimizan_core::distortion::Profile {
+            source: mimizan_core::distortion::Source::File,
+            lens: None,
+            focal_mm: None,
+            cx: 20.0,
+            cy: 12.0,
+            model: mimizan_core::distortion::Model::Poly3 { k1: -0.06 },
+        });
+        let session = Arc::new(session);
+        let view = ViewParams {
+            weights: Weights::default(),
+            tone: Tone::paper(),
+            place: 0.0,
+            rotation: 0,
+            angle: 0.0,
+            crop: None,
+            burns: Vec::new(),
+            burn_live: false,
+            plate: None,
+            distortion: true,
+        };
+        let over = DetailAsk { x: 28, y: 14, w: 20, h: 16, step: 1 };
+        let clipped = render_detail_linear(&session, &view, over).expect("clipped").ask;
+        assert!(clipped.w < over.w || clipped.h < over.h);
+        let paint = |hold: &mut PreviewHold, view: ViewParams, detail: DetailAsk, generation: u64| {
+            paint_preview(
+                hold,
+                PreviewRequest {
+                    gpu: false,
+                    session: Arc::clone(&session),
+                    view,
+                    detail: Some(detail),
+                    inspect: None,
+                    generation,
+                },
+                &|| false,
+                &|_| {},
+            );
+        };
+        let mut hold = PreviewHold::default();
+        paint(&mut hold, view.clone(), over, 1);
+        paint(&mut hold, view.clone(), clipped, 2);
+        assert_eq!(hold.linear.as_ref().unwrap().0.ask, over);
+        let live = ViewParams {
+            burns: vec![Stroke::Hand {
+                tip: Tip { rx: 0.2, ry: 0.2, angle: 0.0, feather: 0.05 },
+                stops: 0.8,
+                light: Light::Both,
+                points: vec![[0.0, 0.0], [0.05, 0.0]],
+            }],
+            burn_live: true,
+            ..view
+        };
+        paint(&mut hold, live, clipped, 3);
+        assert_eq!(hold.linear.as_ref().unwrap().0.ask, over);
+        assert!(hold.detail_face.is_some());
+    }
+
+    /// A print window that hangs over the fitted print is the same rule.
+    #[test]
+    fn a_clipped_print_ask_is_the_same_window_for_the_next_stroke() {
+        use mimizan_core::burn::{Light, Stroke, Tip};
+        let session = Arc::new(grey_session());
+        let view = ViewParams {
+            weights: Weights::default(),
+            tone: Tone::paper(),
+            place: 0.0,
+            rotation: 0,
+            angle: 0.0,
+            crop: None,
+            burns: Vec::new(),
+            burn_live: false,
+            plate: None,
+            distortion: false,
+        };
+        let recipe = Recipe {
+            size: Some(mimizan_core::print::PrintSize::parse("8x4.8cm").unwrap()),
+            dpi: 150.0,
+            ..Recipe::on_paper()
+        };
+        let over = DetailAsk { x: 0, y: 0, w: 400, h: 400, step: 1 };
+        let clipped = print_linear_map(
+            &session,
+            &view,
+            &recipe,
+            DetailRect { x: over.x, y: over.y, w: over.w, h: over.h },
+        )
+        .expect("print map")
+        .ask;
+        assert!(clipped.w < over.w || clipped.h < over.h);
+        let paint = |hold: &mut PreviewHold, view: ViewParams, detail: DetailAsk, generation: u64| {
+            paint_preview(
+                hold,
+                PreviewRequest {
+                    gpu: false,
+                    session: Arc::clone(&session),
+                    view,
+                    detail: Some(detail),
+                    inspect: Some(recipe.clone()),
+                    generation,
+                },
+                &|| false,
+                &|_| {},
+            );
+        };
+        let mut hold = PreviewHold::default();
+        paint(&mut hold, view.clone(), over, 1);
+        let held = hold.linear.as_ref().expect("print window").1.ask;
+        assert_eq!(held, clipped);
+        let live = ViewParams {
+            burns: vec![Stroke::Hand {
+                tip: Tip { rx: 0.2, ry: 0.2, angle: 0.0, feather: 0.05 },
+                stops: 0.8,
+                light: Light::Both,
+                points: vec![[0.0, 0.0], [0.05, 0.0]],
+            }],
+            burn_live: true,
+            ..view
+        };
+        paint(&mut hold, live, clipped, 2);
+        assert_eq!(hold.linear.as_ref().unwrap().1.ask, clipped);
+        assert!(hold.detail_face.is_some());
+    }
+
+    /// A new zoom step reads the window once. The stroke after that
+    /// re-tones the held picture.
+    #[test]
+    fn a_new_step_reads_once_and_the_stroke_reuses_it() {
+        use mimizan_core::burn::{Light, Stroke, Tip};
+        let session = Arc::new(grey_session());
+        let view = ViewParams {
+            weights: Weights::default(),
+            tone: Tone::paper(),
+            place: 0.0,
+            rotation: 0,
+            angle: 0.0,
+            crop: None,
+            burns: Vec::new(),
+            burn_live: false,
+            plate: None,
+            distortion: false,
+        };
+        let fine = DetailAsk { x: 2, y: 2, w: 16, h: 12, step: 1 };
+        let coarse = DetailAsk { x: 2, y: 2, w: 8, h: 6, step: 2 };
+        let paint = |hold: &mut PreviewHold, view: ViewParams, detail: DetailAsk, generation: u64| {
+            paint_preview(
+                hold,
+                PreviewRequest {
+                    gpu: false,
+                    session: Arc::clone(&session),
+                    view,
+                    detail: Some(detail),
+                    inspect: None,
+                    generation,
+                },
+                &|| false,
+                &|_| {},
+            );
+        };
+        let mut hold = PreviewHold::default();
+        paint(&mut hold, view.clone(), fine, 1);
+        paint(&mut hold, view.clone(), coarse, 2);
+        let held = hold.linear.as_ref().expect("coarse window").1.gray.data.clone();
+        let fresh = render_detail_linear(&session, &view, coarse).expect("fresh coarse");
+        assert_eq!(held, fresh.gray.data);
+        let live = ViewParams {
+            burns: vec![Stroke::Hand {
+                tip: Tip { rx: 0.2, ry: 0.2, angle: 0.0, feather: 0.05 },
+                stops: 0.8,
+                light: Light::Both,
+                points: vec![[0.0, 0.0], [0.05, 0.0]],
+            }],
+            burn_live: true,
+            ..view
+        };
+        paint(&mut hold, live, coarse, 3);
+        assert_eq!(hold.linear.as_ref().unwrap().1.gray.data, held);
+        assert!(hold.detail_face.is_some());
+    }
+
+    /// A spot reads the held linear window again only where the film
+    /// changed. The rest of the window stays, and the picture matches a
+    /// fresh read of the spotted negative.
+    #[test]
+    fn a_spot_patches_the_held_linear_window() {
+        let session = grey_session();
+        let view = ViewParams {
+            weights: Weights::default(),
+            tone: Tone::paper(),
+            place: 0.0,
+            rotation: 0,
+            angle: 0.0,
+            crop: None,
+            burns: Vec::new(),
+            burn_live: false,
+            plate: None,
+            distortion: false,
+        };
+        let ask = DetailAsk { x: 4, y: 4, w: 20, h: 12, step: 1 };
+        let mut hold = PreviewHold::default();
+        let paint = |hold: &mut PreviewHold, session: &Arc<Session>, generation: u64| {
+            paint_preview(
+                hold,
+                PreviewRequest {
+                    gpu: false,
+                    session: Arc::clone(session),
+                    view: view.clone(),
+                    detail: Some(ask),
+                    inspect: None,
+                    generation,
+                },
+                &|| false,
+                &|_| {},
+            );
+        };
+        let before = Arc::new(session);
+        paint(&mut hold, &before, 1);
+        let old = hold.linear.as_ref().expect("window").1.gray.data.clone();
+        let mut session = Arc::try_unwrap(before).unwrap_or_else(|_| grey_session());
+        let spot = Spot { adaptive: false, ordered: false, d: 0.018, points: vec![[0.0, 0.0]] };
+        let change = session.spot_change(std::slice::from_ref(&spot)).unwrap();
+        session.lay_spots(vec![spot], change).unwrap();
+        assert!(!session.spots.touch().is_empty());
+        let session = Arc::new(session);
+        paint(&mut hold, &session, 2);
+        let held = &hold.linear.as_ref().expect("patched window").1;
+        let fresh = render_detail_linear(&session, &view, ask).expect("fresh spotted");
+        assert_eq!(held.ask, fresh.ask);
+        assert_eq!(held.gray.data, fresh.gray.data);
+        assert_ne!(held.gray.data, old, "the spot changes the window");
     }
 }

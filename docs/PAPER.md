@@ -3,7 +3,7 @@
 **The Mimizan Bayer algorithm — a complete description**
 
 Dragan Bojovic, December 2026. Version of record for the separation,
-as of Mimizan Lab 0.99.50 (`github.com/Draganito/mimizan`,
+as of Mimizan Lab 0.99.51 (`github.com/Draganito/mimizan`,
 GPL-3.0-or-later). A Bayer file opens on the default bands. An
 optional chroma-noise gate takes colour at the noise floor of that
 file; it starts off, and the luminance stays. The figures of §7 are

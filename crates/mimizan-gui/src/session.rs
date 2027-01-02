@@ -129,12 +129,26 @@ pub struct Session {
 pub struct Spots {
     list: Vec<Spot>,
     patches: Vec<spot::Patch>,
+    /// Sensor windows the last lay changed. The zoomed linear picture
+    /// reads them again and keeps the rest of the held window.
+    touch: Vec<PixelRect>,
 }
 
 impl Spots {
     /// The spots the planes have had taken off, in the recipe's order.
     pub fn list(&self) -> &[Spot] {
         &self.list
+    }
+
+    /// Sensor windows the spots have changed since the file was opened.
+    pub(crate) fn touch(&self) -> &[PixelRect] {
+        &self.touch
+    }
+
+    /// The zoomed window has read the changed film. Later strokes keep
+    /// that picture and do not read the old spots again.
+    pub(crate) fn clear_touch(&mut self) {
+        self.touch.clear();
     }
 }
 
@@ -348,6 +362,7 @@ impl Session {
         };
         self.negative.info.spots = spots.len();
         self.spots.list = spots;
+        self.spots.touch.extend(touched.iter().copied());
         self.id = next_session_id();
         let orientation = self.negative.orientation;
         let small = &mut self.preview.sep;
@@ -2298,6 +2313,255 @@ pub(crate) fn print_linear_map(
             orientation: burn_orientation,
         },
     })
+}
+
+/// The ask as the renderer clips it to the picture. The request may hang
+/// over the edge; the held linear window is this grid.
+pub(crate) fn clipped_window(
+    s: &Session,
+    v: &ViewParams,
+    inspect: Option<&Recipe>,
+    ask: DetailAsk,
+) -> Option<DetailAsk> {
+    if let Some(recipe) = inspect {
+        let rect = DetailRect { x: ask.x, y: ask.y, w: ask.w, h: ask.h };
+        print_linear_map(s, v, recipe, rect).map(|m| m.ask)
+    } else {
+        detail_linear_map(s, v, ask).map(|m| m.ask)
+    }
+}
+
+/// Sensor pixels a spot can still move through the warp, past the
+/// kernel of the straighten and the print.
+const SPOT_SENSOR_REACH: usize = 12;
+/// Window samples around a hit, for Catmull-Rom and Lanczos.
+const SPOT_WINDOW_REACH: usize = 4;
+
+/// Read the held linear window again only where the spots changed the
+/// film. `false` when the change covers so much of the window that a
+/// fresh read is the shorter path, or when a strip cannot be read.
+pub(crate) fn patch_linear_spots(
+    lin: &mut LinearTile,
+    s: &Session,
+    v: &ViewParams,
+    inspect: Option<&Recipe>,
+    dirty: &[PixelRect],
+) -> bool {
+    if dirty.is_empty() || lin.ask.w == 0 || lin.ask.h == 0 {
+        return true;
+    }
+    let (sw, sh) = s.size();
+    let reach = spot_reach(s, v, inspect, lin.ask.step());
+    let dirty: Vec<PixelRect> = dirty.iter().map(|r| expand_sensor(*r, reach, sw, sh)).collect();
+    let mut boxes = Vec::new();
+    for spot in &dirty {
+        if let Some(b) = samples_reading(lin, s, v, inspect, *spot) {
+            boxes.push(expand_window(b, SPOT_WINDOW_REACH, lin.ask.w, lin.ask.h));
+        }
+    }
+    if boxes.is_empty() {
+        return true;
+    }
+    let boxes = merge_boxes(boxes);
+    let covered: usize = boxes.iter().map(|b| b.2.saturating_mul(b.3)).sum();
+    if covered.saturating_mul(2) > lin.ask.w.saturating_mul(lin.ask.h) {
+        return false;
+    }
+    for (i0, j0, w, h) in boxes {
+        let Some(got) = read_linear_box(s, v, inspect, lin.ask, (i0, j0, w, h)) else {
+            return false;
+        };
+        if got.ask.w != w || got.ask.h != h || !blit_linear(lin, i0, j0, &got) {
+            return false;
+        }
+    }
+    true
+}
+
+/// How far a spot's change still reads on the sensor: the straighten or
+/// print kernel, the coarser file grid, and the lens correction.
+fn spot_reach(s: &Session, v: &ViewParams, inspect: Option<&Recipe>, step: usize) -> usize {
+    let extra = if v.distortion && s.negative.info.distortion.is_some() { 8 } else { 2 };
+    if let Some(recipe) = inspect {
+        let (sensor_w, sensor_h) = s.size();
+        let orientation = rotated(s.negative.orientation, v.rotation);
+        let (full_w, full_h) =
+            if matches!(orientation, 5..=8) { (sensor_h, sensor_w) } else { (sensor_w, sensor_h) };
+        let params = PrintParams { recipe: recipe.clone(), ..PrintParams::default() };
+        let lay = layout(full_w, full_h, 1, &params);
+        let scale =
+            (sensor_w as f64 / lay.image_w.max(1) as f64).max(sensor_h as f64 / lay.image_h.max(1) as f64);
+        ((recipe.resample.support() + 2.0) * scale).ceil() as usize + extra
+    } else {
+        SPOT_SENSOR_REACH + step
+    }
+}
+
+fn expand_sensor(r: PixelRect, reach: usize, sw: usize, sh: usize) -> PixelRect {
+    let x = r.x.saturating_sub(reach);
+    let y = r.y.saturating_sub(reach);
+    let x1 = r.x.saturating_add(r.w).saturating_add(reach).min(sw);
+    let y1 = r.y.saturating_add(r.h).saturating_add(reach).min(sh);
+    PixelRect { x, y, w: x1.saturating_sub(x), h: y1.saturating_sub(y) }
+}
+
+fn expand_window(
+    b: (usize, usize, usize, usize),
+    reach: usize,
+    w: usize,
+    h: usize,
+) -> (usize, usize, usize, usize) {
+    let i0 = b.0.saturating_sub(reach);
+    let j0 = b.1.saturating_sub(reach);
+    let i1 = b.0.saturating_add(b.2).saturating_add(reach).min(w);
+    let j1 = b.1.saturating_add(b.3).saturating_add(reach).min(h);
+    (i0, j0, i1.saturating_sub(i0), j1.saturating_sub(j0))
+}
+
+fn merge_boxes(mut boxes: Vec<(usize, usize, usize, usize)>) -> Vec<(usize, usize, usize, usize)> {
+    let mut merged = true;
+    while merged {
+        merged = false;
+        let mut out: Vec<(usize, usize, usize, usize)> = Vec::new();
+        for b in boxes.drain(..) {
+            if let Some(hit) = out.iter_mut().find(|have| boxes_overlap(**have, b)) {
+                *hit = union_box(*hit, b);
+                merged = true;
+            } else {
+                out.push(b);
+            }
+        }
+        boxes = out;
+    }
+    boxes
+}
+
+fn boxes_overlap(a: (usize, usize, usize, usize), b: (usize, usize, usize, usize)) -> bool {
+    a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
+}
+
+fn union_box(
+    a: (usize, usize, usize, usize),
+    b: (usize, usize, usize, usize),
+) -> (usize, usize, usize, usize) {
+    let i0 = a.0.min(b.0);
+    let j0 = a.1.min(b.1);
+    let i1 = (a.0 + a.2).max(b.0 + b.2);
+    let j1 = (a.1 + a.3).max(b.1 + b.3);
+    (i0, j0, i1 - i0, j1 - j0)
+}
+
+fn samples_reading(
+    lin: &LinearTile,
+    s: &Session,
+    v: &ViewParams,
+    inspect: Option<&Recipe>,
+    dirty: PixelRect,
+) -> Option<(usize, usize, usize, usize)> {
+    let mut i0 = lin.ask.w;
+    let mut j0 = lin.ask.h;
+    let mut i1 = 0usize;
+    let mut j1 = 0usize;
+    if let Some(recipe) = inspect {
+        for j in 0..lin.ask.h {
+            for i in 0..lin.ask.w {
+                let (sx, sy) = print_sensor_px(s, v, recipe, lin.ask.x + i, lin.ask.y + j);
+                if sensor_in(dirty, sx, sy) {
+                    i0 = i0.min(i);
+                    j0 = j0.min(j);
+                    i1 = i1.max(i + 1);
+                    j1 = j1.max(j + 1);
+                }
+            }
+        }
+    } else {
+        let g = Geometry::of(s, v);
+        let (rect, _) = frame_ask(&g, s, v, lin.ask)?;
+        let step = lin.ask.step();
+        for j in 0..lin.ask.h {
+            for i in 0..lin.ask.w {
+                let (sx, sy) = g.sensor_px(rect.x + i * step, rect.y + j * step);
+                if sensor_in(dirty, sx, sy) {
+                    i0 = i0.min(i);
+                    j0 = j0.min(j);
+                    i1 = i1.max(i + 1);
+                    j1 = j1.max(j + 1);
+                }
+            }
+        }
+    }
+    (i1 > i0 && j1 > j0).then_some((i0, j0, i1 - i0, j1 - j0))
+}
+
+fn sensor_in(r: PixelRect, x: usize, y: usize) -> bool {
+    x >= r.x && y >= r.y && x < r.x.saturating_add(r.w) && y < r.y.saturating_add(r.h)
+}
+
+fn print_sensor_px(s: &Session, v: &ViewParams, recipe: &Recipe, x: usize, y: usize) -> (usize, usize) {
+    let (sensor_w, sensor_h) = s.size();
+    let orientation = rotated(s.negative.orientation, v.rotation);
+    let (full_w, full_h) =
+        if matches!(orientation, 5..=8) { (sensor_h, sensor_w) } else { (sensor_w, sensor_h) };
+    let params = PrintParams { recipe: recipe.clone(), ..PrintParams::default() };
+    let lay = layout(full_w, full_h, 1, &params);
+    let (cx, cy) = (x as f64 + 0.5, y as f64 + 0.5);
+    let (sx, sy) = if let Some(profile) = v.distortion.then(|| s.negative.info.distortion.clone()).flatten() {
+        mimizan_core::distortion::sample_to_sensor(
+            &profile,
+            orientation,
+            sensor_w,
+            sensor_h,
+            recipe.angle,
+            recipe.crop,
+            lay.image_w,
+            lay.image_h,
+            cx,
+            cy,
+        )
+    } else {
+        let map = straighten::print_map(full_w, full_h, recipe.angle, recipe.crop, lay.image_w, lay.image_h);
+        let (ux, uy) = map.apply(cx, cy);
+        straighten::orient_map(orientation, sensor_w, sensor_h)
+            .inverse()
+            .unwrap_or(Affine::IDENTITY)
+            .apply(ux, uy)
+    };
+    (
+        (sx - 0.5).round().clamp(0.0, sensor_w.saturating_sub(1) as f64) as usize,
+        (sy - 0.5).round().clamp(0.0, sensor_h.saturating_sub(1) as f64) as usize,
+    )
+}
+
+fn read_linear_box(
+    s: &Session,
+    v: &ViewParams,
+    inspect: Option<&Recipe>,
+    ask: DetailAsk,
+    at: (usize, usize, usize, usize),
+) -> Option<LinearTile> {
+    let (i0, j0, w, h) = at;
+    if let Some(recipe) = inspect {
+        render_print_linear(s, v, recipe, DetailRect { x: ask.x + i0, y: ask.y + j0, w, h })
+    } else {
+        let step = ask.step();
+        render_detail_linear(s, v, DetailAsk { x: ask.x + i0 * step, y: ask.y + j0 * step, w, h, step })
+    }
+}
+
+fn blit_linear(dst: &mut LinearTile, dx: usize, dy: usize, src: &LinearTile) -> bool {
+    if src.gray.width.saturating_add(dx) > dst.gray.width
+        || src.gray.height.saturating_add(dy) > dst.gray.height
+        || src.rgb.is_some() != dst.rgb.is_some()
+    {
+        return false;
+    }
+    copy_plane(&mut dst.gray, (dx, dy), &src.gray, (0, 0), (src.gray.width, src.gray.height));
+    if let (Some(d), Some(s)) = (dst.rgb.as_mut(), src.rgb.as_ref()) {
+        for c in 0..3 {
+            copy_plane(&mut d[c], (dx, dy), &s[c], (0, 0), (src.gray.width, src.gray.height));
+        }
+    }
+    true
 }
 
 fn grid_shift(new_origin: usize, old_origin: usize, step: usize) -> Option<isize> {
@@ -6897,5 +7161,111 @@ mod spot_tests {
         assert_eq!(got.ask, fresh.ask);
         assert_eq!(got.gray.data, fresh.gray.data);
         assert!((1..=4).contains(&strips), "strips {strips}");
+    }
+
+    /// An ask that hangs over the picture clips to the same grid a fresh
+    /// read of that clipped ask returns.
+    #[test]
+    fn a_clipped_ask_is_the_rendered_grid() {
+        let session = session_of(dusty_frame(96, 64, SensorKind::Bayer(BayerPhase::RGGB), 1));
+        let view = ViewParams {
+            weights: Weights::default(),
+            tone: Tone::paper(),
+            place: 0.0,
+            rotation: 0,
+            angle: 0.0,
+            crop: None,
+            burns: Vec::new(),
+            burn_live: false,
+            plate: None,
+            distortion: false,
+        };
+        let over = DetailAsk { x: 70, y: 40, w: 40, h: 30, step: 1 };
+        let clipped = clipped_window(&session, &view, None, over).expect("clipped");
+        let fresh = render_detail_linear(&session, &view, over).expect("render");
+        assert_eq!(clipped, fresh.ask);
+        assert!(clipped.w < over.w || clipped.h < over.h);
+        assert_eq!(clipped_window(&session, &view, None, clipped), Some(clipped));
+    }
+
+    /// Patching the held window after a spot is the same picture as
+    /// reading the spotted negative whole, with the lens correction on
+    /// or off. Samples the spot does not reach stay what they were.
+    #[test]
+    fn a_spot_patches_only_the_samples_it_moved() {
+        let base = ViewParams {
+            weights: Weights::default(),
+            tone: Tone::paper(),
+            place: 0.0,
+            rotation: 0,
+            angle: 0.0,
+            crop: None,
+            burns: Vec::new(),
+            burn_live: false,
+            plate: None,
+            distortion: false,
+        };
+        let ask = DetailAsk { x: 8, y: 6, w: 40, h: 28, step: 1 };
+        let spot = Spot::stroke(0.018, vec![[0.0, 0.0]], false);
+        for distortion in [false, true] {
+            let view = ViewParams { distortion, ..base.clone() };
+            let mut session = session_of(dusty_frame(96, 64, SensorKind::Bayer(BayerPhase::RGGB), 1));
+            session.negative.info.distortion = Some(mimizan_core::distortion::Profile {
+                source: mimizan_core::distortion::Source::File,
+                lens: None,
+                focal_mm: None,
+                cx: 48.0,
+                cy: 32.0,
+                model: mimizan_core::distortion::Model::Poly3 { k1: -0.06 },
+            });
+            let mut lin = render_detail_linear(&session, &view, ask).expect("window");
+            let before = lin.gray.data.clone();
+            let change = session.spot_change(std::slice::from_ref(&spot)).unwrap();
+            session.lay_spots(vec![spot.clone()], change).unwrap();
+            assert!(patch_linear_spots(&mut lin, &session, &view, None, session.spots.touch()));
+            let fresh = render_detail_linear(&session, &view, ask).expect("fresh");
+            assert_eq!(lin.gray.data, fresh.gray.data, "distortion={distortion}");
+            let moved = before.iter().zip(lin.gray.data.iter()).filter(|(a, b)| a != b).count();
+            assert!(moved > 0, "the spot moves samples, distortion={distortion}");
+            assert!(moved < before.len() / 2, "most of the window stays, moved {moved}");
+        }
+    }
+
+    /// A spot on the inspected print patches the held print window the
+    /// same way a fresh read of the spotted negative does.
+    #[test]
+    fn a_spot_patches_the_print_linear_window() {
+        let mut session = session_of(dusty_frame(96, 64, SensorKind::Bayer(BayerPhase::RGGB), 1));
+        let view = ViewParams {
+            weights: Weights::default(),
+            tone: Tone::paper(),
+            place: 0.0,
+            rotation: 0,
+            angle: 0.0,
+            crop: None,
+            burns: Vec::new(),
+            burn_live: false,
+            plate: None,
+            distortion: false,
+        };
+        let recipe = Recipe {
+            size: Some(mimizan_core::print::PrintSize::Physical { width_in: 1.0, height_in: 0.67 }),
+            dpi: 300.0,
+            ..Recipe::default()
+        };
+        // The spot sits in the middle of the negative, so the window is
+        // taken from that middle and is large enough that the spot is a
+        // patch of it.
+        let rect = DetailRect { x: 110, y: 70, w: 80, h: 60 };
+        let mut lin = render_print_linear(&session, &view, &recipe, rect).expect("print window");
+        let before = lin.gray.data.clone();
+        let spot = Spot::stroke(0.018, vec![[0.0, 0.0]], false);
+        let change = session.spot_change(std::slice::from_ref(&spot)).unwrap();
+        session.lay_spots(vec![spot], change).unwrap();
+        assert!(patch_linear_spots(&mut lin, &session, &view, Some(&recipe), session.spots.touch()));
+        let fresh = render_print_linear(&session, &view, &recipe, rect).expect("fresh print");
+        assert_eq!(lin.ask, fresh.ask);
+        assert_eq!(lin.gray.data, fresh.gray.data);
+        assert_ne!(lin.gray.data, before);
     }
 }
