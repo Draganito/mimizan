@@ -11,6 +11,7 @@ pub mod calibrate;
 pub mod cfa;
 pub mod curve;
 pub mod decode;
+pub mod distortion;
 pub mod deconv;
 pub mod dubois;
 pub mod error;

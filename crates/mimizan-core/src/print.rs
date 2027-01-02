@@ -99,6 +99,13 @@ pub struct PrintParams {
     /// added to the red, green and blue positive on top of the recipe's
     /// placing. The only colour control there is; zero for a negative.
     pub lamps: [f64; 3],
+    /// Distortion profile of the negative, when one is known. Applied
+    /// only when the recipe asks (`Develop::distortion`).
+    pub distortion: Option<crate::distortion::Profile>,
+    /// TIFF orientation of the plane the loupe reads. The full print
+    /// takes the orientation from [`PrintSource`]; the loupe of a
+    /// corrected picture reads the sensor plane, so it needs this.
+    pub orientation: u16,
 }
 
 impl Default for PrintParams {
@@ -109,6 +116,8 @@ impl Default for PrintParams {
             viewing_distance_mm: None,
             use_mask: true,
             lamps: [0.0; 3],
+            distortion: None,
+            orientation: 1,
         }
     }
 }
@@ -1019,12 +1028,38 @@ pub fn loupe_source_rect(
     ny: f64,
     view: usize,
 ) -> (usize, usize, usize, usize) {
-    let lay = layout(full_w, full_h, 1, p);
+    let lay = layout(full_w, full_h, p.orientation, p);
     let g = loupe_geom(&lay, p.recipe.sharpen, nx, ny, view, peak_halo_px(&p.recipe, lay.enlargement));
     if g.pic_w == 0 || g.pic_h == 0 {
         return (0, 0, 0, 0);
     }
     let rect = PixelRect { x: g.pic_x, y: g.pic_y, w: g.pic_w, h: g.pic_h };
+    if let Some(profile) = p.distortion.as_ref().filter(|_| crate::distortion::asked(&p.recipe)) {
+        let map = |x: f64, y: f64| {
+            crate::distortion::sample_to_sensor(
+                profile,
+                p.orientation,
+                full_w,
+                full_h,
+                p.recipe.angle,
+                p.recipe.crop,
+                g.image_w,
+                g.image_h,
+                x,
+                y,
+            )
+        };
+        let (uw, uh) = if matches!(p.orientation, 5..=8) { (full_h, full_w) } else { (full_w, full_h) };
+        let aff = crate::straighten::print_map(uw, uh, p.recipe.angle, p.recipe.crop, g.image_w, g.image_h);
+        let kernel = crate::straighten::kernel_for(&aff, p.recipe.resample);
+        let (x0, y0, x1, y1) = crate::straighten::footprint_samples(&map, kernel, rect, full_w, full_h);
+        if p.recipe.sharpen.usm_amount() > 0.0 {
+            let (mx0, my0, mx1, my1) =
+                crate::straighten::footprint_samples(&map, MASK_KERNEL, rect, full_w, full_h);
+            return (x0.min(mx0), y0.min(my0), x1.max(mx1), y1.max(my1));
+        }
+        return (x0, y0, x1, y1);
+    }
     if crate::straighten::turns(p.recipe.angle) {
         // Through the turn, the box reads a tilted patch of the upright
         // negative: its footprint, with the kernel's reach.
@@ -1056,11 +1091,38 @@ pub fn loupe_source_rect(
 /// burn. The same map the pixels take, so a burn sits on the grain it
 /// was drawn on at every size and every angle.
 pub fn burn_field(r: &Recipe, full_w: usize, full_h: usize, image_w: usize, image_h: usize) -> Option<Field> {
+    burn_field_on(r, full_w, full_h, image_w, image_h, None, 1)
+}
+
+/// Burns through the print map, and through the distortion when a profile
+/// is given. Strokes stay on the upright negative.
+pub fn burn_field_on(
+    r: &Recipe,
+    full_w: usize,
+    full_h: usize,
+    image_w: usize,
+    image_h: usize,
+    profile: Option<&crate::distortion::Profile>,
+    orientation: u16,
+) -> Option<Field> {
     if r.burns.is_empty() || full_w == 0 || full_h == 0 || image_w == 0 || image_h == 0 {
         return None;
     }
     let map = crate::straighten::print_map(full_w, full_h, r.angle, r.crop, image_w, image_h);
-    Field::new(&r.burns, crate::burn::normalize(full_w, full_h).after(&map))
+    let field = Field::new(&r.burns, crate::burn::normalize(full_w, full_h).after(&map))?;
+    let Some(profile) = profile.filter(|_| crate::distortion::asked(r)) else {
+        return Some(field);
+    };
+    let profile = profile.clone();
+    let angle = r.angle;
+    let crop = r.crop;
+    let (sw, sh) = if matches!(orientation, 5..=8) { (full_h, full_w) } else { (full_w, full_h) };
+    Some(field.mapped(move |x, y| {
+        let (sx, sy) =
+            crate::distortion::print_to_sensor(&profile, orientation, sw, sh, angle, crop, image_w, image_h, x, y);
+        let (ux, uy) = crate::distortion::sensor_to_upright(&profile, orientation, sw, sh, sx, sy);
+        crate::burn::normalize(full_w, full_h).apply(ux, uy)
+    }))
 }
 
 /// One line for the log: how many, and each one's tool, stops and light.
@@ -1098,7 +1160,7 @@ pub fn sharpen_window(
     ny: f64,
     view: usize,
 ) -> crate::Result<Plane> {
-    let lay = layout(linear.full_w, linear.full_h, 1, p);
+    let lay = layout(linear.full_w, linear.full_h, p.orientation, p);
     let g = loupe_geom(&lay, p.recipe.sharpen, nx, ny, view, peak_halo_px(&p.recipe, lay.enlargement));
     render_rect(linear, mask, p, &g)
 }
@@ -1114,7 +1176,7 @@ fn render_rect(
 ) -> crate::Result<Plane> {
     let (full_w, full_h) = (linear.full_w, linear.full_h);
     let (ox, oy, sw, sh) = source_window(full_w, full_h, p.recipe.crop);
-    let lay = layout(full_w, full_h, 1, p);
+    let lay = layout(full_w, full_h, p.orientation, p);
     let tone = p.recipe.curve.compile();
     let white = tone.white();
     let mut tile = Plane::from_vec(g.tile_w, g.tile_h, vec![white; g.tile_w * g.tile_h]);
@@ -1126,10 +1188,27 @@ fn render_rect(
     // the plane window stays in upright coordinates. Without one, the
     // resize maps the crop, so its coordinate system is the window.
     let turned = crate::straighten::turns(p.recipe.angle);
-    let map =
-        crate::straighten::print_map(full_w, full_h, p.recipe.angle, p.recipe.crop, g.image_w, g.image_h);
+    let (uw, uh) = if matches!(p.orientation, 5..=8) { (full_h, full_w) } else { (full_w, full_h) };
+    let map = crate::straighten::print_map(uw, uh, p.recipe.angle, p.recipe.crop, g.image_w, g.image_h);
+    let correcting = p.distortion.as_ref().filter(|_| crate::distortion::asked(&p.recipe)).cloned();
     let resample = |src: PlaneWindow<'_>, kernel, pic| -> crate::Result<Plane> {
-        if turned {
+        if let Some(profile) = &correcting {
+            let sample = |x: f64, y: f64| {
+                crate::distortion::sample_to_sensor(
+                    profile,
+                    p.orientation,
+                    full_w,
+                    full_h,
+                    p.recipe.angle,
+                    p.recipe.crop,
+                    g.image_w,
+                    g.image_h,
+                    x,
+                    y,
+                )
+            };
+            crate::straighten::warp_samples(src, kernel, pic, &sample, true)
+        } else if turned {
             crate::straighten::warp(src, &map, kernel, pic)
         } else {
             resize_rect(window_frame(src, ox, oy, sw, sh)?, g.image_w, g.image_h, kernel, pic)
@@ -1137,11 +1216,22 @@ fn render_rect(
     };
     if g.pic_w > 0 && g.pic_h > 0 {
         let pic = PixelRect { x: g.pic_x, y: g.pic_y, w: g.pic_w, h: g.pic_h };
-        let kernel =
-            if turned { crate::straighten::kernel_for(&map, p.recipe.resample) } else { p.recipe.resample };
+        let kernel = if correcting.is_some() || turned {
+            crate::straighten::kernel_for(&map, p.recipe.resample)
+        } else {
+            p.recipe.resample
+        };
         let mut picture = resample(linear, kernel, pic)?;
         // The burns at the box's own print pixels, through the same map.
-        let field = burn_field(&p.recipe, full_w, full_h, g.image_w, g.image_h);
+        let field = burn_field_on(
+            &p.recipe,
+            if matches!(p.orientation, 5..=8) { full_h } else { full_w },
+            if matches!(p.orientation, 5..=8) { full_w } else { full_h },
+            g.image_w,
+            g.image_h,
+            correcting.as_ref(),
+            p.orientation,
+        );
         crate::tone::render_with(&mut picture, p.recipe.place, &tone, field.as_ref(), (g.pic_x, g.pic_y));
         // Only resample the mask when a USM will read it: the crop from
         // `loupe_source_rect` includes the mask kernel's taps only then, and
@@ -1274,9 +1364,41 @@ pub fn render_planes(src: &PrintSource<'_>, p: &PrintParams) -> PrintOutput {
     }
     let t = Instant::now();
     let r = &p.recipe;
+    let lay = layout(src.plane.width, src.plane.height, src.orientation, p);
+    let (tw, th) = (lay.image_w, lay.image_h);
+    let correcting = p.distortion.as_ref().filter(|_| crate::distortion::asked(r)).cloned();
+    // Distortion, orientation, straighten, crop and size in one resampling
+    // of the sensor plane. Without a correction the old path stays: upright,
+    // then the turn or the separable resize.
+    let (mut plane, mask, uw, uh) = if let Some(profile) = &correcting {
+        let (sw, sh) = (src.plane.width, src.plane.height);
+        let map_aff = crate::straighten::print_map(
+            if matches!(src.orientation, 5..=8) { sh } else { sw },
+            if matches!(src.orientation, 5..=8) { sw } else { sh },
+            r.angle,
+            r.crop,
+            tw,
+            th,
+        );
+        let kernel = crate::straighten::kernel_for(&map_aff, r.resample);
+        let orientation = src.orientation;
+        let angle = r.angle;
+        let crop = r.crop;
+        let sample = |x: f64, y: f64| {
+            crate::distortion::sample_to_sensor(profile, orientation, sw, sh, angle, crop, tw, th, x, y)
+        };
+        info!("distortion from {}: {sw}x{sh} -> {tw}x{th} in one pass ({})", profile.source.line(), kernel.name());
+        let plane = crate::straighten::warp_plane_samples(src.plane, tw, th, kernel, &sample, true);
+        let mask = if p.usm_runs(&lay) {
+            src.mask.map(|m| crate::straighten::warp_plane_samples(m, tw, th, MASK_KERNEL, &sample, true))
+        } else {
+            None
+        };
+        let (uw, uh) = if matches!(src.orientation, 5..=8) { (sh, sw) } else { (sw, sh) };
+        (plane, mask, uw, uh)
+    } else {
     // Upright first, so the fit uses the displayed aspect ratio.
     let mut plane = orient(src.plane, src.orientation);
-    let lay = layout(src.plane.width, src.plane.height, src.orientation, p);
     // The mask is taken only when a USM will read it. A native-size print
     // with an amount in the recipe leaves it, and says so.
     let mut mask: Option<Plane> = None;
@@ -1285,7 +1407,6 @@ pub fn render_planes(src: &PrintSource<'_>, p: &PrintParams) -> PrintOutput {
             mask = Some(orient(m, src.orientation));
         }
     }
-    let (tw, th) = (lay.image_w, lay.image_h);
     let (uw, uh) = (plane.width, plane.height);
     if crate::straighten::turns(r.angle) {
         // The straighten, the crop and the size in one resampling: every
@@ -1320,6 +1441,8 @@ pub fn render_planes(src: &PrintSource<'_>, p: &PrintParams) -> PrintOutput {
             }
         }
     }
+        (plane, mask, uw, uh)
+    };
 
     // Placing and the tone in one pass: stops on the linear luminance,
     // then paper or look. With burns, each print pixel is read back
@@ -1333,7 +1456,7 @@ pub fn render_planes(src: &PrintSource<'_>, p: &PrintParams) -> PrintOutput {
     // The screen may show a stroke grown as it was painted, and reads the
     // field without this. A file reads every stroke built whole.
     crate::burn::settle_for_file(&r.burns);
-    let field = burn_field(r, uw, uh, tw, th);
+    let field = burn_field_on(r, uw, uh, tw, th, correcting.as_ref(), src.orientation);
     if field.is_some() {
         info!("{}", burn_text(&r.burns));
     }
@@ -4391,5 +4514,129 @@ mod tests {
         wide.enlargement = 1.0;
         let err = strip_export_guard(&wide, &params.recipe, 1).unwrap_err();
         assert!(err.to_string().contains("one strip"), "{err}");
+    }
+
+    /// Distortion off is the old print. On, with a profile, the corners
+    /// move and a straighten still happens in the same resampling.
+    #[test]
+    fn distortion_off_keeps_the_print_and_on_reads_the_profile() {
+        let (w, h) = (48usize, 32usize);
+        let mut plane = Plane::zeros(w, h);
+        for y in 0..h {
+            for x in 0..w {
+                plane.set(x, y, 0.2 + 0.6 * x as f64 / w as f64);
+            }
+        }
+        let src = PrintSource { plane: &plane, mask: None, orientation: 1, name: "t".into(), description: None };
+        let bare = PrintParams { recipe: Recipe::on_paper(), ..Default::default() };
+        let off = render_planes(&src, &bare);
+        let profile = crate::distortion::Profile {
+            source: crate::distortion::Source::File,
+            lens: None,
+            focal_mm: None,
+            cx: w as f64 / 2.0,
+            cy: h as f64 / 2.0,
+            model: crate::distortion::Model::Poly3 { k1: -0.08 },
+        };
+        let asked_off = PrintParams { distortion: Some(profile.clone()), ..bare.clone() };
+        let still = render_planes(&src, &asked_off);
+        assert_eq!(off.plane.data, still.plane.data);
+        let mut recipe = Recipe::on_paper();
+        recipe.develop = Some(crate::recipe::Develop { distortion: true, ..Default::default() });
+        recipe.angle = 2.0;
+        let on = render_planes(&src, &PrintParams { recipe, distortion: Some(profile), ..Default::default() });
+        assert_ne!((on.plane.width, on.plane.height), (0, 0));
+        assert_ne!(on.plane.data, off.plane.data);
+    }
+
+    /// A correction that reads past the sensor fills the corner from the
+    /// edge. A straighten without a correction still leaves its own empty
+    /// samples when a map asks for them.
+    #[test]
+    fn a_correction_fills_the_corner_from_the_sensor_edge() {
+        let (w, h) = (48usize, 32usize);
+        let mut plane = Plane::zeros(w, h);
+        for y in 0..h {
+            for x in 0..w {
+                plane.set(x, y, 0.4);
+            }
+        }
+        let src = PrintSource { plane: &plane, mask: None, orientation: 1, name: "t".into(), description: None };
+        let profile = crate::distortion::Profile {
+            source: crate::distortion::Source::File,
+            lens: None,
+            focal_mm: None,
+            cx: w as f64 / 2.0,
+            cy: h as f64 / 2.0,
+            model: crate::distortion::Model::Poly3 { k1: 0.2 },
+        };
+        let mut recipe = Recipe::on_paper();
+        recipe.develop = Some(crate::recipe::Develop { distortion: true, ..Default::default() });
+        recipe.dpi = 100.0;
+        recipe.size = Some(PrintSize::Physical { width_in: w as f64 / 100.0, height_in: h as f64 / 100.0 });
+        recipe.sharpen = Sharpen::Off;
+        recipe.peak.on = false;
+        let on = render_planes(&src, &PrintParams { recipe, distortion: Some(profile), orientation: 1, ..Default::default() });
+        assert_eq!((on.plane.width, on.plane.height), (w, h));
+        let corner = on.plane.at(0, 0);
+        assert!(corner > 0.2, "corrected corner {corner}");
+    }
+
+    /// At native size the correcting loupe reads the same kernel as the
+    /// full print, so the box is the sheet.
+    #[test]
+    fn a_correcting_loupe_matches_the_native_print() {
+        let (w, h) = (48usize, 32usize);
+        let mut plane = Plane::zeros(w, h);
+        for y in 0..h {
+            for x in 0..w {
+                plane.set(x, y, 0.2 + 0.6 * ((x + y) as f64) / (w + h) as f64);
+            }
+        }
+        let src = PrintSource { plane: &plane, mask: None, orientation: 1, name: "t".into(), description: None };
+        let profile = crate::distortion::Profile {
+            source: crate::distortion::Source::File,
+            lens: None,
+            focal_mm: None,
+            cx: w as f64 / 2.0,
+            cy: h as f64 / 2.0,
+            model: crate::distortion::Model::Poly3 { k1: -0.08 },
+        };
+        let mut recipe = Recipe::on_paper();
+        recipe.develop = Some(crate::recipe::Develop { distortion: true, ..Default::default() });
+        recipe.dpi = 100.0;
+        recipe.size = Some(PrintSize::Physical { width_in: w as f64 / 100.0, height_in: h as f64 / 100.0 });
+        recipe.sharpen = Sharpen::Off;
+        recipe.peak.on = false;
+        let params = PrintParams { recipe, distortion: Some(profile), orientation: 1, ..Default::default() };
+        let full = render_planes(&src, &params);
+        let lay = layout(w, h, 1, &params);
+        assert_eq!((lay.image_w, lay.image_h), (w, h));
+        let view = 11usize;
+        let (sx, sy, ex, ey) = loupe_source_rect(w, h, &params, 0.5, 0.5, view);
+        assert!(ex > sx && ey > sy);
+        let mut lc = Plane::zeros(ex - sx, ey - sy);
+        for y in 0..lc.height {
+            for x in 0..lc.width {
+                lc.set(x, y, plane.at(sx + x, sy + y));
+            }
+        }
+        let loupe = sharpen_window(
+            PlaneWindow { plane: &lc, origin_x: sx, origin_y: sy, full_w: w, full_h: h },
+            None,
+            &params,
+            0.5,
+            0.5,
+            view,
+        )
+        .expect("loupe");
+        let g = loupe_geom(&lay, params.recipe.sharpen, 0.5, 0.5, view, 0);
+        for y in 0..loupe.height {
+            for x in 0..loupe.width {
+                let expect = full.plane.at(g.view_x + x, g.view_y + y);
+                let v = loupe.at(x, y);
+                assert!((v - expect).abs() < 1e-9, "loupe {v} print {expect} at {x},{y}");
+            }
+        }
     }
 }

@@ -459,6 +459,186 @@ fn warp_with(
     Ok(out)
 }
 
+/// Destination pixels `rect` through a map that need not be affine: every
+/// print pixel names the source sample it reads. `empty_outside` writes 0
+/// where that sample lies off the `full_w×full_h` source, instead of
+/// folding the taps onto the edge. The kernel is stretched by the local
+/// scale of the map.
+pub fn warp_samples(
+    src: PlaneWindow<'_>,
+    kernel: ResampleKernel,
+    rect: PixelRect,
+    map: &(impl Fn(f64, f64) -> (f64, f64) + Sync),
+    empty_outside: bool,
+) -> crate::Result<Plane> {
+    if rect.w == 0 || rect.h == 0 {
+        return Err(crate::Error::Invalid("warp window is empty".into()));
+    }
+    if src.full_w == 0 || src.full_h == 0 || src.plane.width == 0 || src.plane.height == 0 {
+        return Err(crate::Error::Invalid("warp of an empty plane".into()));
+    }
+    let samples = src.plane.width.checked_mul(src.plane.height).ok_or_else(|| {
+        crate::Error::Invalid(format!("plane {}×{} does not fit", src.plane.width, src.plane.height))
+    })?;
+    if src.plane.data.len() != samples {
+        return Err(crate::Error::Invalid(format!(
+            "plane is {}×{} but has {} samples",
+            src.plane.width,
+            src.plane.height,
+            src.plane.data.len()
+        )));
+    }
+    let (x0, y0, x1, y1) = footprint_samples(map, kernel, rect, src.full_w, src.full_h);
+    let held_x1 = src.origin_x.saturating_add(src.plane.width);
+    let held_y1 = src.origin_y.saturating_add(src.plane.height);
+    if x0 < src.origin_x || y0 < src.origin_y || x1 > held_x1 || y1 > held_y1 {
+        return Err(crate::Error::Invalid(format!(
+            "warp window needs source {x0},{y0}..{x1},{y1} but the plane holds {},{}..{held_x1},{held_y1}",
+            src.origin_x, src.origin_y
+        )));
+    }
+    let support = kernel.support();
+    macro_rules! sampled {
+        ($k:expr) => {
+            warp_samples_with(src, rect, map, empty_outside, &|c, len, stretch, w| {
+                axis_taps_with(c, len, support, &|x| $k.eval(x), stretch, w)
+            })
+        };
+    }
+    match kernel {
+        ResampleKernel::Lanczos3 => sampled!(ResampleKernel::Lanczos3),
+        ResampleKernel::Mitchell => sampled!(ResampleKernel::Mitchell),
+        ResampleKernel::CatmullRom => sampled!(ResampleKernel::CatmullRom),
+        ResampleKernel::BSpline => sampled!(ResampleKernel::BSpline),
+        ResampleKernel::Area => warp_samples_with(src, rect, map, empty_outside, &area_axis_taps),
+    }
+}
+
+fn warp_samples_with(
+    src: PlaneWindow<'_>,
+    rect: PixelRect,
+    map: &(impl Fn(f64, f64) -> (f64, f64) + Sync),
+    empty_outside: bool,
+    taps: &(impl Fn(f64, usize, f64, &mut Vec<f64>) -> usize + Sync),
+) -> crate::Result<Plane> {
+    let (full_w, full_h) = (src.full_w, src.full_h);
+    let (ox, oy) = (src.origin_x, src.origin_y);
+    let plane = src.plane;
+    let mut out = Plane::zeros(rect.w, rect.h);
+    out.data.par_chunks_mut(rect.w).enumerate().for_each(|(row_i, row)| {
+        let mut wx = Vec::with_capacity(8);
+        let mut wy = Vec::with_capacity(8);
+        let y = (rect.y + row_i) as f64 + 0.5;
+        for (col_i, o) in row.iter_mut().enumerate() {
+            let x = (rect.x + col_i) as f64 + 0.5;
+            let (u, v) = map(x, y);
+            if empty_outside && (u < 0.0 || v < 0.0 || u > full_w as f64 || v > full_h as f64) {
+                *o = 0.0;
+                continue;
+            }
+            let (u2, _) = map(x + 1.0, y);
+            let (_, v2) = map(x, y + 1.0);
+            let stretch_x = (u2 - u).abs().max(1.0);
+            let stretch_y = (v2 - v).abs().max(1.0);
+            let jx = taps(u - 0.5, full_w, stretch_x, &mut wx);
+            let jy = taps(v - 0.5, full_h, stretch_y, &mut wy);
+            if jx < ox || jy < oy || jx + wx.len() > ox + plane.width || jy + wy.len() > oy + plane.height {
+                *o = 0.0;
+                continue;
+            }
+            let mut acc = 0.0;
+            for (ky, wyk) in wy.iter().enumerate() {
+                let s = &plane.row(jy + ky - oy)[jx - ox..jx - ox + wx.len()];
+                let mut line = 0.0;
+                for (wxk, sk) in wx.iter().zip(s) {
+                    line += wxk * sk;
+                }
+                acc += wyk * line;
+            }
+            *o = acc;
+        }
+    });
+    Ok(out)
+}
+
+/// Source pixels a sample map reads for `rect`. The extremes of a
+/// nonlinear map need not lie at the corners, so the rim is walked.
+pub fn footprint_samples(
+    map: &(impl Fn(f64, f64) -> (f64, f64) + Sync),
+    kernel: ResampleKernel,
+    rect: PixelRect,
+    src_w: usize,
+    src_h: usize,
+) -> (usize, usize, usize, usize) {
+    if rect.w == 0 || rect.h == 0 || src_w == 0 || src_h == 0 {
+        return (0, 0, 0, 0);
+    }
+    let (mut u0, mut u1, mut v0, mut v1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+    let mut consider = |x: f64, y: f64| {
+        let (u, v) = map(x, y);
+        if u.is_finite() && v.is_finite() {
+            u0 = u0.min(u);
+            u1 = u1.max(u);
+            v0 = v0.min(v);
+            v1 = v1.max(v);
+        }
+    };
+    let x_a = rect.x as f64 + 0.5;
+    let x_b = (rect.x + rect.w) as f64 - 0.5;
+    let y_a = rect.y as f64 + 0.5;
+    let y_b = (rect.y + rect.h) as f64 - 0.5;
+    let steps_x = rect.w.clamp(1, 32);
+    let steps_y = rect.h.clamp(1, 32);
+    for i in 0..=steps_x {
+        let x = x_a + (x_b - x_a) * (i as f64) / (steps_x as f64);
+        consider(x, y_a);
+        consider(x, y_b);
+    }
+    for j in 0..=steps_y {
+        let y = y_a + (y_b - y_a) * (j as f64) / (steps_y as f64);
+        consider(x_a, y);
+        consider(x_b, y);
+    }
+    let (sx, sy) = {
+        let (u, v) = map(x_a, y_a);
+        let (u2, _) = map(x_a + 1.0, y_a);
+        let (_, v2) = map(x_a, y_a + 1.0);
+        ((u2 - u).abs().max(1.0), (v2 - v).abs().max(1.0))
+    };
+    let (support_x, support_y) = (reach(kernel, sx), reach(kernel, sy));
+    let clamp = |lo: f64, hi: f64, len: usize| {
+        let last = len as f64 - 1.0;
+        let a = (lo - 0.5 - 1.0).floor().clamp(0.0, last) as usize;
+        let b = (hi - 0.5 + 1.0).ceil().clamp(0.0, last) as usize;
+        (a, b + 1)
+    };
+    let (x0, x1) = clamp(u0 - support_x, u1 + support_x, src_w);
+    let (y0, y1) = clamp(v0 - support_y, v1 + support_y, src_h);
+    (x0, y0, x1, y1)
+}
+
+/// The whole `dst_w×dst_h` picture of `src` through a sample map.
+pub fn warp_plane_samples(
+    src: &Plane,
+    dst_w: usize,
+    dst_h: usize,
+    kernel: ResampleKernel,
+    map: &(impl Fn(f64, f64) -> (f64, f64) + Sync),
+    empty_outside: bool,
+) -> Plane {
+    if dst_w == 0 || dst_h == 0 || src.width == 0 || src.height == 0 {
+        return Plane::zeros(dst_w, dst_h);
+    }
+    warp_samples(
+        PlaneWindow::full(src),
+        kernel,
+        PixelRect { x: 0, y: 0, w: dst_w, h: dst_h },
+        map,
+        empty_outside,
+    )
+    .unwrap_or_else(|_| Plane::zeros(dst_w, dst_h))
+}
+
 /// The whole `dst_w×dst_h` picture of `src` through `map`.
 pub fn warp_plane(src: &Plane, map: &Affine, dst_w: usize, dst_h: usize, kernel: ResampleKernel) -> Plane {
     if dst_w == 0 || dst_h == 0 || src.width == 0 || src.height == 0 {

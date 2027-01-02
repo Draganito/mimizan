@@ -17,7 +17,7 @@ use mimizan_core::pipeline::{Negative, NegativeParams};
 use mimizan_core::plane::Plane;
 use mimizan_core::plate::{mix_plate, PlateParams, PlateSpace, PlateWeights};
 use mimizan_core::print::{
-    burn_field, file_sample, layout, loupe_source_rect, orient, rotated, sample_curve, sharpen_window,
+    file_sample, layout, loupe_source_rect, orient, rotated, sample_curve, sharpen_window,
     source_window, window_plane, PrintParams,
 };
 use mimizan_core::recipe::{CropRect, Develop, Recipe};
@@ -572,13 +572,15 @@ pub struct ViewParams {
     /// Three mixes instead of one: the picture is shown in colour. The
     /// histograms stay those of the monochrome mix, the plate's luminance.
     pub plate: Option<PlateView>,
+    /// Read the corrected picture. Off leaves the sensor grid.
+    pub distortion: bool,
 }
 
 /// The parts of a view the full-resolution histograms depend on (the
 /// orientation is not one of them: a histogram does not turn). The crop
 /// and the straighten are, because they choose which grains are counted;
 /// the burns, because they change what those grains print as.
-type HistKey = (Weights, Tone, f64, Option<CropRect>, f64, Vec<Stroke>);
+type HistKey = (Weights, Tone, f64, Option<CropRect>, f64, Vec<Stroke>, bool);
 
 impl ViewParams {
     /// What the screen shows this view's print values as: the plate's
@@ -589,7 +591,7 @@ impl ViewParams {
     }
 
     fn hist_key(&self) -> HistKey {
-        (self.weights, self.tone.clone(), self.place, self.crop, self.angle, self.burns.clone())
+        (self.weights, self.tone.clone(), self.place, self.crop, self.angle, self.burns.clone(), self.distortion)
     }
 }
 
@@ -598,7 +600,7 @@ impl ViewParams {
 /// frame the straighten leaves on it. Every ask of the view is in frame
 /// pixels; a frame pixel is an upright pixel when there is no turn, and a
 /// resampled one through `map` when there is.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Geometry {
     /// The sensor plane.
     sw: usize,
@@ -613,6 +615,8 @@ struct Geometry {
     fh: usize,
     /// Frame → upright, continuous coordinates; `None` without a turn.
     map: Option<Affine>,
+    /// Distortion profile on the sensor crop, when the view asks for it.
+    profile: Option<mimizan_core::distortion::Profile>,
 }
 
 impl Geometry {
@@ -622,7 +626,8 @@ impl Geometry {
         let (uw, uh) = if matches!(orientation, 5..=8) { (sh, sw) } else { (sw, sh) };
         let (fw, fh) = straighten::frame_size(uw, uh, v.angle);
         let map = straighten::turns(v.angle).then(|| straighten::frame_to_upright(uw, uh, v.angle));
-        Self { sw, sh, orientation, uw, uh, fw, fh, map }
+        let profile = v.distortion.then(|| s.negative.info.distortion.clone()).flatten();
+        Self { sw, sh, orientation, uw, uh, fw, fh, map, profile }
     }
 
     /// The crop, turned into this frame and kept inside it; the whole
@@ -656,6 +661,21 @@ impl Geometry {
     /// The sensor pixel under frame sample `(ox, oy)`.
     #[inline]
     fn sensor_px(&self, ox: usize, oy: usize) -> (usize, usize) {
+        if let Some(profile) = &self.profile {
+            let (ux, uy) = match &self.map {
+                None => (ox as f64 + 0.5, oy as f64 + 0.5),
+                Some(m) => m.apply(ox as f64 + 0.5, oy as f64 + 0.5),
+            };
+            let (sx, sy) = straighten::orient_map(self.orientation, self.sw, self.sh)
+                .inverse()
+                .unwrap_or(Affine::IDENTITY)
+                .apply(ux, uy);
+            let (sx, sy) = profile.source(sx, sy, self.sw, self.sh);
+            return (
+                (sx - 0.5).round().clamp(0.0, self.sw.saturating_sub(1) as f64) as usize,
+                (sy - 0.5).round().clamp(0.0, self.sh.saturating_sub(1) as f64) as usize,
+            );
+        }
         let (ux, uy) = self.upright_px(ox, oy);
         sensor_xy(self.orientation, self.sw, self.sh, ux, uy)
     }
@@ -665,7 +685,21 @@ impl Geometry {
     /// without a burn.
     fn field(&self, v: &ViewParams) -> Option<Field> {
         let to_upright = self.map.unwrap_or(Affine::IDENTITY);
-        Field::new(&burn::turned(&v.burns, v.rotation), burn::normalize(self.uw, self.uh).after(&to_upright))
+        let field = Field::new(&burn::turned(&v.burns, v.rotation), burn::normalize(self.uw, self.uh).after(&to_upright))?;
+        let Some(profile) = self.profile.clone() else { return Some(field) };
+        let orientation = self.orientation;
+        let (sw, sh, uw, uh) = (self.sw, self.sh, self.uw, self.uh);
+        let map = self.map.unwrap_or(Affine::IDENTITY);
+        Some(field.mapped(move |x, y| {
+            let (ux, uy) = map.apply(x, y);
+            let (sx, sy) = straighten::orient_map(orientation, sw, sh)
+                .inverse()
+                .unwrap_or(Affine::IDENTITY)
+                .apply(ux, uy);
+            let (sx, sy) = profile.source(sx, sy, sw, sh);
+            let (ux, uy) = mimizan_core::distortion::sensor_to_upright(&profile, orientation, sw, sh, sx, sy);
+            burn::normalize(uw, uh).apply(ux, uy)
+        }))
     }
 
     /// Frame pixels `rect` through the turn: the upright footprint the
@@ -678,8 +712,46 @@ impl Geometry {
         upright_of: impl Fn(DetailRect) -> Option<[Plane; N]>,
     ) -> Option<[Plane; N]> {
         let kernel = STRAIGHTEN_KERNEL;
-        let map = self.map.as_ref()?;
         let pix = PixelRect { x: rect.x, y: rect.y, w: rect.w, h: rect.h };
+        if let Some(profile) = &self.profile {
+            let orientation = self.orientation;
+            let (sw, sh) = (self.sw, self.sh);
+            let map_aff = self.map.unwrap_or(Affine::IDENTITY);
+            let sample = |x: f64, y: f64| {
+                let (ux, uy) = map_aff.apply(x, y);
+                let (sx, sy) = straighten::orient_map(orientation, sw, sh)
+                    .inverse()
+                    .unwrap_or(Affine::IDENTITY)
+                    .apply(ux, uy);
+                if sx < 0.0 || sy < 0.0 || sx > sw as f64 || sy > sh as f64 {
+                    return (sx, sy);
+                }
+                let (sx, sy) = profile.source(sx, sy, sw, sh);
+                (sx.clamp(0.0, sw as f64), sy.clamp(0.0, sh as f64))
+            };
+            let (x0, y0, x1, y1) = straighten::footprint_samples(&sample, kernel, pix, sw, sh);
+            if x1 <= x0 || y1 <= y0 {
+                return None;
+            }
+            let sensor = DetailRect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+            // `upright_of` returns upright planes; ask it for the sensor
+            // window and let it orient. The warp then reads sensor
+            // coordinates, so the window is mixed without orientation.
+            let planes = upright_of(sensor)?;
+            let mut out = Vec::with_capacity(N);
+            for plane in &planes {
+                let window = PlaneWindow { plane, origin_x: x0, origin_y: y0, full_w: sw, full_h: sh };
+                match straighten::warp_samples(window, kernel, pix, &sample, true) {
+                    Ok(p) => out.push(p),
+                    Err(e) => {
+                        tracing::error!("{e}");
+                        return None;
+                    }
+                }
+            }
+            return out.try_into().ok();
+        }
+        let map = self.map.as_ref()?;
         let (x0, y0, x1, y1) = straighten::footprint(map, kernel, pix, self.uw, self.uh);
         if x1 <= x0 || y1 <= y0 {
             return None;
@@ -925,9 +997,33 @@ enum BurnMap {
     /// centred at `i + ½`) to the normalised file-upright negative, the
     /// strokes turned with the picture.
     View { to_norm: Affine, rotation: u8 },
+    /// A tile of the corrected file: frame pixels through straighten,
+    /// orientation and the distortion onto the upright negative.
+    ViewCorrected {
+        rotation: u8,
+        profile: mimizan_core::distortion::Profile,
+        orientation: u16,
+        sw: usize,
+        sh: usize,
+        uw: usize,
+        uh: usize,
+        map: Affine,
+        x: usize,
+        y: usize,
+        step: usize,
+    },
     /// A tile of the print: the recipe's strokes through the print's own
     /// map, at this tile's offset.
-    Print { full_w: usize, full_h: usize, image_w: usize, image_h: usize, x: usize, y: usize },
+    Print {
+        full_w: usize,
+        full_h: usize,
+        image_w: usize,
+        image_h: usize,
+        x: usize,
+        y: usize,
+        distortion: Option<mimizan_core::distortion::Profile>,
+        orientation: u16,
+    },
 }
 
 impl LinearTile {
@@ -935,8 +1031,36 @@ impl LinearTile {
     fn field(&self, v: &ViewParams, recipe: Option<&Recipe>) -> Option<Field> {
         match &self.burns {
             BurnMap::View { to_norm, rotation } => Field::new(&burn::turned(&v.burns, *rotation), *to_norm),
-            BurnMap::Print { full_w, full_h, image_w, image_h, x, y } => {
-                burn_field(recipe?, *full_w, *full_h, *image_w, *image_h).map(|f| f.shifted(*x, *y))
+            BurnMap::ViewCorrected { rotation, profile, orientation, sw, sh, uw, uh, map, x, y, step } => {
+                let field = Field::new(&burn::turned(&v.burns, *rotation), burn::normalize(*uw, *uh))?;
+                let profile = profile.clone();
+                let (orientation, sw, sh, uw, uh) = (*orientation, *sw, *sh, *uw, *uh);
+                let map = *map;
+                let (x, y, step) = (*x, *y, *step);
+                Some(field.mapped(move |px, py| {
+                    let fx = x as f64 + px * step as f64 + 0.5 * step as f64;
+                    let fy = y as f64 + py * step as f64 + 0.5 * step as f64;
+                    let (ux, uy) = map.apply(fx, fy);
+                    let (sx, sy) = straighten::orient_map(orientation, sw, sh)
+                        .inverse()
+                        .unwrap_or(Affine::IDENTITY)
+                        .apply(ux, uy);
+                    let (sx, sy) = profile.source(sx, sy, sw, sh);
+                    let (ux, uy) = mimizan_core::distortion::sensor_to_upright(&profile, orientation, sw, sh, sx, sy);
+                    burn::normalize(uw, uh).apply(ux, uy)
+                }))
+            }
+            BurnMap::Print { full_w, full_h, image_w, image_h, x, y, distortion, orientation } => {
+                mimizan_core::print::burn_field_on(
+                    recipe?,
+                    *full_w,
+                    *full_h,
+                    *image_w,
+                    *image_h,
+                    distortion.as_ref(),
+                    *orientation,
+                )
+                .map(|f| f.shifted(*x, *y))
             }
         }
     }
@@ -973,7 +1097,9 @@ pub(crate) enum Repaint {
 /// print recipe's own list.
 pub(crate) fn field_strokes(t: &LinearTile, v: &ViewParams, recipe: Option<&Recipe>) -> Vec<Stroke> {
     match &t.burns {
-        BurnMap::View { rotation, .. } => burn::turned(&v.burns, *rotation),
+        BurnMap::View { rotation, .. } | BurnMap::ViewCorrected { rotation, .. } => {
+            burn::turned(&v.burns, *rotation)
+        }
         BurnMap::Print { .. } => recipe.map(|r| r.burns.clone()).unwrap_or_default(),
     }
 }
@@ -1193,12 +1319,29 @@ pub fn render_detail_linear(s: &Session, v: &ViewParams, ask: DetailAsk) -> Opti
         tx: x as f64 + 0.5 - 0.5 * step as f64,
         ty: y as f64 + 0.5 - 0.5 * step as f64,
     };
-    let to_norm = burn::normalize(g.uw, g.uh).after(&to_upright).after(&to_frame);
+    let burns = if let Some(profile) = g.profile.clone() {
+        BurnMap::ViewCorrected {
+            rotation: v.rotation,
+            profile,
+            orientation: g.orientation,
+            sw: g.sw,
+            sh: g.sh,
+            uw: g.uw,
+            uh: g.uh,
+            map: to_upright,
+            x,
+            y,
+            step,
+        }
+    } else {
+        let to_norm = burn::normalize(g.uw, g.uh).after(&to_upright).after(&to_frame);
+        BurnMap::View { to_norm, rotation: v.rotation }
+    };
     Some(LinearTile {
         ask: DetailAsk { x: x.saturating_sub(origin.0), y: y.saturating_sub(origin.1), w, h, step },
         gray,
         rgb,
-        burns: BurnMap::View { to_norm, rotation: v.rotation },
+        burns,
     })
 }
 
@@ -1213,6 +1356,10 @@ fn mixed_linear(
     step: usize,
 ) -> Option<Plane> {
     if step == 1 {
+        if g.profile.is_some() {
+            let [plane] = g.warped(rect, |sensor| Some([mixed_sensor(sep, weights, sensor)?]))?;
+            return Some(plane);
+        }
         if g.map.is_some() {
             let [plane] =
                 g.warped(rect, |sensor| Some([mixed_upright(sep, weights, sensor, g.orientation)?]))?;
@@ -1234,6 +1381,9 @@ fn plate_linear(
     step: usize,
 ) -> Option<[Plane; 3]> {
     if step == 1 {
+        if g.profile.is_some() {
+            return g.warped(rect, |sensor| plate_sensor(sep, w, sensor));
+        }
         if g.map.is_some() {
             return g.warped(rect, |sensor| plate_upright(sep, w, sensor, g.orientation));
         }
@@ -1259,6 +1409,10 @@ fn plate_linear(
 fn measured_linear(s: &Session, g: &Geometry, rect: DetailRect, step: usize) -> Option<Plane> {
     let n = &s.negative;
     if step == 1 {
+        if g.profile.is_some() {
+            let [plane] = g.warped(rect, |sensor| Some([crop(&n.plane, sensor)?]))?;
+            return Some(plane);
+        }
         if g.map.is_some() {
             let [plane] = g.warped(rect, |sensor| Some([orient(&crop(&n.plane, sensor)?, g.orientation)]))?;
             return Some(plane);
@@ -1418,6 +1572,23 @@ fn crop_separation(sep: &Separation, src: DetailRect) -> Option<Separation> {
 
 fn mixed_upright(sep: &Separation, weights: &Weights, src: DetailRect, orientation: u16) -> Option<Plane> {
     Some(orient(&mix(&crop_separation(sep, src)?, weights), orientation))
+}
+
+fn inverse_orientation(orientation: u16) -> u16 {
+    match orientation {
+        6 => 8,
+        8 => 6,
+        other => other,
+    }
+}
+
+fn mixed_sensor(sep: &Separation, weights: &Weights, src: DetailRect) -> Option<Plane> {
+    Some(mix(&crop_separation(sep, src)?, weights))
+}
+
+fn plate_sensor(sep: &Separation, w: &PlateWeights, src: DetailRect) -> Option<[Plane; 3]> {
+    let small = crop_separation(sep, src)?;
+    Some(mix_plate(&small, w))
 }
 
 /// The three plates of a window, upright, by output channel R, G, B.
@@ -1626,6 +1797,68 @@ pub fn render_print_linear(
         h: rect.h.min(lay.image_h - rect.y).max(1),
     };
     let pix = PixelRect { x: rect.x, y: rect.y, w: rect.w, h: rect.h };
+    let correcting = v.distortion.then(|| s.negative.info.distortion.clone()).flatten();
+    if let Some(profile) = correcting {
+        let map = straighten::print_map(full_w, full_h, recipe.angle, recipe.crop, lay.image_w, lay.image_h);
+        let kernel = straighten::kernel_for(&map, recipe.resample);
+        let sample = |x: f64, y: f64| {
+            mimizan_core::distortion::sample_to_sensor(
+                &profile,
+                orientation,
+                sensor_w,
+                sensor_h,
+                recipe.angle,
+                recipe.crop,
+                lay.image_w,
+                lay.image_h,
+                x,
+                y,
+            )
+        };
+        let (x0, y0, x1, y1) = straighten::footprint_samples(&sample, kernel, pix, sensor_w, sensor_h);
+        if x1 <= x0 || y1 <= y0 {
+            return None;
+        }
+        let sensor = DetailRect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+        let mixed = if s.is_mono() {
+            crop(&s.negative.plane, sensor)?
+        } else {
+            mixed_sensor(s.separation()?, &v.weights, sensor)?
+        };
+        let enlarge = |plane: &Plane| {
+            let window = PlaneWindow { plane, origin_x: x0, origin_y: y0, full_w: sensor_w, full_h: sensor_h };
+            match straighten::warp_samples(window, kernel, pix, &sample, true) {
+                Ok(p) => Some(p),
+                Err(e) => {
+                    tracing::error!("{e}");
+                    None
+                }
+            }
+        };
+        let gray = enlarge(&mixed)?;
+        let rgb = match v.plate.filter(|_| !s.is_mono()) {
+            Some(plate) => {
+                let planes = plate_sensor(s.separation()?, &plate.weights, sensor)?;
+                Some([enlarge(&planes[0])?, enlarge(&planes[1])?, enlarge(&planes[2])?])
+            }
+            None => None,
+        };
+        return Some(LinearTile {
+            ask: DetailAsk::pixels(rect),
+            gray,
+            rgb,
+            burns: BurnMap::Print {
+                full_w,
+                full_h,
+                image_w: lay.image_w,
+                image_h: lay.image_h,
+                x: rect.x,
+                y: rect.y,
+                distortion: Some(profile),
+                orientation,
+            },
+        });
+    }
     // Through a turn the tile is warped from its upright footprint, as
     // the export is; without one the crop window is resized, as before.
     let turned = straighten::turns(recipe.angle);
@@ -1679,6 +1912,8 @@ pub fn render_print_linear(
             image_h: lay.image_h,
             x: rect.x,
             y: rect.y,
+            distortion: None,
+            orientation: 1,
         },
     })
 }
@@ -1835,34 +2070,67 @@ pub fn render_sharpen_loupe(
     view: usize,
 ) -> SharpenLoupe {
     let view = view.clamp(1, 4096);
-    let params = PrintParams { recipe: recipe.clone(), ..PrintParams::default() };
+    let correcting = mimizan_core::distortion::asked(recipe)
+        .then(|| s.negative.info.distortion.clone())
+        .flatten();
+    let params = PrintParams {
+        recipe: recipe.clone(),
+        distortion: correcting.clone(),
+        orientation: if correcting.is_some() { orientation } else { 1 },
+        ..PrintParams::default()
+    };
     let (sensor_w, sensor_h) = s.size();
-    let (full_w, full_h) =
-        if matches!(orientation, 5..=8) { (sensor_h, sensor_w) } else { (sensor_w, sensor_h) };
+    let (full_w, full_h) = if correcting.is_some() {
+        (sensor_w, sensor_h)
+    } else if matches!(orientation, 5..=8) {
+        (sensor_h, sensor_w)
+    } else {
+        (sensor_w, sensor_h)
+    };
     let (sx, sy, ex, ey) = loupe_source_rect(full_w, full_h, &params, nx, ny, view);
     // USM is the only step that reads the mask, and only then is the crop
     // wide enough for the mask's own resample (`MASK_KERNEL`).
     let want_mask = recipe.sharpen.usm_amount() > 0.0;
     let plate = plate.filter(|_| !s.is_mono());
     let (linear, plates, mask) = if ex > sx && ey > sy {
-        let upright_rect = DetailRect { x: sx, y: sy, w: ex - sx, h: ey - sy };
-        let sensor = source_rect(orientation, sensor_w, sensor_h, upright_rect);
-        let Some(mixed) = measured_window(s, weights, sensor, orientation) else {
+        let window = DetailRect { x: sx, y: sy, w: ex - sx, h: ey - sy };
+        let sensor = if correcting.is_some() {
+            window
+        } else {
+            source_rect(orientation, sensor_w, sensor_h, window)
+        };
+        let Some(mixed) = (if correcting.is_some() {
+            if s.is_mono() {
+                crop(&s.negative.plane, sensor)
+            } else {
+                s.separation().and_then(|sep| mixed_sensor(sep, weights, sensor))
+            }
+        } else {
+            measured_window(s, weights, sensor, orientation)
+        }) else {
             return SharpenLoupe::empty();
         };
         let plates = match plate {
             Some(p) => {
-                match s.separation().and_then(|sep| plate_upright(sep, &p.weights, sensor, orientation)) {
+                let got = if correcting.is_some() {
+                    s.separation().and_then(|sep| plate_sensor(sep, &p.weights, sensor))
+                } else {
+                    s.separation().and_then(|sep| plate_upright(sep, &p.weights, sensor, orientation))
+                };
+                match got {
                     Some(planes) => Some(planes),
                     None => return SharpenLoupe::empty(),
                 }
             }
             None => None,
         };
-        let mask = want_mask
-            .then(|| mask_window(&s.negative, sensor_w, sensor_h, sensor))
-            .flatten()
-            .map(|m| orient(&m, orientation));
+        let mask = want_mask.then(|| mask_window(&s.negative, sensor_w, sensor_h, sensor)).flatten().map(|m| {
+            if correcting.is_some() {
+                m
+            } else {
+                orient(&m, orientation)
+            }
+        });
         (mixed, plates, mask)
     } else {
         (Plane::zeros(1, 1), None, None)
@@ -2482,7 +2750,7 @@ impl Histogram {
         range: f64,
         table: &ToneTable,
         place: f64,
-        window: Option<HistWindow>,
+        window: Option<&HistWindow>,
         field: Option<&Field>,
     ) -> (Self, Self) {
         let k1 = w.g - w.r - w.b;
@@ -2501,7 +2769,7 @@ impl Histogram {
         range: f64,
         table: &ToneTable,
         place: f64,
-        window: Option<HistWindow>,
+        window: Option<&HistWindow>,
         field: Option<&Field>,
     ) -> (Self, Self) {
         Self::count(plane.width, plane.height, range, window, table, place, field, |y| {
@@ -2522,7 +2790,7 @@ impl Histogram {
         width: usize,
         table: &ToneTable,
         place: f64,
-        window: Option<HistWindow>,
+        window: Option<&HistWindow>,
         field: Option<&Field>,
     ) -> (Self, Self) {
         let height = codes.len().checked_div(width).unwrap_or(0);
@@ -2550,7 +2818,7 @@ impl Histogram {
         codes: &[u16],
         range: f64,
         width: usize,
-        window: Option<HistWindow>,
+        window: Option<&HistWindow>,
         table: &ToneTable,
         place: f64,
         field: Option<&Field>,
@@ -2566,7 +2834,7 @@ impl Histogram {
         if let Some(field) = field {
             let height = codes.len().checked_div(width).unwrap_or(0);
             let (x0, y0, x1, y1) = hist_bounds(width, height, window);
-            let quad = window.filter(|w| w.quad.is_some());
+            let quad = window.filter(|w| w.asks_pixel());
             let area: usize =
                 (y0..y1).into_par_iter().map(|y| FieldRow::new(Some(field), y, x0, x1).span.len()).sum();
             let k = (area.div_ceil(BURN_WALK_BUDGET) as f64).sqrt().ceil().max(1.0) as usize;
@@ -2685,14 +2953,14 @@ impl Histogram {
         width: usize,
         height: usize,
         range: f64,
-        window: Option<HistWindow>,
+        window: Option<&HistWindow>,
         table: &ToneTable,
         place: f64,
         field: Option<&Field>,
         row: impl Fn(usize) -> R + Sync,
     ) -> (Self, Self) {
         let (x0, y0, x1, y1) = hist_bounds(width, height, window);
-        let quad = window.filter(|w| w.quad.is_some());
+        let quad = window.filter(|w| w.asks_pixel());
         let lut_neg = neg_lut();
         let global = table.gain(place);
         let parts: Vec<Counts> = (y0..y1)
@@ -2813,6 +3081,9 @@ pub fn rgb_histograms(rgb: &[u8]) -> [[u32; 256]; 3] {
 /// and the placing are one map per code, so they rebin the tally, 65536
 /// steps for 24 million pixels; only the pixels a stroke reaches are
 /// walked, at their own times.
+/// Crop, straighten and distortion: what the tally of the codes depends on.
+type TallyKey = (Option<CropRect>, f64, bool);
+
 pub struct HistCache {
     session: Option<u64>,
     weights: Option<Weights>,
@@ -2821,9 +3092,9 @@ pub struct HistCache {
     /// nothing in the mix stands above 1.
     range: f64,
     width: usize,
-    /// The window's codes counted, by crop and angle (the weights through
-    /// the codes), and the pixels in it.
-    tally: Option<((Option<CropRect>, f64), Tally)>,
+    /// The window's codes counted, by crop, angle and distortion (the
+    /// weights through the codes), and the pixels in it.
+    tally: Option<(TallyKey, Tally)>,
     hist_key: Option<HistKey>,
     hists: (Histogram, Histogram),
 }
@@ -2858,10 +3129,10 @@ impl Tally {
     /// The codes of the window counted: the rows in a few contiguous
     /// blocks, one bin array each, merged at the end. (A bin array per
     /// rayon split would be hundreds of 256 KB arrays to add up.)
-    fn of(codes: &[u16], width: usize, window: Option<HistWindow>) -> Self {
+    fn of(codes: &[u16], width: usize, window: Option<&HistWindow>) -> Self {
         let height = codes.len().checked_div(width).unwrap_or(0);
         let (x0, y0, x1, y1) = hist_bounds(width, height, window);
-        let quad = window.filter(|w| w.quad.is_some());
+        let quad = window.filter(|w| w.asks_pixel());
         let rows = y1 - y0;
         let blocks = rayon::current_num_threads().clamp(1, 64).min(rows.max(1));
         let per_block = rows.div_ceil(blocks).max(1);
@@ -2895,9 +3166,10 @@ impl Tally {
 }
 
 /// The rectangle of rows and columns a window counts, clamped to the plane.
-fn hist_bounds(width: usize, height: usize, window: Option<HistWindow>) -> (usize, usize, usize, usize) {
+fn hist_bounds(width: usize, height: usize, window: Option<&HistWindow>) -> (usize, usize, usize, usize) {
     match window {
         Some(HistWindow { x, y, w, h, .. }) => {
+            let (x, y, w, h) = (*x, *y, *w, *h);
             let x0 = x.min(width);
             let y0 = y.min(height);
             (x0, y0, x.saturating_add(w).min(width).max(x0), y.saturating_add(h).min(height).max(y0))
@@ -2906,9 +3178,9 @@ fn hist_bounds(width: usize, height: usize, window: Option<HistWindow>) -> (usiz
     }
 }
 
-/// The sensor pixels a histogram counts: a rectangle, and with a turn the
-/// tilted window inside it, tested pixel by pixel through `quad`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// The sensor pixels a histogram counts: a rectangle, and with a turn or
+/// a distortion the window inside it, tested pixel by pixel.
+#[derive(Clone, Debug, PartialEq)]
 pub struct HistWindow {
     pub x: usize,
     pub y: usize,
@@ -2917,12 +3189,37 @@ pub struct HistWindow {
     /// Sensor → frame, and the window on the frame `(x0, y0, x1, y1)`,
     /// half-open, continuous. `None` counts the whole rectangle.
     pub quad: Option<(Affine, [f64; 4])>,
+    /// Distortion: sensor → corrected frame, then the same window.
+    correct: Option<CorrectHold>,
+}
+
+/// Where a corrected sensor pixel lands on the frame.
+#[derive(Clone, Debug, PartialEq)]
+struct CorrectHold {
+    profile: mimizan_core::distortion::Profile,
+    orientation: u16,
+    sw: usize,
+    sh: usize,
+    /// Upright → frame; identity without a turn.
+    to_frame: Affine,
+    quad: [f64; 4],
 }
 
 impl HistWindow {
+    fn asks_pixel(&self) -> bool {
+        self.quad.is_some() || self.correct.is_some()
+    }
+
     /// Is sensor pixel `(x, y)` counted?
     #[inline]
     fn holds(&self, x: usize, y: usize) -> bool {
+        if let Some(c) = &self.correct {
+            let (cx, cy) = c.profile.corrected(x as f64 + 0.5, y as f64 + 0.5, c.sw, c.sh);
+            let (ux, uy) = straighten::orient_map(c.orientation, c.sw, c.sh).apply(cx, cy);
+            let (fx, fy) = c.to_frame.apply(ux, uy);
+            let [x0, y0, x1, y1] = c.quad;
+            return fx >= x0 && fx < x1 && fy >= y0 && fy < y1;
+        }
         match &self.quad {
             None => true,
             Some((m, [x0, y0, x1, y1])) => {
@@ -2950,15 +3247,19 @@ fn hist_window(s: &Session, v: &ViewParams) -> Option<HistWindow> {
     let (fw, fh) = s.frame_size(v.angle);
     let (sw, sh) = s.size();
     let o = s.negative.orientation;
+    let profile = v.distortion.then(|| s.negative.info.distortion.clone()).flatten();
     let c = match v.crop {
         Some(c) => c.sanitized(fw as u32, fh as u32),
         None if straighten::turns(v.angle) => CropRect { x: 0, y: 0, w: fw as u32, h: fh as u32 },
         None => return None,
     };
     let frame_rect = DetailRect { x: c.x as usize, y: c.y as usize, w: c.w as usize, h: c.h as usize };
+    if let Some(profile) = profile {
+        return hist_window_corrected(profile, o, sw, sh, uw, uh, v.angle, c, frame_rect);
+    }
     if !straighten::turns(v.angle) {
         let r = source_rect(o, sw, sh, frame_rect);
-        return Some(HistWindow { x: r.x, y: r.y, w: r.w, h: r.h, quad: None });
+        return Some(HistWindow { x: r.x, y: r.y, w: r.w, h: r.h, quad: None, correct: None });
     }
     // The window's footprint upright (its corners through the turn), then
     // the sensor rectangle around that; inside it, every pixel is asked.
@@ -2971,7 +3272,51 @@ fn hist_window(s: &Session, v: &ViewParams) -> Option<HistWindow> {
     let r = source_rect(o, sw, sh, DetailRect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
     let to_frame = to_upright.inverse()?.after(&straighten::orient_map(o, sw, sh));
     let quad = [c.x as f64, c.y as f64, (c.x + c.w) as f64, (c.y + c.h) as f64];
-    Some(HistWindow { x: r.x, y: r.y, w: r.w, h: r.h, quad: Some((to_frame, quad)) })
+    Some(HistWindow { x: r.x, y: r.y, w: r.w, h: r.h, quad: Some((to_frame, quad)), correct: None })
+}
+
+/// The crop of the corrected picture, in sensor pixels. Each grain is
+/// asked whether its corrected place falls in the window.
+#[allow(clippy::too_many_arguments)]
+fn hist_window_corrected(
+    profile: mimizan_core::distortion::Profile,
+    orientation: u16,
+    sw: usize,
+    sh: usize,
+    uw: usize,
+    uh: usize,
+    angle: f64,
+    crop: CropRect,
+    frame_rect: DetailRect,
+) -> Option<HistWindow> {
+    let to_upright = if straighten::turns(angle) {
+        straighten::frame_to_upright(uw, uh, angle)
+    } else {
+        Affine::IDENTITY
+    };
+    let pix = PixelRect { x: frame_rect.x, y: frame_rect.y, w: frame_rect.w, h: frame_rect.h };
+    let sample = |x: f64, y: f64| {
+        let (ux, uy) = to_upright.apply(x, y);
+        let (sx, sy) = straighten::orient_map(orientation, sw, sh)
+            .inverse()
+            .unwrap_or(Affine::IDENTITY)
+            .apply(ux, uy);
+        profile.source(sx, sy, sw, sh)
+    };
+    let (x0, y0, x1, y1) = straighten::footprint_samples(&sample, ResampleKernel::Area, pix, sw, sh);
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    let to_frame = to_upright.inverse().unwrap_or(Affine::IDENTITY);
+    let quad = [crop.x as f64, crop.y as f64, (crop.x + crop.w) as f64, (crop.y + crop.h) as f64];
+    Some(HistWindow {
+        x: x0,
+        y: y0,
+        w: x1 - x0,
+        h: y1 - y0,
+        quad: None,
+        correct: Some(CorrectHold { profile, orientation, sw, sh, to_frame, quad }),
+    })
 }
 
 /// The view's burns over the sensor's pixels, for the histogram: the
@@ -3052,9 +3397,9 @@ impl HistCache {
             self.ensure(s, &v.weights);
             let window = hist_window(s, v);
             let field = hist_field(s, v);
-            let tally_key = (v.crop, v.angle);
+            let tally_key = (v.crop, v.angle, v.distortion);
             if self.tally.as_ref().is_none_or(|(k, _)| *k != tally_key) {
-                self.tally = Some((tally_key, Tally::of(&self.codes, self.width, window)));
+                self.tally = Some((tally_key, Tally::of(&self.codes, self.width, window.as_ref())));
             }
             let (_, tally) = self.tally.as_ref().unwrap();
             self.hists = if self.codes.is_empty() {
@@ -3065,7 +3410,7 @@ impl HistCache {
                     &self.codes,
                     self.range,
                     self.width,
-                    window,
+                    window.as_ref(),
                     table,
                     v.place,
                     field.as_ref(),
@@ -3107,7 +3452,7 @@ pub struct PreviewStages {
 }
 
 /// What the geometry of the preview depends on.
-type ShownKey = (u64, u8, f64, Option<CropRect>);
+type ShownKey = (u64, u8, f64, Option<CropRect>, bool);
 
 /// The small planes as shown: turned, straightened, cut to the crop.
 struct Shown {
@@ -3120,7 +3465,7 @@ struct Shown {
 
 impl PreviewStages {
     fn key(s: &Session, v: &ViewParams) -> ShownKey {
-        (s.id, v.rotation, v.angle, v.crop)
+        (s.id, v.rotation, v.angle, v.crop, v.distortion)
     }
 
     /// Turn, straighten, then cut the window, on a small plane. The turn
@@ -3128,10 +3473,46 @@ impl PreviewStages {
     /// exact warp's time; the difference is below a 16-bit step), the 1:1
     /// tiles and the exports evaluate it.
     fn show(s: &Session, v: &ViewParams, plane: &Plane) -> (Plane, (usize, usize), CropRect) {
-        let turned = orient(plane, rotated(1, v.rotation));
-        let turned = match phased() {
-            Some(k) => straighten::straighten_phased(&turned, v.angle, k),
-            None => straighten::straighten(&turned, v.angle, STRAIGHTEN_KERNEL),
+        let turned = if v.distortion {
+            if let Some(profile) = &s.negative.info.distortion {
+                // The preview plane is already file-upright. Distortion
+                // lives on the sensor, so the plane goes back there first.
+                let sensor = orient(plane, inverse_orientation(s.negative.orientation));
+                let orientation = rotated(s.negative.orientation, v.rotation);
+                let (sw, sh) = (sensor.width, sensor.height);
+                let (uw, uh) = if matches!(orientation, 5..=8) { (sh, sw) } else { (sw, sh) };
+                let (fw, fh) = straighten::frame_size(uw, uh, v.angle);
+                let mut scaled = profile.clone();
+                scaled.cx *= sw as f64 / s.width.max(1) as f64;
+                scaled.cy *= sh as f64 / s.height.max(1) as f64;
+                let sample = |x: f64, y: f64| {
+                    mimizan_core::distortion::sample_to_sensor(
+                        &scaled,
+                        orientation,
+                        sw,
+                        sh,
+                        v.angle,
+                        None,
+                        fw,
+                        fh,
+                        x,
+                        y,
+                    )
+                };
+                straighten::warp_plane_samples(&sensor, fw, fh, STRAIGHTEN_KERNEL, &sample, true)
+            } else {
+                let turned = orient(plane, rotated(1, v.rotation));
+                match phased() {
+                    Some(k) => straighten::straighten_phased(&turned, v.angle, k),
+                    None => straighten::straighten(&turned, v.angle, STRAIGHTEN_KERNEL),
+                }
+            }
+        } else {
+            let turned = orient(plane, rotated(1, v.rotation));
+            match phased() {
+                Some(k) => straighten::straighten_phased(&turned, v.angle, k),
+                None => straighten::straighten(&turned, v.angle, STRAIGHTEN_KERNEL),
+            }
         };
         let small = (turned.width, turned.height);
         match v.crop {
@@ -3499,7 +3880,7 @@ mod tests {
         );
         for orientation in [1u16, 3, 6] {
             let (uw, uh) = if matches!(orientation, 5..=8) { (h, w) } else { (w, h) };
-            let g = Geometry { sw: w, sh: h, orientation, uw, uh, fw: uw, fh: uh, map: None };
+            let g = Geometry { sw: w, sh: h, orientation, uw, uh, fw: uw, fh: uh, map: None, profile: None };
             let full = DetailRect { x: 0, y: 0, w: uw, h: uh };
             let fine = plate_linear(&sep, &weights, &g, full, 1).unwrap();
             let step = 2;
@@ -3888,6 +4269,7 @@ mod histogram_tests {
             burns: Vec::new(),
             burn_live: false,
             plate: None,
+            distortion: false,
         };
         let detail =
             render_detail(&session, &view, DetailAsk::pixels(DetailRect { x: 0, y: 0, w, h }), &table)
@@ -4012,6 +4394,7 @@ mod histogram_tests {
             burns: Vec::new(),
             burn_live: false,
             plate: None,
+            distortion: false,
         };
         let detail =
             render_detail(&session, &view, DetailAsk::pixels(DetailRect { x: 0, y: 0, w, h }), &table)
@@ -4094,6 +4477,7 @@ mod histogram_tests {
             burns: Vec::new(),
             burn_live: false,
             plate: None,
+            distortion: false,
         };
         // An ellipse a quarter of the long side right of the centre, a tenth
         // of it in radius, two stops, a hard edge: its centre is pixel
@@ -4181,7 +4565,14 @@ mod histogram_tests {
         let (w, h) = (sep.lum.width, sep.lum.height);
         let to_frame = Affine { a: 0.98, b: 0.2, c: -0.2, d: 0.98, tx: 3.0, ty: -2.0 };
         let window =
-            Some(HistWindow { x: 4, y: 3, w: 50, h: 30, quad: Some((to_frame, [5.0, 2.0, 50.0, 31.0])) });
+            Some(HistWindow {
+                x: 4,
+                y: 3,
+                w: 50,
+                h: 30,
+                quad: Some((to_frame, [5.0, 2.0, 50.0, 31.0])),
+                correct: None,
+            });
         let stroke = Stroke::Hand {
             tip: Tip { rx: 0.12, ry: 0.08, angle: 20.0, feather: 0.03 },
             stops: 1.5,
@@ -4189,10 +4580,10 @@ mod histogram_tests {
             points: vec![[-0.1, 0.0], [0.1, 0.05]],
         };
         let field = Field::new(std::slice::from_ref(&stroke), burn::normalize(w, h)).unwrap();
-        for (window, field) in [(None, None), (window, None), (window, Some(&field)), (None, Some(&field))] {
-            let tally = Tally::of(&codes, w, window);
-            let (n1, v1) = Histogram::of_separation(&sep, &wts, 1.0, &table, 0.0, window, field);
-            let (n2, v2) = Histogram::of_tally(&tally, &codes, 1.0, w, window, &table, 0.0, field);
+        for (window, field) in [(None, None), (window.clone(), None), (window, Some(&field)), (None, Some(&field))] {
+            let tally = Tally::of(&codes, w, window.as_ref());
+            let (n1, v1) = Histogram::of_separation(&sep, &wts, 1.0, &table, 0.0, window.as_ref(), field);
+            let (n2, v2) = Histogram::of_tally(&tally, &codes, 1.0, w, window.as_ref(), &table, 0.0, field);
             assert_eq!(n1, n2);
             assert!(v1.total > 0);
             if field.is_none() {
@@ -4338,6 +4729,7 @@ mod histogram_tests {
             burns: Vec::new(),
             burn_live: false,
             plate: None,
+            distortion: false,
         };
         let plate =
             PlateView { weights: PlateWeights::channels(), space: PlateSpace::Srgb, lamps: [0.0, 0.3, 0.0] };
@@ -4495,6 +4887,7 @@ mod histogram_tests {
             burns: Vec::new(),
             burn_live: false,
             plate: Some(plate),
+            distortion: false,
         };
         let grey_in_colour = |gray: &[u8], rgb: &[u8]| {
             assert_eq!(rgb.len(), gray.len() * 3);
@@ -4676,6 +5069,7 @@ mod histogram_tests {
                 burns: burns.clone(),
                 burn_live: false,
                 plate: None,
+            distortion: false,
             };
             // The file, as the export worker makes it.
             let mixed = mix(session.separation().unwrap(), &weights);
@@ -4868,6 +5262,7 @@ mod histogram_tests {
                 burns: burns.clone(),
                 burn_live: false,
                 plate: None,
+            distortion: false,
             };
             let print = PrintParams { recipe: recipe.clone(), ..PrintParams::default() };
             let lay = layout(w, h, 1, &print);
@@ -5087,6 +5482,7 @@ mod histogram_tests {
                 space: PlateSpace::Srgb,
                 lamps: [0.; 3],
             }),
+            distortion: false,
         };
         let mut stages = PreviewStages::default();
         let mut tones = ToneHold::default();
@@ -5330,6 +5726,7 @@ mod histogram_tests {
                 burns: burns.clone(),
                 burn_live: false,
                 plate: Some(plate(space)),
+            distortion: false,
             };
             let (adobe, srgb) = (view(PlateSpace::AdobeRgb), view(PlateSpace::Srgb));
             assert!(adobe.screen(&session).is_print());
@@ -5459,6 +5856,7 @@ mod histogram_tests {
                     burns: burns.clone(),
                     burn_live: false,
                     plate: Some(plate),
+            distortion: false,
                 };
                 // The file, as the export worker makes and writes it.
                 let planes = mix_plate(sep, &plate.weights);
@@ -5659,6 +6057,7 @@ mod histogram_tests {
             burns,
             burn_live: true,
             plate: None,
+            distortion: false,
         };
         let before = view(vec![hand(&[[-0.35, 0.0]])]);
         let after = view(vec![hand(&[[-0.35, 0.0], [-0.12, 0.04]])]);
@@ -5990,5 +6389,54 @@ mod spot_tests {
         let wide =
             Spot { adaptive: false, ordered: false, d: 2.0 * spot::DIAMETER_LIMIT, points: vec![[0.0, 0.0]] };
         assert!(session.spot_change(&[wide]).is_err());
+    }
+
+    /// With a crop, the histogram of the corrected picture counts the
+    /// grains whose corrected place falls in that crop.
+    #[test]
+    fn a_corrected_crop_counts_the_grains_the_picture_shows() {
+        let mut session = session_of(dusty_frame(80, 60, SensorKind::Mono, 1));
+        session.negative.info.distortion = Some(mimizan_core::distortion::Profile {
+            source: mimizan_core::distortion::Source::File,
+            lens: None,
+            focal_mm: None,
+            cx: 40.0,
+            cy: 30.0,
+            model: mimizan_core::distortion::Model::Poly3 { k1: -0.12 },
+        });
+        let crop = CropRect { x: 0, y: 0, w: 24, h: 60 };
+        let plain = ViewParams {
+            weights: Weights::default(),
+            tone: Tone::paper(),
+            place: 0.0,
+            rotation: 0,
+            angle: 0.0,
+            crop: Some(crop),
+            burns: Vec::new(),
+            burn_live: false,
+            plate: None,
+            distortion: false,
+        };
+        let corrected = ViewParams { distortion: true, ..plain.clone() };
+        let off = hist_window(&session, &plain).expect("plain crop");
+        let on = hist_window(&session, &corrected).expect("corrected crop");
+        assert!(off.correct.is_none());
+        assert!(on.correct.is_some());
+        let mut off_n = 0usize;
+        let mut on_n = 0usize;
+        let mut differ = 0usize;
+        for y in 0..60 {
+            for x in 0..80 {
+                let a = x >= off.x && x < off.x + off.w && y >= off.y && y < off.y + off.h && off.holds(x, y);
+                let b = x >= on.x && x < on.x + on.w && y >= on.y && y < on.y + on.h && on.holds(x, y);
+                off_n += a as usize;
+                on_n += b as usize;
+                differ += (a != b) as usize;
+            }
+        }
+        assert!(off_n > 0 && on_n > 0);
+        assert!(differ > 0, "the correction moves the crop on the sensor");
+        let window = crop_window(&session, &corrected).expect("meter window");
+        assert_eq!(window, (on.x, on.y, on.w, on.h));
     }
 }

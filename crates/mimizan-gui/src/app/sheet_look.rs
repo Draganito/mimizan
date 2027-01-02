@@ -420,6 +420,7 @@ mod tests {
             film: Some(FilmKind::Colour),
             bands: mimizan_core::dubois::Bands::Default,
             chroma_noise: false,
+            distortion: false,
         };
         apply(&raw, &look, parts, &panel).unwrap().unwrap();
         let develop = Recipe::load(&path).unwrap().develop.unwrap();

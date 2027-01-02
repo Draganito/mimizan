@@ -88,6 +88,17 @@ enum Cmd {
         /// Without the flag: the recipe's (--recipe), else off
         #[arg(long)]
         chroma_noise: bool,
+        /// Correct geometric lens distortion. Coefficients come from this
+        /// file when it carries them; an X-Trans DNG reads them from the
+        /// RAF beside it. Otherwise the lens database is used.
+        /// The negative stays on the sensor grid; `print` and the linear
+        /// export read the corrected picture. Without the flag: the
+        /// recipe's (--recipe), else off
+        #[arg(long)]
+        distortion: bool,
+        /// Folder of lensfun XML files. Default: the folder beside the program
+        #[arg(long, value_name = "DIR")]
+        lensfun: Option<PathBuf>,
         /// Override weights "r,g,b" (sum 1)
         #[arg(long)]
         weights: Option<String>,
@@ -261,6 +272,10 @@ enum Cmd {
         /// positive ("R,B"; green is the reference), within ±2
         #[arg(long, value_name = "R,B", allow_hyphen_values = true)]
         lamp: Option<String>,
+        /// Correct geometric lens distortion from the profile stored with
+        /// the negative. Without the flag: the recipe's, else off
+        #[arg(long)]
+        distortion: bool,
     },
     /// Generate a synthetic scene (mosaic + ground truth)
     Synth(measure::SynthArgs),
@@ -317,6 +332,8 @@ fn main() -> Result<()> {
             mask,
             bands,
             chroma_noise,
+            distortion,
+            lensfun,
             weights,
             weights_space,
             filter,
@@ -341,6 +358,8 @@ fn main() -> Result<()> {
             mask,
             bands,
             chroma_noise: chroma_noise.then_some(true),
+            distortion: distortion.then_some(true),
+            lensfun,
             weights,
             weights_space,
             filter,
@@ -382,6 +401,7 @@ fn main() -> Result<()> {
             deconv,
             cameras,
             lamp,
+            distortion,
         } => cmd::print(&cmd::PrintArgs {
             negative,
             out,
@@ -405,6 +425,7 @@ fn main() -> Result<()> {
             deconv,
             cameras,
             lamp,
+            distortion: distortion.then_some(true),
         }),
         Cmd::Synth(a) => measure::synth(&a),
         Cmd::Measure { cmd } => measure::measure(&cmd),

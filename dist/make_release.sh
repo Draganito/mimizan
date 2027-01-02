@@ -3,7 +3,7 @@
 #
 # Result (always under dist/, not committed):
 #   dist/mimizan_<version>_amd64.deb                 the programs, cameras/, look/,
-#                                                     desktop file, README, license,
+#                                                     lensfun/, desktop file, README, license,
 #                                                     third-party/
 #   dist/mimizan-<version>-x86_64-linux.tar.gz       the same as a plain tarball
 #
@@ -47,7 +47,7 @@ trap 'rm -rf "$STAGE"' EXIT
 NAME="mimizan-$VERSION${MIMIZAN_RC:-}-x86_64-linux"
 mkdir -p "$STAGE/$NAME"
 cp "$CLI" "$GUI" "$STAGE/$NAME/"
-cp -r "$PROJECT_DIR/cameras" "$PROJECT_DIR/look" "$STAGE/$NAME/"
+cp -r "$PROJECT_DIR/cameras" "$PROJECT_DIR/look" "$PROJECT_DIR/lensfun" "$STAGE/$NAME/"
 cp "$PROJECT_DIR/README.md" "$PROJECT_DIR/LICENSE" "$STAGE/$NAME/"
 # The libraries of others the programs link, and the license text one of
 # them asks to travel with them.
@@ -59,7 +59,7 @@ TARBALL="$PROJECT_DIR/dist/$NAME.tar.gz"
 rm -f "$PROJECT_DIR"/dist/mimizan-*-x86_64-linux.tar.gz
 tar -C "$STAGE" -czf "$TARBALL" "$NAME"
 TAR_LISTING=$(tar -tzf "$TARBALL")
-for f in third-party/THIRD-PARTY.txt third-party/LGPL-2.1.txt LICENSE; do
+for f in third-party/THIRD-PARTY.txt third-party/LGPL-2.1.txt LICENSE lensfun/NOTICE.txt lensfun/COPYING.CC_BY-SA_3.0 lensfun/mil-nikon.xml; do
     grep -qx "$NAME/$f" <<<"$TAR_LISTING" || { echo "ERROR: $f missing in the tarball"; exit 1; }
 done
 echo "==> $TARBALL ($(du -h "$TARBALL" | cut -f1))"
@@ -80,6 +80,9 @@ if command -v cargo-deb >/dev/null; then
         ./usr/bin/mimizan-gui \
         ./usr/share/mimizan/cameras/nikon_z_f.json \
         ./usr/share/mimizan/look/neutral.json \
+        ./usr/share/mimizan/lensfun/NOTICE.txt \
+        ./usr/share/mimizan/lensfun/COPYING.CC_BY-SA_3.0 \
+        ./usr/share/mimizan/lensfun/mil-nikon.xml \
         ./usr/share/applications/mimizan-gui.desktop \
         ./usr/share/icons/hicolor/256x256/apps/mimizan.png \
         ./usr/share/icons/hicolor/48x48/apps/mimizan.png \

@@ -9,7 +9,9 @@ The name comes from the beach where I had the idea. I’m an analog photographer
 **[From RAW to Print](docs/Mimizan-Lab-Handbook-EN.pdf)** — Illustrated beginner’s handbook (English · PDF, 20 pages)<br>
 **[Vom RAW zum Abzug](docs/Mimizan-Lab-Handbuch-DE.pdf)** — Bebildertes Handbuch für Einsteiger (Deutsch · PDF, 20 Seiten)
 
-In Mimizan Lab 0.99.47, a Bayer file opens on the default bands. Under **Negative → Development** you can turn on **Reduce colour noise**. It starts off, and the luminance stays. The graphics-card preview sits beside the preview.
+In Mimizan Lab 0.99.48, **Correct distortion** under **Negative → Development** reads the picture through the lens. It starts off. The negative stays on the sensor grid.
+
+Since 0.99.47, a Bayer file opens on the default bands. Under **Negative → Development** you can turn on **Reduce colour noise**. It starts off, and the luminance stays. The graphics-card preview sits beside the preview.
 
 Since 0.99.46, the darkroom preview is faster when you change grade, exposure or Dodge & burn. Under **Negative**, beside the preview, you can also turn on **Darkroom preview on the graphics card**. It starts off, and the TIFF stays the same.
 
@@ -131,7 +133,7 @@ From 0.99.47, Mimizan can take colour noise out of a Bayer file. The work sits i
 
 On a high-ISO file the colour blotches in quiet areas fall by about half. Fine colour in the subject stays. The grain of the luminance stays as the sensor wrote it. A hot pixel can be taken out by hand with the spotting brush.
 
-Lens correction for distortion will come later. I am still settling the licence questions around that work.
+From 0.99.48, **Correct distortion** under **Negative → Development** reads the picture through the lens. Coefficients in the file come first; an X-Trans DNG reads them from the RAF beside it. When neither carries any, the lens database beside the program is used. The negative stays on the sensor grid. The switch starts off.
 
 I kept the enlarger small on purpose. There you have the grade, the time, the tint, and the work of your hands. Those can make a stronger print out of a weak negative, but they can’t conjure up a photograph that was never taken. I want the thinking done when you release the shutter.
 
@@ -175,29 +177,29 @@ For comparison, the GitHub builds include AMaZE, RCD, LMMSE, DCB and DHT for Bay
 
 ### Debian and Ubuntu
 
-[mimizan_0.99.47-1_amd64.deb](https://github.com/Draganito/mimizan/releases/download/v0.99.47/mimizan_0.99.47-1_amd64.deb)
+[mimizan_0.99.48-1_amd64.deb](https://github.com/Draganito/mimizan/releases/download/v0.99.48/mimizan_0.99.48-1_amd64.deb)
 
 ```bash
-sudo apt install ./mimizan_0.99.47-1_amd64.deb
+sudo apt install ./mimizan_0.99.48-1_amd64.deb
 ```
 
 For Ubuntu 22.04 or later and Debian 12 or later (64-bit Intel and AMD).
 
 ### Other Linux, 64-bit Intel and AMD
 
-[mimizan-0.99.47-x86_64-linux.tar.gz](https://github.com/Draganito/mimizan/releases/download/v0.99.47/mimizan-0.99.47-x86_64-linux.tar.gz)
+[mimizan-0.99.48-x86_64-linux.tar.gz](https://github.com/Draganito/mimizan/releases/download/v0.99.48/mimizan-0.99.48-x86_64-linux.tar.gz)
 
 Unpack it and start `mimizan-gui`. Leave `cameras` and `look` next to the program.
 
 ### Windows, 64-bit Intel and AMD
 
-[mimizan-0.99.47-x86_64-windows.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.47/mimizan-0.99.47-x86_64-windows.zip)
+[mimizan-0.99.48-x86_64-windows.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.48/mimizan-0.99.48-x86_64-windows.zip)
 
 Windows 10 or later. Unzip it and start `mimizan-gui.exe`. Leave `cameras` and `look` next to the program. SmartScreen may ask for confirmation because the download is unsigned. A signed build is available in the [Microsoft Store](https://apps.microsoft.com/detail/9ph4p5qb18z5).
 
 ### macOS, Apple silicon
 
-[mimizan-0.99.47-aarch64-macos.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.47/mimizan-0.99.47-aarch64-macos.zip)
+[mimizan-0.99.48-aarch64-macos.zip](https://github.com/Draganito/mimizan/releases/download/v0.99.48/mimizan-0.99.48-aarch64-macos.zip)
 
 macOS 12 or later. Unzip the archive and open `Mimizan Lab.app`. The GitHub download is unsigned. If macOS blocks it, check that you downloaded the correct release before following [Apple’s instructions for opening an app from an unidentified developer](https://support.apple.com/guide/mac-help/mh40616/mac). If macOS reports the app as damaged, download a fresh copy or use the signed Mac App Store edition.
 

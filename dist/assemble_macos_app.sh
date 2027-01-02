@@ -5,6 +5,7 @@
 #   Mimizan Lab.app/Contents/MacOS/mimizan       the command line
 #   Mimizan Lab.app/Contents/Resources/cameras
 #   Mimizan Lab.app/Contents/Resources/look
+#   Mimizan Lab.app/Contents/Resources/lensfun
 #   Mimizan Lab.app/Contents/Resources/AppIcon.icns
 #   Mimizan Lab.app/Contents/Resources/third-party
 #
@@ -43,7 +44,7 @@ RESOURCES="$DEST/Contents/Resources"
 mkdir -p "$MACOS" "$RESOURCES"
 cp "$CLI" "$GUI" "$MACOS/"
 chmod 755 "$MACOS/mimizan" "$MACOS/mimizan-gui"
-cp -R "$PROJECT_DIR/cameras" "$PROJECT_DIR/look" "$PROJECT_DIR/dist/third-party" "$RESOURCES/"
+cp -R "$PROJECT_DIR/cameras" "$PROJECT_DIR/look" "$PROJECT_DIR/lensfun" "$PROJECT_DIR/dist/third-party" "$RESOURCES/"
 
 cat > "$DEST/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -104,6 +105,9 @@ test ! -e "$MACOS/cameras"
 test ! -e "$MACOS/look"
 test -f "$RESOURCES/cameras/nikon_z_f.json"
 test -f "$RESOURCES/look/neutral.json"
+test -f "$RESOURCES/lensfun/NOTICE.txt"
+test -f "$RESOURCES/lensfun/COPYING.CC_BY-SA_3.0"
+test -f "$RESOURCES/lensfun/mil-nikon.xml"
 test -s "$RESOURCES/third-party/THIRD-PARTY.txt"
 test -s "$RESOURCES/third-party/LGPL-2.1.txt"
 test -s "$DEST/Contents/Resources/AppIcon.icns"

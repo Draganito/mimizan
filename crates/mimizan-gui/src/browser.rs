@@ -914,6 +914,9 @@ pub struct Persisted {
     /// The chroma-noise gate last chosen. `None` means off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chroma_noise: Option<bool>,
+    /// Correct lens distortion. `None` means off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distortion: Option<bool>,
     /// X-Trans opens through Markesteijn. `None` means the program's own demosaic.
     pub xtrans_markesteijn: Option<bool>,
     /// 1 or 3. `None` means the 3-pass.

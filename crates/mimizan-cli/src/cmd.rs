@@ -34,6 +34,10 @@ pub struct NegativeArgs {
     /// Take chroma at the noise floor out of the separation. `None` is
     /// the recipe's, else off.
     pub chroma_noise: Option<bool>,
+    /// Correct lens distortion. `None` is the recipe's, else off.
+    pub distortion: Option<bool>,
+    /// Lensfun XML folder. `None` is the folder beside the program.
+    pub lensfun: Option<PathBuf>,
     pub weights: Option<String>,
     pub weights_space: String,
     pub filter: Option<String>,
@@ -312,6 +316,12 @@ pub fn negative(a: &NegativeArgs) -> Result<()> {
     params.separate.cutoff = a.cutoff;
     params.separate.rounds_max = a.rounds;
     params.separate.chroma_noise = a.chroma_noise.unwrap_or(develop.chroma_noise);
+    params.distortion = mimizan_core::distortion::profile_of(&a.raw, &frame, a.lensfun.as_deref());
+    if let Some(p) = &params.distortion {
+        info!("distortion profile: {} ({})", p.source.line(), p.lens.as_deref().unwrap_or("lens"));
+    } else if a.distortion == Some(true) {
+        warn!("--distortion: this file and the lens database carry no coefficients for the lens");
+    }
     warn_inert_flags(&params.separate, a.cutoff, a.rounds);
 
     let cam_path = match &a.camera {
@@ -415,7 +425,13 @@ pub fn negative(a: &NegativeArgs) -> Result<()> {
             Some(recipe) => {
                 // The window and the orientation of the turned picture.
                 let (orientation, r) = recipe.with_turns_applied(neg.orientation, r.width, r.height);
-                mimizan_core::linear::Framing { orientation, angle: r.angle, crop: r.crop }
+                mimizan_core::linear::Framing {
+                    orientation,
+                    angle: r.angle,
+                    crop: r.crop,
+                    distortion: neg.info.distortion.clone(),
+                    correct: mimizan_core::distortion::asked(&r),
+                }
             }
             None => mimizan_core::linear::Framing::upright(neg.orientation),
         };
@@ -501,6 +517,8 @@ pub struct PrintArgs {
     pub cameras: PathBuf,
     /// `"R,B"` lamp stops, plates only.
     pub lamp: Option<String>,
+    /// Correct lens distortion. `None` is the recipe's, else off.
+    pub distortion: Option<bool>,
 }
 
 /// USM amount from the camera file of the camera the negative's description
@@ -683,6 +701,12 @@ pub fn print(a: &PrintArgs) -> Result<()> {
         }
         recipe
     };
+    let mut recipe = recipe;
+    if let Some(on) = a.distortion {
+        let mut d = recipe.develop.unwrap_or_default();
+        d.distortion = on;
+        recipe.develop = Some(d);
+    }
     if let Some(p) = &a.write_recipe {
         recipe.save(p).with_context(|| format!("writing recipe {}", p.display()))?;
         info!("recipe {}", p.display());
@@ -697,12 +721,18 @@ pub fn print(a: &PrintArgs) -> Result<()> {
             .or_else(|| film_of(&a.negative).and_then(|f| f.metered_lamps()))
             .unwrap_or([0.0; 3]),
     };
+    let distortion = mimizan_core::tiffin::read_gray_header(&a.negative)
+        .ok()
+        .flatten()
+        .and_then(|text| mimizan_core::distortion::profile_from_description(&text));
     let p = PrintParams {
         recipe,
         usm_k: a.usm_k,
         viewing_distance_mm: a.distance_mm,
         use_mask: a.use_mask,
         lamps,
+        distortion,
+        orientation: 1,
     };
     // A JPEG above the machine's whole memory is refused. A TIFF is
     // written in strips, the same file. Below the whole memory, a print
@@ -1080,6 +1110,7 @@ mod tests {
             deconv,
             cameras: cameras.to_path_buf(),
             lamp: None,
+            distortion: None,
         }
     }
 

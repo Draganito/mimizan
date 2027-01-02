@@ -1,0 +1,13 @@
+Lensfun lens database
+
+The XML files in this folder are the lensfun database, copied unmodified.
+They are the work of the lensfun contributors and of the original PTLens
+measurements by Tom Niemann.
+
+The database is licensed under the Creative Commons Attribution-ShareAlike
+3.0 license. The text is in COPYING.CC_BY-SA_3.0, next to this file.
+
+Mimizan Lab reads the distortion entries and computes the warp itself. It
+does not link the lensfun library.
+
+Source: https://github.com/lensfun/lensfun

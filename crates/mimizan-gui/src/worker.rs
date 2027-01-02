@@ -171,6 +171,8 @@ pub struct Panel {
     /// The chroma-noise gate last chosen in the panel: what a Bayer file
     /// opens with when no recipe beside it names a development.
     pub chroma_noise: bool,
+    /// The distortion correction last chosen in the panel.
+    pub distortion: bool,
 }
 
 /// Work for the `Heavy` thread.
@@ -657,6 +659,7 @@ pub fn develop_for_open(panel: &Panel, opened: &Path, beside: impl FnOnce() -> O
             bands: panel.bands,
             film: panel.film.map(|kind| mimizan_core::film::Film { kind, ..Default::default() }),
             chroma_noise: panel.chroma_noise,
+            distortion: panel.distortion,
             ..Develop::default()
         }),
     }
@@ -762,6 +765,10 @@ fn write_xtrans(
     };
     status(format!("opening {}", dng.display()));
     let mut session = open(dng, panel, cameras_dir, BayerDemosaic::OFF, reading, false, status)?;
+    if session.negative.info.distortion.is_none() {
+        session.negative.info.distortion =
+            mimizan_core::distortion::profile_of(raf, session.frame.as_ref(), None);
+    }
     if let Some(note) = note {
         session.note = Some(note);
     }
@@ -1147,7 +1154,8 @@ fn develop_frame(
         SensorKind::Rgb => "reading the channels".into(),
         SensorKind::Bayer(_) => "separating".into(),
     });
-    let params = negative_params(&develop, camera_file.clone());
+    let mut params = negative_params(&develop, camera_file.clone());
+    params.distortion = mimizan_core::distortion::profile_of(&path, &frame, None);
     let negative: Negative = pipeline::negative_from_frame(&frame, &params, decode_ms)?;
     status("building preview".into());
     let t = Instant::now();
@@ -1232,7 +1240,10 @@ fn measure_peak(
     let plane = picture_plane(s, &mixed);
     let src =
         PrintSource { plane, mask: None, orientation, name: s.path.display().to_string(), description: None };
-    let out = pr::render_planes(&src, &PrintParams { recipe, ..PrintParams::default() });
+    let out = pr::render_planes(
+        &src,
+        &PrintParams { recipe, distortion: s.negative.info.distortion.clone(), ..PrintParams::default() },
+    );
     if stop.load(Ordering::Relaxed) {
         return Ok(None);
     }
@@ -1335,7 +1346,7 @@ pub(crate) fn proof(
     recipe: Recipe,
 ) -> Result<pr::PrintOutput> {
     recipe.validate()?;
-    let mut params = PrintParams { recipe, ..Default::default() };
+    let mut params = PrintParams { recipe, distortion: s.negative.info.distortion.clone(), ..Default::default() };
     let mask = if params.sharpens() { Some(s.mask_plane()?) } else { None };
     let source = |plane| PrintSource {
         plane,
@@ -1373,7 +1384,7 @@ pub(crate) fn export(
     status(if s.is_mono() { "placing".into() } else { "mixing".into() });
     let mixed = mixed_plane(s, &weights)?;
     let plane = picture_plane(s, &mixed);
-    let params = PrintParams { recipe, ..Default::default() };
+    let params = PrintParams { recipe, distortion: s.negative.info.distortion.clone(), ..Default::default() };
     // The mask (a full f64 plane) is only read by the sharpening step.
     let mask = if params.sharpens() { Some(s.mask_plane()?) } else { None };
     let mut info = s.negative.info.clone();
@@ -1435,7 +1446,8 @@ pub(crate) fn export_plate(
     };
     status("mixing the three plates".into());
     let planes = mix_plate(sep, &plate.weights);
-    let params = PrintParams { recipe, lamps: plate.lamps, ..Default::default() };
+    let params =
+        PrintParams { recipe, lamps: plate.lamps, distortion: s.negative.info.distortion.clone(), ..Default::default() };
     let mask = if params.sharpens() { Some(s.mask_plane()?) } else { None };
     let pi = PlateInfo::new(&plate.weights, plate.space, sep.lum.height);
     let mut info = s.negative.info.clone();
@@ -2520,6 +2532,7 @@ mod tests {
             burns: Vec::new(),
             burn_live: false,
             plate: None,
+            distortion: false,
         };
         let print = |dpi: f64| Recipe {
             size: Some(pr::PrintSize::parse("8x4.8cm").unwrap()),
@@ -2674,6 +2687,7 @@ mod tests {
                 burns: Vec::new(),
                 burn_live: false,
                 plate: None,
+            distortion: false,
             },
         });
         loupe.request(LoupeRequest {
@@ -2962,6 +2976,7 @@ mod tests {
             burns: Vec::new(),
             burn_live: false,
             plate: None,
+            distortion: false,
         };
         let (picture, counted) = crate::session::render_preview_and_histograms(
             &session,
@@ -3036,6 +3051,7 @@ mod tests {
             burns: Vec::new(),
             burn_live: false,
             plate: None,
+            distortion: false,
         };
         let ask = DetailAsk { x: 2, y: 2, w: 12, h: 8, step: 1 };
         let request = |view: ViewParams, generation: u64| PreviewRequest {

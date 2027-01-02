@@ -270,6 +270,7 @@ impl Renderer {
                 bands: app.bands_kept,
                 film: app.film_kept,
                 chroma_noise: app.chroma_noise_kept,
+                distortion: app.distortion_kept,
             },
             bayer: BayerDemosaic {
                 amaze: app.bayer_amaze,

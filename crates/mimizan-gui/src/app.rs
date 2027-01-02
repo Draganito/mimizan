@@ -1276,6 +1276,10 @@ pub struct App {
     /// The chroma-noise choice last made. A file that names no
     /// development opens with it.
     chroma_noise_kept: bool,
+    /// Correct geometric lens distortion. Off until turned on.
+    distortion: bool,
+    /// The distortion choice last made.
+    distortion_kept: bool,
     /// The panel's film: the file is a photographed negative of this
     /// kind, or a picture of the scene.
     film_choice: Option<FilmKind>,
@@ -1651,6 +1655,8 @@ impl App {
             bands_kept: persisted.bands.unwrap_or_default(),
             chroma_noise: persisted.chroma_noise.unwrap_or(false),
             chroma_noise_kept: persisted.chroma_noise.unwrap_or(false),
+            distortion: persisted.distortion.unwrap_or(false),
+            distortion_kept: persisted.distortion.unwrap_or(false),
             film_choice: None,
             film_base: FilmBase::Auto,
             // `MIMIZAN_SCREENSHOT_FILM=bw|colour`: the unattended capture
@@ -1779,6 +1785,7 @@ impl App {
             pixel_sharp: Some(self.pixel_sharp),
             bands: Some(self.bands_kept),
             chroma_noise: Some(self.chroma_noise_kept),
+            distortion: Some(self.distortion_kept),
             xtrans_markesteijn: Some(self.xtrans_markesteijn),
             xtrans_passes: Some(self.xtrans_passes),
             xtrans_suppression: Some(self.xtrans_suppression),
@@ -2357,6 +2364,7 @@ impl App {
         self.mask_mode = if self.pixel_sharp { MaskMode::Dubois } else { d.mask };
         self.bands = d.bands;
         self.chroma_noise = d.chroma_noise;
+        self.distortion = d.distortion;
         self.film_choice = d.film.map(|f| f.kind);
         self.film_base = d.film.map(|f| f.base).unwrap_or_default();
         self.wb_choice = match d.wb {
@@ -2386,6 +2394,7 @@ impl App {
             bands: self.bands,
             film,
             chroma_noise: self.chroma_noise,
+            distortion: self.distortion,
         }
         .with_pixel_sharp(self.pixel_sharp)
     }
@@ -2479,6 +2488,20 @@ impl App {
         } else {
             (ux, uy)
         };
+        if self.distortion {
+            if let Some(profile) = &s.negative.info.distortion {
+                let (u, v) = straighten::orient_map(orientation, sensor_w, sensor_h)
+                    .inverse()
+                    .unwrap_or(straighten::Affine::IDENTITY)
+                    .apply(ux as f64 + 0.5, uy as f64 + 0.5);
+                let (sx, sy) = profile.source(u, v, sensor_w, sensor_h);
+                let crop = s.negative.info.report.crop;
+                return Some((
+                    crop.x + (sx - 0.5).round().clamp(0.0, sensor_w.saturating_sub(1) as f64) as usize,
+                    crop.y + (sy - 0.5).round().clamp(0.0, sensor_h.saturating_sub(1) as f64) as usize,
+                ));
+            }
+        }
         let spot = crate::session::source_rect(
             orientation,
             sensor_w,
@@ -2565,6 +2588,7 @@ impl App {
             burns: r.burns.clone(),
             burn_live: matches!(self.burn_drag, Some(BrushDrag::Paint { .. } | BrushDrag::Push { .. })),
             plate: self.plate_view(),
+            distortion: self.distortion,
         }
     }
 
@@ -2692,6 +2716,9 @@ impl App {
     fn print_recipe(&self) -> Recipe {
         let (w, h) = self.session.as_ref().map(|s| s.upright_size()).unwrap_or((0, 0));
         let (_, mut recipe) = self.edit.recipe.with_turns_applied(1, w, h);
+        let mut develop = recipe.develop.unwrap_or_default();
+        develop.distortion = self.distortion;
+        recipe.develop = Some(develop);
         if let Some(c) = recipe.crop {
             let (uw, uh) = self.export_size_at(recipe.angle);
             recipe.crop = Some(c.sanitized(uw as u32, uh as u32));
@@ -3163,8 +3190,65 @@ impl App {
         Some((to_norm, back))
     }
 
+    /// A point of the corrected picture, upright and normalised, to the
+    /// same grain on the uncorrected negative. Without a correction the
+    /// two pictures are the same.
+    fn stored_norm(&self, x: f64, y: f64) -> (f64, f64) {
+        self.map_norm(x, y, true)
+    }
+
+    /// The inverse of [`Self::stored_norm`]: where a stored grain appears
+    /// on the corrected picture.
+    fn shown_norm(&self, x: f64, y: f64) -> (f64, f64) {
+        self.map_norm(x, y, false)
+    }
+
+    fn map_norm(&self, x: f64, y: f64, to_stored: bool) -> (f64, f64) {
+        let (tw, th) = self.export_size_at(0.0);
+        map_norm_owned(
+            self.distortion,
+            self.session.as_ref().and_then(|s| s.negative.info.distortion.as_ref()),
+            self.export_orientation(),
+            self.session.as_ref().map(|s| s.size()),
+            tw,
+            th,
+            x,
+            y,
+            to_stored,
+        )
+    }
+
+    fn map_stroke(&self, s: Stroke, to_stored: bool) -> Stroke {
+        let map = |p: [f64; 2]| {
+            let (x, y) = if to_stored { self.stored_norm(p[0], p[1]) } else { self.shown_norm(p[0], p[1]) };
+            [x, y]
+        };
+        match s {
+            Stroke::Hand { tip, stops, light, points } => {
+                Stroke::Hand { tip, stops, light, points: points.into_iter().map(map).collect() }
+            }
+            Stroke::Card { x, y, angle, travel, feather, stops, light } => {
+                let (sn, cs) = angle.to_radians().sin_cos();
+                let a = map([x, y]);
+                let b = map([x + cs * travel, y + sn * travel]);
+                let dx = b[0] - a[0];
+                let dy = b[1] - a[1];
+                Stroke::Card {
+                    x: a[0],
+                    y: a[1],
+                    angle: dy.atan2(dx).to_degrees(),
+                    travel: dx.hypot(dy),
+                    feather,
+                    stops,
+                    light,
+                }
+            }
+        }
+    }
+
     /// A stroke as shown, stored file-upright.
     fn store_shown_stroke(&mut self, index: usize, s: Stroke) {
+        let s = self.map_stroke(s, true);
         let back = (4 - self.rotation() % 4) % 4;
         if let Some(slot) = self.edit.recipe.burns.get_mut(index) {
             *slot = s.turned(back);
@@ -3173,7 +3257,7 @@ impl App {
 
     /// One stroke of the recipe as shown, turned into the picture on view.
     fn shown_stroke(&self, index: usize) -> Option<Stroke> {
-        self.edit.recipe.burns.get(index).map(|s| s.turned(self.rotation()))
+        self.edit.recipe.burns.get(index).map(|s| self.map_stroke(s.turned(self.rotation()), false))
     }
 
     /// Where the open brush stands: the middle of the picture on view.
@@ -3479,7 +3563,7 @@ impl App {
             if !show_paths && pushing != Some(i) {
                 continue;
             }
-            let s = s.turned(self.rotation());
+            let s = self.map_stroke(s.turned(self.rotation()), false);
             let ink = brush::ink(s.stops());
             let path = egui::Stroke::new(1.5, ink.gamma_multiply(if pushing == Some(i) { 1.0 } else { 0.8 }));
             match &s {
@@ -3733,8 +3817,13 @@ impl App {
         // A path does not leave the film: half the negative as shown.
         let (tw, th) = self.export_size_at(0.0);
         let (hx, hy) = (0.5 * tw as f64 / unit, 0.5 * th as f64 / unit);
+        let distortion = self.distortion;
+        let profile = self.session.as_ref().and_then(|s| s.negative.info.distortion.clone());
+        let orientation = self.export_orientation();
+        let sensor = self.session.as_ref().map(|s| s.size());
         let at = |p: Pos2| {
             let (x, y) = brush::stage_to_norm(p, rect, &to_norm);
+            let (x, y) = map_norm_owned(distortion, profile.as_ref(), orientation, sensor, tw, th, x, y, true);
             [x.clamp(-hx, hx), y.clamp(-hy, hy)]
         };
         let ptr = ui.input(|i| i.pointer.latest_pos());
@@ -3858,8 +3947,16 @@ impl App {
             }
         };
         let turns = self.rotation();
-        let shown =
-            |s: &Spot| -> Vec<Pos2> { s.points.iter().map(|&p| at(turned_point(p, turns))).collect() };
+        let shown = |s: &Spot| -> Vec<Pos2> {
+            s.points
+                .iter()
+                .map(|&p| {
+                    let p = turned_point(p, turns);
+                    let (x, y) = self.shown_norm(p[0], p[1]);
+                    at([x, y])
+                })
+                .collect()
+        };
         let spots = &self.edit.recipe.spots;
         let hover = response.hover_pos().filter(|p| rect.contains(*p));
         let d = self.spot_px_here() / unit;
@@ -3867,6 +3964,7 @@ impl App {
         if alt || self.spot_show {
             let under = hover.filter(|_| live).and_then(|p| {
                 let (x, y) = brush::stage_to_norm(p, rect, &to_norm);
+                let (x, y) = self.stored_norm(x, y);
                 self.spot_under([x, y], 3.0 / k)
             });
             for (i, s) in spots.iter().enumerate() {
@@ -3884,7 +3982,13 @@ impl App {
             }
         }
         if let Some(path) = &self.spot_drag {
-            let points: Vec<Pos2> = path.iter().map(|&p| at(p)).collect();
+            let points: Vec<Pos2> = path
+                .iter()
+                .map(|&p| {
+                    let (x, y) = self.shown_norm(p[0], p[1]);
+                    at([x, y])
+                })
+                .collect();
             if points.len() > 1 {
                 mark(&points, d, Color32::from_white_alpha(200));
             }
@@ -4119,7 +4223,13 @@ impl App {
                     // The recipe as the file beside the RAW has it, its
                     // 90° turns a number: the print carries them out on
                     // the file's orientation and says this recipe.
-                    recipe: self.edit.recipe.clone(),
+                    recipe: {
+                        let mut recipe = self.edit.recipe.clone();
+                        let mut develop = recipe.develop.unwrap_or_default();
+                        develop.distortion = self.distortion;
+                        recipe.develop = Some(develop);
+                        recipe
+                    },
                     file: self.file_options(),
                     strips: self.export_strips,
                     path,
@@ -4137,6 +4247,8 @@ impl App {
                         orientation: self.export_orientation(),
                         angle: recipe.angle,
                         crop: recipe.crop,
+                        distortion: s.negative.info.distortion.clone(),
+                        correct: mimizan_core::distortion::asked(&recipe),
                     },
                     path,
                 });
@@ -4245,6 +4357,7 @@ impl App {
                 bands: self.bands_kept,
                 film: self.film_kept,
                 chroma_noise: self.chroma_noise_kept,
+                distortion: self.distortion_kept,
             },
             cameras_dir: self.cameras_dir.clone(),
             bayer_amaze: self.bayer_amaze,
@@ -6256,6 +6369,7 @@ impl App {
                 if !s.is_channels() {
                     self.chroma_noise_box(ui);
                 }
+                self.distortion_box(ui, &s);
                 self.apply_development(ui, &s);
             });
         });
@@ -6361,7 +6475,13 @@ impl App {
 
     /// The Apply button of the Development panel.
     fn apply_development(&mut self, ui: &mut egui::Ui, s: &Session) {
-        let differs = self.develop_params() != s.develop;
+        let differs = {
+            let mut a = self.develop_params();
+            let mut b = s.develop;
+            a.distortion = false;
+            b.distortion = false;
+            a != b
+        };
         let mut apply = false;
         ui.horizontal_wrapped(|ui| {
             if ui.add_enabled(differs && self.busy.is_none(), egui::Button::new("Apply")).clicked() {
@@ -6437,6 +6557,27 @@ impl App {
         if self.chroma_noise != before {
             self.chroma_noise_kept = self.chroma_noise;
             self.persist();
+        }
+    }
+
+    /// Geometric distortion of this lens. The negative stays on the sensor
+    /// grid; the picture on the stage reads the corrected frame.
+    fn distortion_box(&mut self, ui: &mut egui::Ui, s: &Session) {
+        let before = self.distortion;
+        ui.checkbox(&mut self.distortion, "Correct distortion").on_hover_text(
+            "Reads the picture through the lens distortion of this file, or of the lens database \
+             when the file carries none. The negative stays on the sensor grid. Off until you turn it on.",
+        );
+        let line = match &s.negative.info.distortion {
+            Some(p) => p.source.line(),
+            None => "No correction data for this lens",
+        };
+        ui.label(RichText::new(line).small().weak());
+        if self.distortion != before {
+            self.distortion_kept = self.distortion;
+            self.edit.recipe.develop = Some(self.develop_params());
+            self.persist();
+            self.picture_gen = self.picture_gen.wrapping_add(1);
         }
     }
 
@@ -9130,6 +9271,36 @@ const SPOT_RING_ALONE_PT: f64 = 6.0;
 const SPOT_WHEEL: f32 = 300.0;
 /// The spot a click would take away, among the spots shown.
 const SPOT_AWAY: Color32 = Color32::from_rgb(255, 96, 72);
+
+/// Shown upright normalised coordinates to stored ones, or back, through
+/// the distortion. Owned inputs so a drag can map without borrowing `App`.
+#[allow(clippy::too_many_arguments)]
+fn map_norm_owned(
+    distortion: bool,
+    profile: Option<&mimizan_core::distortion::Profile>,
+    orientation: u16,
+    sensor: Option<(usize, usize)>,
+    tw: usize,
+    th: usize,
+    x: f64,
+    y: f64,
+    to_stored: bool,
+) -> (f64, f64) {
+    if !distortion || tw == 0 || th == 0 {
+        return (x, y);
+    }
+    let (Some(profile), Some((sw, sh))) = (profile, sensor) else { return (x, y) };
+    let unit = tw.max(th) as f64;
+    let ux = x * unit + tw as f64 / 2.0;
+    let uy = y * unit + th as f64 / 2.0;
+    let (sx, sy) = straighten::orient_map(orientation, sw, sh)
+        .inverse()
+        .unwrap_or(straighten::Affine::IDENTITY)
+        .apply(ux, uy);
+    let (sx, sy) = if to_stored { profile.source(sx, sy, sw, sh) } else { profile.corrected(sx, sy, sw, sh) };
+    let (ux, uy) = straighten::orient_map(orientation, sw, sh).apply(sx, sy);
+    mimizan_core::burn::normalize(tw, th).apply(ux, uy)
+}
 
 /// A point of the picture after `quarters` clockwise quarter turns about
 /// its centre, as `Stroke::turned` turns a stroke's.

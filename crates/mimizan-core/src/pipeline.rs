@@ -44,6 +44,10 @@ pub struct NegativeParams {
     /// on the upright negative. They are taken off the separation, before
     /// the mix, so one negative and a plate are spotted alike.
     pub spots: Vec<crate::spot::Spot>,
+    /// Distortion profile of this frame, written into the description so a
+    /// later print can take the same correction. The pixels stay on the
+    /// sensor grid.
+    pub distortion: Option<crate::distortion::Profile>,
 }
 
 impl NegativeParams {
@@ -124,6 +128,10 @@ pub struct NegativeInfo {
     /// there were none.
     #[serde(skip_serializing_if = "is_none_of")]
     pub spots: usize,
+    /// The distortion profile of the RAW this negative came from, when one
+    /// was found. Left out when there was none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distortion: Option<crate::distortion::Profile>,
 }
 
 fn is_one(v: &f64) -> bool {
@@ -279,6 +287,7 @@ pub fn negative_from_frame(frame: &RawFrame, p: &NegativeParams, decode_ms: u128
         plate: None,
         film: None,
         spots: p.spots.len(),
+        distortion: p.distortion.clone(),
     };
     let orientation = mosaic.orientation;
 
@@ -403,6 +412,7 @@ fn negative_from_channels(
         plate: None,
         film: None,
         spots: p.spots.len(),
+        distortion: p.distortion.clone(),
     };
     let plate_weights = match &film_plate(p.plate, film.as_ref()) {
         Some(pp) => {

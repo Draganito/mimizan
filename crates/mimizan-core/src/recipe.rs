@@ -328,6 +328,12 @@ pub struct Develop {
     /// estimated.
     #[serde(default, skip_serializing_if = "is_false")]
     pub chroma_noise: bool,
+    /// Correct geometric lens distortion from the file, or from the lens
+    /// database when the file carries none. A file that does not say
+    /// leaves the sensor grid as it is. The negative stays on that grid;
+    /// the preview and the print read the corrected picture.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub distortion: bool,
 }
 
 fn is_false(v: &bool) -> bool {
@@ -345,6 +351,7 @@ impl Default for Develop {
             bands: Bands::default(),
             film: None,
             chroma_noise: false,
+            distortion: false,
         }
     }
 }
@@ -929,6 +936,7 @@ mod tests {
                 bands: Bands::Default,
                 film: None,
                 chroma_noise: false,
+                distortion: false,
             }
         );
         // Every balance and every mode, in the command's words.
@@ -1007,6 +1015,10 @@ mod tests {
         assert_eq!(serde_json::from_str::<Develop>(&asked).unwrap(), gated);
         assert!(gated.separate_params().chroma_noise);
         assert!(!Develop::default().separate_params().chroma_noise);
+        assert!(!serde_json::to_string(&Develop::default()).unwrap().contains("distortion"));
+        assert!(!read("{}").unwrap().develop.unwrap().distortion);
+        let asked = Develop { distortion: true, ..Develop::default() };
+        assert!(serde_json::to_string(&asked).unwrap().contains(r#""distortion":true"#));
         assert!(read(r#"{"wb":[1.0,1.0]}"#).is_err());
         // Multipliers must be positive numbers.
         for bad in [[0.0, 1.0, 1.0], [1.0, -1.0, 1.0], [1.0, 1.0, f64::NAN]] {

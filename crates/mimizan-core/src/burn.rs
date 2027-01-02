@@ -1784,17 +1784,28 @@ pub fn normalize(w: usize, h: usize) -> Affine {
     Affine { a: s, b: 0.0, c: 0.0, d: s, tx: -(w as f64) * 0.5 * s, ty: -(h as f64) * 0.5 * s }
 }
 
+type MapFn = dyn Fn(f64, f64) -> (f64, f64) + Send + Sync;
+
 /// The strokes as a function of one plane's pixels. `to_norm` takes a
 /// continuous coordinate of that plane (pixel `i` centred at `i + 0.5`)
 /// to the normalised negative: for the print, [`normalize`] after the
 /// print's map; for a tile, the same with the tile's offset. The prepared
 /// strokes are shared, so a field read through another map is cheap, and
 /// so is the next field of the same strokes.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Field {
     ready: Arc<[Arc<Ready>]>,
     index: Arc<Index>,
     to_norm: Affine,
+    /// When set, plane coordinates go through this map to the normalised
+    /// negative. Distortion is not affine, so a row is no longer a line.
+    map: Option<Arc<MapFn>>,
+}
+
+impl std::fmt::Debug for Field {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Field").field("to_norm", &self.to_norm).field("mapped", &self.map.is_some()).finish()
+    }
 }
 
 impl Field {
@@ -1805,7 +1816,14 @@ impl Field {
         }
         let ready: Arc<[Arc<Ready>]> = strokes.iter().map(prepared).collect();
         let index = Arc::new(Index::new(&ready));
-        Some(Self { ready, index, to_norm })
+        Some(Self { ready, index, to_norm, map: None })
+    }
+
+    /// The same strokes read through `map` from plane coordinates to the
+    /// normalised negative.
+    pub fn mapped(mut self, map: impl Fn(f64, f64) -> (f64, f64) + Send + Sync + 'static) -> Self {
+        self.map = Some(Arc::new(map));
+        self
     }
 
     /// Pixels of a `width`×`height` plane whose centres can fall in the
@@ -1858,7 +1876,10 @@ impl Field {
     /// The times at a continuous plane coordinate.
     #[inline]
     pub fn times_xy(&self, x: f64, y: f64) -> Times {
-        let (nx, ny) = self.to_norm.apply(x, y);
+        let (nx, ny) = match &self.map {
+            Some(map) => map(x, y),
+            None => self.to_norm.apply(x, y),
+        };
         self.times_norm(nx, ny)
     }
 
@@ -1901,18 +1922,34 @@ impl Field {
     pub fn row(&self, py: usize) -> Row<'_> {
         let y = py as f64 + 0.5;
         let m = &self.to_norm;
-        Row { field: self, ax: m.a, bx: m.b * y + m.tx, ay: m.c, by: m.d * y + m.ty }
+        Row { field: self, ax: m.a, bx: m.b * y + m.tx, ay: m.c, by: m.d * y + m.ty, py }
     }
 
     /// The same strokes read through `inner` first: a plane whose pixels
     /// map into this one's coordinates by `inner`.
     pub fn through(&self, inner: &Affine) -> Self {
-        Self { to_norm: self.to_norm.after(inner), ..self.clone() }
+        if let Some(map) = &self.map {
+            let map = Arc::clone(map);
+            let inner = *inner;
+            let mut out = self.clone();
+            out.map = Some(Arc::new(move |x, y| {
+                let (u, v) = inner.apply(x, y);
+                map(u, v)
+            }));
+            return out;
+        }
+        Self { to_norm: self.to_norm.after(inner), map: None, ..self.clone() }
     }
 
     /// The same strokes read from a plane whose pixel `(0, 0)` is this
     /// one's `(dx, dy)`: a tile of the picture.
     pub fn shifted(&self, dx: usize, dy: usize) -> Self {
+        if let Some(map) = &self.map {
+            let map = Arc::clone(map);
+            let mut out = self.clone();
+            out.map = Some(Arc::new(move |x, y| map(x + dx as f64, y + dy as f64)));
+            return out;
+        }
         self.through(&Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: dx as f64, ty: dy as f64 })
     }
 }
@@ -1925,12 +1962,16 @@ pub struct Row<'a> {
     bx: f64,
     ay: f64,
     by: f64,
+    py: usize,
 }
 
 impl Row<'_> {
     /// The times at pixel `px` of the row.
     #[inline]
     pub fn at(&self, px: usize) -> Times {
+        if self.field.map.is_some() {
+            return self.field.times_at(px, self.py);
+        }
         let x = px as f64 + 0.5;
         self.field.times_norm(self.ax * x + self.bx, self.ay * x + self.by)
     }
@@ -1939,7 +1980,7 @@ impl Row<'_> {
     /// the span has unit times. The whole of it with a card in the field,
     /// else the row's line clipped against the hands' box.
     pub fn span(&self, from: usize, to: usize) -> Range<usize> {
-        if !self.field.index.everywhere.is_empty() {
+        if self.field.map.is_some() || !self.field.index.everywhere.is_empty() {
             return from..to;
         }
         self.span_of_hands(from, to)
@@ -1954,6 +1995,9 @@ impl Row<'_> {
     pub fn varying(&self, from: usize, to: usize) -> Varying {
         if to <= from {
             return Varying { range: from..from, left: Times::UNIT, right: Times::UNIT };
+        }
+        if self.field.map.is_some() {
+            return Varying { range: from..to, left: Times::UNIT, right: Times::UNIT };
         }
         let mut range = self.span_of_hands(from, to);
         for &i in &self.field.index.everywhere {

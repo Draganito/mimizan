@@ -403,6 +403,7 @@ impl App {
                         bands: self.bands_kept,
                         film: self.film_kept,
                         chroma_noise: self.chroma_noise_kept,
+                        distortion: self.distortion_kept,
                     },
                 }
             }

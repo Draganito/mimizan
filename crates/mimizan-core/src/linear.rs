@@ -165,7 +165,7 @@ pub struct Written {
 /// file's plus the user's 90° turns), the recipe's straighten, and the
 /// crop on the straightened frame. The straighten is a turn alone, no
 /// size step, so it resamples with [`STRAIGHTEN_KERNEL`].
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Framing {
     /// TIFF orientation to apply, 1..=8.
     pub orientation: u16,
@@ -173,12 +173,16 @@ pub struct Framing {
     pub angle: f64,
     /// Window on the straightened frame.
     pub crop: Option<CropRect>,
+    /// Distortion profile of the sensor plane. Applied when `correct` is set.
+    pub distortion: Option<crate::distortion::Profile>,
+    /// Read the corrected picture. Off leaves the sensor grid.
+    pub correct: bool,
 }
 
 impl Framing {
     /// Upright by `orientation`, nothing else.
     pub fn upright(orientation: u16) -> Self {
-        Self { orientation, angle: 0.0, crop: None }
+        Self { orientation, angle: 0.0, crop: None, distortion: None, correct: false }
     }
 }
 
@@ -186,6 +190,28 @@ impl Framing {
 /// that is already upright and an angle that does not turn borrow `p`;
 /// only a real turn or a crop allocates.
 fn framed<'a>(p: &'a Plane, f: &Framing, kernel: ResampleKernel) -> Cow<'a, Plane> {
+    if f.correct {
+        if let Some(profile) = &f.distortion {
+            let (sw, sh) = (p.width, p.height);
+            let (uw, uh) = if matches!(f.orientation, 5..=8) { (sh, sw) } else { (sw, sh) };
+            let (fw, fh) = crate::straighten::frame_size(uw, uh, f.angle);
+            let (dw, dh) = match f.crop {
+                Some(c) => {
+                    let c = c.sanitized(fw as u32, fh as u32);
+                    (c.w as usize, c.h as usize)
+                }
+                None => (fw, fh),
+            };
+            let orientation = f.orientation;
+            let angle = f.angle;
+            let crop = f.crop;
+            let profile = profile.clone();
+            let map = |x: f64, y: f64| {
+                crate::distortion::sample_to_sensor(&profile, orientation, sw, sh, angle, crop, dw, dh, x, y)
+            };
+            return Cow::Owned(crate::straighten::warp_plane_samples(p, dw, dh, kernel, &map, true));
+        }
+    }
     let oriented = if (2..=8).contains(&f.orientation) {
         Cow::Owned(orient(p, f.orientation))
     } else {
@@ -638,7 +664,7 @@ mod tests {
         let mask = Plane::from_vec(w, h, vec![1.0; w * h]);
         let path = tmp("neg_turned.tif");
         let crop = Some(CropRect { x: 4, y: 3, w: 30, h: 20 });
-        let framing = Framing { orientation: 6, angle: -4.0, crop };
+        let framing = Framing { orientation: 6, angle: -4.0, crop, distortion: None, correct: false };
         let (fw, fh) = crate::straighten::frame_size(h, w, -4.0);
         assert!(fw < h && fh < w, "{fw}x{fh}");
         let got = write_negative(&path, &plane, Some(&mask), &framing, 1.0, "{}").unwrap();

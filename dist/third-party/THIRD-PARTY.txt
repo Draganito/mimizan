@@ -13,3 +13,11 @@ option-ext
     By Simon Ochsenreither.
     Mozilla Public License 2.0: https://www.mozilla.org/MPL/2.0/
     Source: https://github.com/soc/option-ext
+
+lensfun database
+    Distortion coefficients of cameras and lenses, in the lensfun/ folder.
+    By the lensfun contributors and the original PTLens measurements of
+    Tom Niemann. Creative Commons Attribution-ShareAlike 3.0. The text is
+    in lensfun/COPYING.CC_BY-SA_3.0. Mimizan Lab reads the XML and computes
+    the warp itself; it does not link the lensfun library.
+    Source: https://github.com/lensfun/lensfun
