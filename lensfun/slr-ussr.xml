@@ -1,4 +1,11 @@
-<lensdatabase version="1">
+<!DOCTYPE lensdatabase SYSTEM "lensfun-database.dtd">
+<!--
+    This file contains some of the cameras and lenses from:
+    "Krasnogorsky zavod" JSC (http://www.zenit-foto.ru/english/index.htm)
+    "Belarusian Optical and Mechanical Associtaion" (http://www.belomo.by/)
+-->
+<lensdatabase version="2">
+
     <camera>
         <maker>KMZ</maker>
         <maker lang="ru">КМЗ</maker>
@@ -7,6 +14,7 @@
         <mount>M42</mount>
         <cropfactor>1</cropfactor>
     </camera>
+
     <camera>
         <maker>KMZ</maker>
         <maker lang="ru">КМЗ</maker>
@@ -15,6 +23,7 @@
         <mount>Pentax K</mount>
         <cropfactor>1</cropfactor>
     </camera>
+
     <camera>
         <maker>KMZ</maker>
         <maker lang="ru">КМЗ</maker>
@@ -23,6 +32,7 @@
         <mount>Pentax K</mount>
         <cropfactor>1</cropfactor>
     </camera>
+
     <camera>
         <maker>KMZ</maker>
         <maker lang="ru">КМЗ</maker>
@@ -31,6 +41,7 @@
         <mount>Pentax K</mount>
         <cropfactor>1</cropfactor>
     </camera>
+
     <camera>
         <maker>KMZ</maker>
         <maker lang="ru">КМЗ</maker>
@@ -39,6 +50,7 @@
         <mount>M42</mount>
         <cropfactor>1</cropfactor>
     </camera>
+
     <camera>
         <maker>KMZ</maker>
         <maker lang="ru">КМЗ</maker>
@@ -47,73 +59,7 @@
         <mount>Pentax K</mount>
         <cropfactor>1</cropfactor>
     </camera>
-    <lens>
-        <maker>KMZ</maker>
-        <maker lang="ru">КМЗ</maker>
-        <model>MC Mir-20M 3.5/20</model>
-        <model lang="ru">МС Мир-20М 3.5/20</model>
-        <mount>M42</mount>
-        <cropfactor>1</cropfactor>
-    </lens>
-    <lens>
-        <maker>KMZ</maker>
-        <maker lang="ru">КМЗ</maker>
-        <model>MC Zenitar 2.8/16</model>
-        <model lang="ru">МС Зенитар 2.8/16</model>
-        <mount>M42</mount>
-        <mount>Pentax K</mount>
-        <mount>Nikon F</mount>
-        <type>fisheye</type>
-        <cropfactor>1</cropfactor>
-    </lens>
-    <lens>
-        <maker>KMZ</maker>
-        <maker lang="ru">КМЗ</maker>
-        <model>MC Zenitar 2/50</model>
-        <model lang="ru">МС Зенитар 2/50</model>
-        <mount>M42</mount>
-        <mount>Pentax K</mount>
-        <cropfactor>1</cropfactor>
-    </lens>
-    <lens>
-        <maker>KMZ</maker>
-        <maker lang="ru">КМЗ</maker>
-        <model>MC APO Telezenitar 2.8/135</model>
-        <model lang="ru">МС АПО Телезенитар 2.8/135</model>
-        <mount>M42</mount>
-        <cropfactor>1</cropfactor>
-    </lens>
-    <lens>
-        <maker>KMZ</maker>
-        <maker lang="ru">КМЗ</maker>
-        <model>MC APO Telezenitar 4.5/300</model>
-        <model lang="ru">МС АПО Телезенитар 4.5/300</model>
-        <mount>M42</mount>
-        <cropfactor>1</cropfactor>
-    </lens>
-    <lens>
-        <maker>KMZ</maker>
-        <maker lang="ru">КМЗ</maker>
-        <model>MC Variozenitar-K 2.8-3.5/25-45</model>
-        <model lang="ru">МС Вариозенитар-К 2.8-3.5/25-45</model>
-        <mount>M42</mount>
-        <focal min="25" max="45"/>
-        <aperture min="2.8"/>
-        <cropfactor>1</cropfactor>
-    </lens>
-    <lens>
-        <maker>BelOMO</maker>
-        <maker lang="ru">БелОМО</maker>
-        <model>MC Peleng 3.5/8</model>
-        <model lang="ru">МС Пеленг 3.5/8</model>
-        <mount>M42</mount>
-        <mount>Pentax K</mount>
-        <mount>Nikon F</mount>
-        <mount>Canon EF</mount>
-        <aperture min="3.5" max="16"/>
-        <type>fisheye</type>
-        <cropfactor>1</cropfactor>
-    </lens>
+
     <lens>
         <maker>KMZ</maker>
         <maker lang="ru">КМЗ</maker>
@@ -127,6 +73,7 @@
             <distortion model="poly3" focal="1000" k1="0.00451"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>KMZ</maker>
         <maker lang="ru">КМЗ</maker>
@@ -154,6 +101,7 @@
             <vignetting model="pa" focal="58" aperture="16" distance="1000" k1="-0.3149" k2="0.2956" k3="-0.1347"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>KMZ</maker>
         <maker lang="ru">КМЗ</maker>
@@ -181,6 +129,7 @@
             <vignetting model="pa" focal="58" aperture="16" distance="1000" k1="-0.4313" k2="0.2398" k3="-0.0788"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>KMZ</maker>
         <maker lang="ru">КМЗ</maker>
@@ -189,7 +138,7 @@
         <mount>M42</mount>
         <cropfactor>1</cropfactor>
         <calibration>
-            <!-- Taken with ILCE 7RM2 -->
+	    <!-- Taken with ILCE 7RM2 -->
             <distortion model="ptlens" focal="58" a="-0.00006" b="-0.00202" c="0.00992"/>
             <tca model="poly3" focal="58" vr="1.0000701" vb="0.9998276"/>
             <vignetting model="pa" focal="58" aperture="2" distance="10" k1="-1.4614" k2="1.3711" k3="-0.5946"/>
@@ -208,6 +157,7 @@
             <vignetting model="pa" focal="58" aperture="16" distance="1000" k1="-0.2872" k2="0.1130" k3="-0.1066"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>MTO</maker>
         <maker lang="ru">МТО</maker>
@@ -221,6 +171,7 @@
             <vignetting model="pa" focal="500" aperture="8" distance="1000" k1="-1.0017" k2="1.0513" k3="-0.4818"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>KMZ</maker>
         <maker lang="ru">КМЗ</maker>
@@ -246,6 +197,7 @@
             <vignetting model="pa" focal="37" aperture="16" distance="1000" k1="-0.3301" k2="0.1592" k3="-0.0901"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>KMZ</maker>
         <maker lang="ru">КМЗ</maker>
@@ -271,6 +223,7 @@
             <vignetting model="pa" focal="37" aperture="16" distance="1000" k1="-0.7313" k2="0.6077" k3="-0.2711"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>KMZ</maker>
         <maker lang="ru">КМЗ</maker>
@@ -298,6 +251,7 @@
             <vignetting model="pa" focal="85" aperture="22" distance="1000" k1="-0.3336" k2="0.5497" k3="-0.3824"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>KMZ</maker>
         <maker lang="ru">КМЗ</maker>
@@ -323,6 +277,7 @@
             <vignetting model="pa" focal="50" aperture="16" distance="1000" k1="-0.4402" k2="0.2049" k3="-0.0582"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>KMZ</maker>
         <maker lang="ru">КМЗ</maker>
@@ -350,4 +305,5 @@
             <vignetting model="pa" focal="135" aperture="22" distance="1000" k1="-0.5032" k2="0.6805" k3="-0.3744"/>
         </calibration>
     </lens>
+
 </lensdatabase>

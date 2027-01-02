@@ -91,18 +91,22 @@ impl Profile {
         let (dx, dy) = (x - self.cx, y - self.cy);
         match &self.model {
             Model::Warp { kr, kt } => warp_source(dx, dy, self.cx, self.cy, w, h, kr, kt),
-            Model::Ptlens { a, b, c } => {
-                lensfun_source(dx, dy, self.cx, self.cy, w, h, |ru| ru * (a * ru.powi(3) + b * ru * ru + c * ru + 1.0 - a - b - c))
-            }
+            Model::Ptlens { a, b, c } => lensfun_source(dx, dy, self.cx, self.cy, w, h, |ru| {
+                ru * (a * ru.powi(3) + b * ru * ru + c * ru + 1.0 - a - b - c)
+            }),
             Model::Poly3 { k1 } => {
                 lensfun_source(dx, dy, self.cx, self.cy, w, h, |ru| ru * (1.0 - k1 + k1 * ru * ru))
             }
-            Model::Poly5 { k1, k2 } => {
-                lensfun_source(dx, dy, self.cx, self.cy, w, h, |ru| ru * (1.0 + k1 * ru * ru + k2 * ru.powi(4)))
-            }
+            Model::Poly5 { k1, k2 } => lensfun_source(dx, dy, self.cx, self.cy, w, h, |ru| {
+                ru * (1.0 + k1 * ru * ru + k2 * ru.powi(4))
+            }),
             Model::Spline { knots } => spline_source(dx, dy, self.cx, self.cy, w, h, knots),
-            Model::NikonZ { k1, k2, k3, q } => nikon_source(dx, dy, self.cx, self.cy, w, h, *k1, *k2, *k3, *q),
-            Model::Panasonic { scale, a, b, c } => panasonic_source(dx, dy, self.cx, self.cy, w, h, *scale, *a, *b, *c),
+            Model::NikonZ { k1, k2, k3, q } => {
+                nikon_source(dx, dy, self.cx, self.cy, w, h, *k1, *k2, *k3, *q)
+            }
+            Model::Panasonic { scale, a, b, c } => {
+                panasonic_source(dx, dy, self.cx, self.cy, w, h, *scale, *a, *b, *c)
+            }
         }
     }
 
@@ -123,7 +127,8 @@ impl Profile {
                 break;
             }
             let step = 0.5;
-            let (sx2, sy2) = self.source(self.cx + dx * (ru + step) / rd, self.cy + dy * (ru + step) / rd, w, h);
+            let (sx2, sy2) =
+                self.source(self.cx + dx * (ru + step) / rd, self.cy + dy * (ru + step) / rd, w, h);
             let rs2 = ((sx2 - self.cx).powi(2) + (sy2 - self.cy).powi(2)).sqrt();
             let deriv = (rs2 - rs) / step;
             if deriv.abs() < 1e-12 {
@@ -187,7 +192,16 @@ fn farthest_corner(cx: f64, cy: f64, w: usize, h: usize) -> f64 {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn warp_source(dx: f64, dy: f64, cx: f64, cy: f64, w: usize, h: usize, kr: &[f64; 4], kt: &[f64; 2]) -> (f64, f64) {
+fn warp_source(
+    dx: f64,
+    dy: f64,
+    cx: f64,
+    cy: f64,
+    w: usize,
+    h: usize,
+    kr: &[f64; 4],
+    kt: &[f64; 2],
+) -> (f64, f64) {
     let m = farthest_corner(cx, cy, w, h);
     let nx = dx / m;
     let ny = dy / m;
@@ -243,7 +257,18 @@ fn spline_source(dx: f64, dy: f64, cx: f64, cy: f64, w: usize, h: usize, knots: 
 }
 
 #[allow(clippy::too_many_arguments)]
-fn nikon_source(dx: f64, dy: f64, cx: f64, cy: f64, w: usize, h: usize, k1: f64, k2: f64, k3: f64, q: f64) -> (f64, f64) {
+fn nikon_source(
+    dx: f64,
+    dy: f64,
+    cx: f64,
+    cy: f64,
+    w: usize,
+    h: usize,
+    k1: f64,
+    k2: f64,
+    k3: f64,
+    q: f64,
+) -> (f64, f64) {
     let half_diag = 0.5 * ((w as f64).powi(2) + (h as f64).powi(2)).sqrt();
     let r = (dx * dx + dy * dy).sqrt();
     let rho = r / half_diag.max(1e-9);
@@ -258,7 +283,18 @@ fn panasonic_corrected_radius(rd: f64, scale: f64, a: f64, b: f64, c: f64) -> f6
 }
 
 #[allow(clippy::too_many_arguments)]
-fn panasonic_source(dx: f64, dy: f64, cx: f64, cy: f64, w: usize, h: usize, scale: f64, a: f64, b: f64, c: f64) -> (f64, f64) {
+fn panasonic_source(
+    dx: f64,
+    dy: f64,
+    cx: f64,
+    cy: f64,
+    w: usize,
+    h: usize,
+    scale: f64,
+    a: f64,
+    b: f64,
+    c: f64,
+) -> (f64, f64) {
     let m = farthest_corner(cx, cy, w, h);
     let ru = (dx * dx + dy * dy).sqrt() / m;
     if ru < 1e-15 {
@@ -418,10 +454,16 @@ pub fn lensfun_dir() -> Option<PathBuf> {
 }
 
 /// Build a profile on the full sensor, centre at the middle of `w×h`.
-pub(crate) fn centred(source: Source, lens: Option<String>, focal_mm: Option<f64>, w: usize, h: usize, model: Model) -> Profile {
+pub(crate) fn centred(
+    source: Source,
+    lens: Option<String>,
+    focal_mm: Option<f64>,
+    w: usize,
+    h: usize,
+    model: Model,
+) -> Profile {
     Profile { source, lens, focal_mm, cx: w as f64 / 2.0, cy: h as f64 / 2.0, model }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -456,7 +498,8 @@ mod tests {
     #[test]
     fn identity_warp_leaves_the_centre_and_a_grid_line() {
         let (w, h) = frame_wh();
-        let p = centred(Source::File, None, None, w, h, Model::Warp { kr: [1.0, 0.0, 0.0, 0.0], kt: [0.0, 0.0] });
+        let p =
+            centred(Source::File, None, None, w, h, Model::Warp { kr: [1.0, 0.0, 0.0, 0.0], kt: [0.0, 0.0] });
         let (x, y) = p.source(300.5, 200.5, w, h);
         assert!((x - 300.5).abs() < 1e-12 && (y - 200.5).abs() < 1e-12);
         let (x, y) = p.source(10.5, 200.5, w, h);
@@ -571,7 +614,8 @@ mod tests {
     #[test]
     fn d610_falls_back_to_lensfun() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lensfun");
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/film-negatives/farbe/latejunction_DSC2067.NEF");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/film-negatives/farbe/latejunction_DSC2067.NEF");
         if !path.is_file() || !dir.is_dir() {
             return;
         }
@@ -579,6 +623,21 @@ mod tests {
         assert!(file::from_file(&path, &frame).is_none(), "D610 has no embedded coefficients");
         let p = profile_of(&path, &frame, Some(&dir)).expect("lensfun fallback");
         assert_eq!(p.source, Source::Lensfun);
+    }
+
+    #[test]
+    fn lensfun_finds_the_d850_105_14e() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lensfun");
+        let path = Path::new("/home/dragan/Downloads/nikon_d850_01.nef");
+        if !path.is_file() || !dir.is_dir() {
+            return;
+        }
+        let frame = crate::decode::RawlerDecoder.decode(path).expect("D850");
+        assert!(file::from_file(path, &frame).is_none(), "D850 has no embedded coefficients");
+        let p = profile_of(path, &frame, Some(&dir)).expect("lensfun 105/1.4E");
+        assert_eq!(p.source, Source::Lensfun);
+        assert!(p.lens.as_deref().is_some_and(|n| n.contains("105mm f/1.4E")), "{:?}", p.lens);
+        assert!(matches!(p.model, Model::Ptlens { .. } | Model::Poly3 { .. } | Model::Poly5 { .. }));
     }
 
     #[test]

@@ -1,4 +1,5 @@
-<lensdatabase version="1">
+<!DOCTYPE lensdatabase SYSTEM "lensfun-database.dtd">
+<lensdatabase version="2">
     <lens>
         <!-- Fixme: The versions I and II are optically equivalent.  At the
              same time, exiv2 doesn't seem to be able to distinguish between
@@ -21,12 +22,11 @@
             <distortion model="ptlens" focal="16" a="0.001" b="-0.023" c="0.021"/>
         </calibration>
     </lens>
+
     <lens>
         <!-- Fixme: The versions I and II are optically equivalent.  At the
              same time, exiv2 doesn't seem to be able to distinguish between
-             them (well, version II has ID 122 instead of 116), so I don't
-             create a second entry.  But once Lensfun has aliases, the II
-             version should be added as an alias. -->
+             them (well, version II has ID 122 instead of 116). -->
         <maker>Tokina</maker>
         <model>Tokina 11-16mm f/2.8 AT-X 116 AF Pro DX</model>
         <model lang="en">Tokina AF 11-16mm f/2.8 AT-X Pro DX</model>
@@ -116,24 +116,90 @@
             <vignetting model="pa" focal="16" aperture="22" distance="1000" k1="-0.1690" k2="-0.2027" k3="0.1971"/>
         </calibration>
     </lens>
+
+    <lens>
+        <maker>Tokina</maker>
+        <model>Tokina AT-X 116 PRO DX II (AF 11-16mm f/2.8)</model>
+        <model lang="en">Tokina AT-X 116 PRO DX II (11-16mm f/2.8)</model>
+        <mount>Canon EF</mount>
+        <mount>Nikon F AF</mount>
+        <mount>Sony Alpha</mount>
+        <cropfactor>1.53</cropfactor>
+        <calibration>
+            <!-- Taken with Nikon D90 -->
+            <distortion model="ptlens" focal="11" a="-0.00574" b="-0.00115" c="0.0022"/>
+            <distortion model="ptlens" focal="12" a="-0.00494" b="-0.00187" c="0.00464"/>
+            <distortion model="ptlens" focal="13" a="-0.00597" b="0.00615" c="-0.0041"/>
+            <distortion model="ptlens" focal="14" a="-0.00852" b="0.01584" c="-0.01187"/>
+            <distortion model="ptlens" focal="15" a="-0.00318" b="-0.0002" c="0.00625"/>
+            <distortion model="ptlens" focal="16" a="-0.00972" b="0.0226" c="-0.01691"/>
+            <tca model="poly3" focal="11" vr="1.00055" vb="1.00044" />
+            <tca model="poly3" focal="13" vr="1.00041" vb="1.00039" />
+            <tca model="poly3" focal="16" vr="1.00028" vb="1.00056" />
+            <vignetting model="pa" focal="11" aperture="2.8" distance="10" k1="-0.0831" k2="-0.5232" k3="0.0868"/>
+            <vignetting model="pa" focal="11" aperture="2.8" distance="1000" k1="-0.0831" k2="-0.5232" k3="0.0868"/>
+            <vignetting model="pa" focal="11" aperture="4" distance="10" k1="-0.2850" k2="0.5897" k3="-0.6699"/>
+            <vignetting model="pa" focal="11" aperture="4" distance="1000" k1="-0.2850" k2="0.5897" k3="-0.6699"/>
+            <vignetting model="pa" focal="11" aperture="5.6" distance="10" k1="-0.1864" k2="0.2056" k3="-0.2454"/>
+            <vignetting model="pa" focal="11" aperture="5.6" distance="1000" k1="-0.1864" k2="0.2056" k3="-0.2454"/>
+            <vignetting model="pa" focal="11" aperture="8" distance="10" k1="-0.1208" k2="-0.0757" k3="0.0101"/>
+            <vignetting model="pa" focal="11" aperture="8" distance="1000" k1="-0.1208" k2="-0.0757" k3="0.0101"/>
+            <vignetting model="pa" focal="11" aperture="11" distance="10" k1="-0.3061" k2="0.2936" k3="-0.1693"/>
+            <vignetting model="pa" focal="11" aperture="11" distance="1000" k1="-0.3061" k2="0.2936" k3="-0.1693"/>
+            <vignetting model="pa" focal="11" aperture="16" distance="10" k1="-0.3238" k2="0.2999" k3="-0.1820"/>
+            <vignetting model="pa" focal="11" aperture="16" distance="1000" k1="-0.3238" k2="0.2999" k3="-0.1820"/>
+            <vignetting model="pa" focal="11" aperture="22" distance="10" k1="-0.2868" k2="0.2308" k3="-0.1437"/>
+            <vignetting model="pa" focal="11" aperture="22" distance="1000" k1="-0.2868" k2="0.2308" k3="-0.1437"/>
+            <vignetting model="pa" focal="13" aperture="2.8" distance="10" k1="-0.5968" k2="0.3014" k3="-0.0935"/>
+            <vignetting model="pa" focal="13" aperture="2.8" distance="1000" k1="-0.5968" k2="0.3014" k3="-0.0935"/>
+            <vignetting model="pa" focal="13" aperture="4" distance="10" k1="-0.3064" k2="0.1778" k3="-0.1072"/>
+            <vignetting model="pa" focal="13" aperture="4" distance="1000" k1="-0.3064" k2="0.1778" k3="-0.1072"/>
+            <vignetting model="pa" focal="13" aperture="5.6" distance="10" k1="-0.2705" k2="0.1564" k3="-0.0627"/>
+            <vignetting model="pa" focal="13" aperture="5.6" distance="1000" k1="-0.2705" k2="0.1564" k3="-0.0627"/>
+            <vignetting model="pa" focal="13" aperture="8" distance="10" k1="-0.3703" k2="0.3381" k3="-0.1411"/>
+            <vignetting model="pa" focal="13" aperture="8" distance="1000" k1="-0.3703" k2="0.3381" k3="-0.1411"/>
+            <vignetting model="pa" focal="13" aperture="11" distance="10" k1="-0.3382" k2="0.2410" k3="-0.0771"/>
+            <vignetting model="pa" focal="13" aperture="11" distance="1000" k1="-0.3382" k2="0.2410" k3="-0.0771"/>
+            <vignetting model="pa" focal="13" aperture="16" distance="10" k1="-0.3577" k2="0.3309" k3="-0.1419"/>
+            <vignetting model="pa" focal="13" aperture="16" distance="1000" k1="-0.3577" k2="0.3309" k3="-0.1419"/>
+            <vignetting model="pa" focal="13" aperture="22" distance="10" k1="-0.4300" k2="0.4152" k3="-0.1596"/>
+            <vignetting model="pa" focal="13" aperture="22" distance="1000" k1="-0.4300" k2="0.4152" k3="-0.1596"/>
+            <vignetting model="pa" focal="16" aperture="2.8" distance="10" k1="-0.6056" k2="0.4416" k3="-0.1582"/>
+            <vignetting model="pa" focal="16" aperture="2.8" distance="1000" k1="-0.6056" k2="0.4416" k3="-0.1582"/>
+            <vignetting model="pa" focal="16" aperture="4" distance="10" k1="-0.1629" k2="-0.2410" k3="0.1636"/>
+            <vignetting model="pa" focal="16" aperture="4" distance="1000" k1="-0.1629" k2="-0.2410" k3="0.1636"/>
+            <vignetting model="pa" focal="16" aperture="5.6" distance="10" k1="-0.1493" k2="-0.0167" k3="-0.0177"/>
+            <vignetting model="pa" focal="16" aperture="5.6" distance="1000" k1="-0.1493" k2="-0.0167" k3="-0.0177"/>
+            <vignetting model="pa" focal="16" aperture="8" distance="10" k1="-0.1820" k2="0.0255" k3="-0.0258"/>
+            <vignetting model="pa" focal="16" aperture="8" distance="1000" k1="-0.1820" k2="0.0255" k3="-0.0258"/>
+            <vignetting model="pa" focal="16" aperture="11" distance="10" k1="-0.3111" k2="0.2721" k3="-0.1439"/>
+            <vignetting model="pa" focal="16" aperture="11" distance="1000" k1="-0.3111" k2="0.2721" k3="-0.1439"/>
+            <vignetting model="pa" focal="16" aperture="16" distance="10" k1="-0.2591" k2="0.1005" k3="0.0101"/>
+            <vignetting model="pa" focal="16" aperture="16" distance="1000" k1="-0.2591" k2="0.1005" k3="0.0101"/>
+            <vignetting model="pa" focal="16" aperture="22" distance="10" k1="-0.2605" k2="0.1708" k3="-0.0913"/>
+        </calibration>
+    </lens>
+
     <lens>
         <maker>Tokina</maker>
         <model>Tokina ATX-i 11-20mm F2.8 CF</model>
         <mount>Nikon F AF</mount>
+        <mount>Canon EF</mount>
         <cropfactor>1.523</cropfactor>
         <calibration>
-            <distortion model="ptlens" focal="11.0" a="0.001" b="-0.022" c="0.024"/>
-            <distortion model="ptlens" focal="14.0" a="0.002" b="-0.018" c="0.026"/>
-            <distortion model="ptlens" focal="16.0" a="0.002" b="-0.013" c="0.016"/>
-            <distortion model="ptlens" focal="18.0" a="0.001" b="-0.005" c="0.008"/>
-            <distortion model="ptlens" focal="20.0" a="0.001" b="-0.004" c="0.003"/>
-            <tca model="poly3" focal="11.0" vr="1.0001134" vb="1.0002314"/>
-            <tca model="poly3" focal="14.0" vr="1.0000468" vb="1.0003206"/>
-            <tca model="poly3" focal="16.0" vr="1.0000242" vb="1.0003159"/>
-            <tca model="poly3" focal="18.0" vr="0.9999970" vb="1.0003620"/>
-            <tca model="poly3" focal="20.0" vr="0.9999960" vb="1.0003542"/>
+            <distortion model="ptlens" focal="11.0" a="0.001" b="-0.022" c="0.024" />
+            <distortion model="ptlens" focal="14.0" a="0.002" b="-0.018" c="0.026" />
+            <distortion model="ptlens" focal="16.0" a="0.002" b="-0.013" c="0.016" />
+            <distortion model="ptlens" focal="18.0" a="0.001" b="-0.005" c="0.008" />
+            <distortion model="ptlens" focal="20.0" a="0.001" b="-0.004" c="0.003" />
+            <tca model="poly3" focal="11.0" vr="1.0001134" vb="1.0002314" />
+            <tca model="poly3" focal="14.0" vr="1.0000468" vb="1.0003206" />
+            <tca model="poly3" focal="16.0" vr="1.0000242" vb="1.0003159" />
+            <tca model="poly3" focal="18.0" vr="0.9999970" vb="1.0003620" />
+            <tca model="poly3" focal="20.0" vr="0.9999960" vb="1.0003542" />
         </calibration>
     </lens>
+
     <lens>
         <maker>Tokina</maker>
         <model>Tokina 12-24mm f/4 AT-X 124 AF Pro DX</model>
@@ -152,6 +218,7 @@
             <distortion model="ptlens" focal="24" a="0" b="0" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Tokina</maker>
         <model>Tokina AT-X 14-20 F2 PRO DX</model>
@@ -159,18 +226,18 @@
         <mount>Canon EF</mount>
         <cropfactor>1.523</cropfactor>
         <calibration>
-            <distortion model="ptlens" focal="14.0" a="-0.001" b="-0.012" c="0.008"/>
-            <distortion model="ptlens" focal="15.0" a="0.001" b="-0.009" c="-0.011"/>
-            <distortion model="ptlens" focal="16.0" a="0" b="-0.013" c="0.014"/>
-            <distortion model="ptlens" focal="18.0" a="0.001" b="-0.01" c="0.009"/>
-            <distortion model="ptlens" focal="20.0" a="0" b="-0.006" c="0.004"/>
-            <tca model="poly3" focal="14.0" vr="1.0001592" vb="1.0002985"/>
-            <tca model="poly3" focal="15.0" vr="1.0001189" vb="1.0003740"/>
-            <tca model="poly3" focal="16.0" vr="1.0001075" vb="1.0003810"/>
-            <tca model="poly3" focal="17.0" vr="1.0001076" vb="1.0003006"/>
-            <tca model="poly3" focal="18.0" vr="1.0001118" vb="1.0002641"/>
-            <tca model="poly3" focal="19.0" vr="1.0001202" vb="1.0002509"/>
-            <tca model="poly3" focal="20.0" vr="1.0001329" vb="1.0002173"/>
+            <distortion model="ptlens" focal="14.0" a="-0.001" b="-0.012" c="0.008" />
+            <distortion model="ptlens" focal="15.0" a="0.001" b="-0.009" c="-0.011" />
+            <distortion model="ptlens" focal="16.0" a="0" b="-0.013" c="0.014" />
+            <distortion model="ptlens" focal="18.0" a="0.001" b="-0.01" c="0.009" />
+            <distortion model="ptlens" focal="20.0" a="0" b="-0.006" c="0.004" />
+            <tca model="poly3" focal="14.0" vr="1.0001592" vb="1.0002985" />
+            <tca model="poly3" focal="15.0" vr="1.0001189" vb="1.0003740" />
+            <tca model="poly3" focal="16.0" vr="1.0001075" vb="1.0003810" />
+            <tca model="poly3" focal="17.0" vr="1.0001076" vb="1.0003006" />
+            <tca model="poly3" focal="18.0" vr="1.0001118" vb="1.0002641" />
+            <tca model="poly3" focal="19.0" vr="1.0001202" vb="1.0002509" />
+            <tca model="poly3" focal="20.0" vr="1.0001329" vb="1.0002173" />
             <!-- Taken with Nikon D7500 -->
             <vignetting model="pa" focal="14" aperture="2" distance="0.28" k1="-0.5899" k2="-0.2477" k3="0.1909"/>
             <vignetting model="pa" focal="14" aperture="2" distance="0.5" k1="-0.6219" k2="-0.1669" k3="0.1963"/>
@@ -274,6 +341,7 @@
             <vignetting model="pa" focal="20" aperture="22" distance="1000" k1="-0.3102" k2="0.0302" k3="0.0095"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Tokina</maker>
         <model>Tokina 19-35mm f/3.5-4.5 AF 193</model>
@@ -293,6 +361,7 @@
             <distortion model="ptlens" focal="35" a="0" b="-0.000829" c="-0.007504"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Tokina</maker>
         <model>Tokina 28-70mm f/2.8 AT-X 287 Pro SV</model>
@@ -311,6 +380,7 @@
             <distortion model="poly3" focal="70" k1="0.003103"/>
         </calibration>
     </lens>
+
     <lens>
         <!-- Calibrated on Nikon D810 by Julian Rowntree, April 2020 -->
         <maker>Tokina</maker>
@@ -342,6 +412,7 @@
             <tca model="poly3" focal="70" vr="0.9999201" vb="0.9997762"/>
         </calibration>
     </lens>
+
     <lens>
         <!-- This is a pure manual lens with no EXIF footprint. -->
         <maker>Tokina</maker>
@@ -360,6 +431,7 @@
             <tca model="poly3" focal="200" br="-0.0000075" vr="0.9993965" bb="-0.0000782" vb="0.9994524"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Tokina</maker>
         <model>Tokina 17mm f/3.5 AT-X 17 AF Pro</model>
@@ -372,6 +444,7 @@
             <distortion model="poly3" focal="17" k1="-0.012125"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Tokina</maker>
         <model>Tokina 17mm f/3.5 AT-X 17 AF Pro</model>
@@ -384,36 +457,38 @@
             <distortion model="ptlens" focal="17" a="0" b="-0.004083" c="-0.015672"/>
         </calibration>
     </lens>
+    
     <lens>
         <maker>Tokina</maker>
         <model>Tokina 17mm f/3.5 AT-X 17 AF Pro</model>
         <mount>Canon EF</mount>
         <cropfactor>1</cropfactor>
         <calibration>
-            <distortion model="ptlens" focal="17.0" a="0.009" b="-0.001" c="-0.059"/>
-            <tca model="poly3" focal="17.0" vr="1.0003223" vb="1.0000513"/>
-            <vignetting model="pa" focal="17.0" aperture="3.5" distance="0.25" k1="-0.7709374" k2="-0.2582311" k3="0.3105781"/>
-            <vignetting model="pa" focal="17.0" aperture="3.5" distance="0.5" k1="-0.8159654" k2="-0.1581800" k3="0.2417777"/>
-            <vignetting model="pa" focal="17.0" aperture="3.5" distance="1.5" k1="-0.7055708" k2="-0.3593165" k3="0.3286411"/>
-            <vignetting model="pa" focal="17.0" aperture="3.5" distance="1000" k1="-0.6963268" k2="-0.3397731" k3="0.2918477"/>
-            <vignetting model="pa" focal="17.0" aperture="5.0" distance="0.25" k1="-0.8580720" k2="0.2014674" k3="0.0114345"/>
-            <vignetting model="pa" focal="17.0" aperture="5.0" distance="0.5" k1="-0.8822321" k2="0.2141567" k3="0.0064476"/>
-            <vignetting model="pa" focal="17.0" aperture="5.0" distance="1.5" k1="-0.7981581" k2="0.1503974" k3="-0.0316313"/>
-            <vignetting model="pa" focal="17.0" aperture="5.0" distance="1000" k1="-0.7727548" k2="0.1617771" k3="-0.0756839"/>
-            <vignetting model="pa" focal="17.0" aperture="7.1" distance="0.25" k1="-0.8365677" k2="0.1085976" k3="0.1027428"/>
-            <vignetting model="pa" focal="17.0" aperture="7.1" distance="0.5" k1="-0.8400408" k2="0.0793102" k3="0.1272177"/>
-            <vignetting model="pa" focal="17.0" aperture="7.1" distance="1.5" k1="-0.7866398" k2="0.0249410" k3="0.1262969"/>
-            <vignetting model="pa" focal="17.0" aperture="7.1" distance="1000" k1="-0.7570918" k2="0.0425956" k3="0.0720863"/>
-            <vignetting model="pa" focal="17.0" aperture="10.0" distance="0.25" k1="-0.9154341" k2="0.1943420" k3="0.0820829"/>
-            <vignetting model="pa" focal="17.0" aperture="10.0" distance="0.5" k1="-0.8901946" k2="0.1171638" k3="0.1306609"/>
-            <vignetting model="pa" focal="17.0" aperture="10.0" distance="1.5" k1="-0.7711105" k2="-0.0316293" k3="0.1750651"/>
-            <vignetting model="pa" focal="17.0" aperture="10.0" distance="1000" k1="-0.7519757" k2="-0.0670322" k3="0.1925755"/>
-            <vignetting model="pa" focal="17.0" aperture="22.0" distance="0.25" k1="-0.9378107" k2="0.1811523" k3="0.1143115"/>
-            <vignetting model="pa" focal="17.0" aperture="22.0" distance="0.5" k1="-0.8634166" k2="0.0765945" k3="0.1469881"/>
-            <vignetting model="pa" focal="17.0" aperture="22.0" distance="1.5" k1="-0.7647955" k2="-0.0457266" k3="0.1861739"/>
-            <vignetting model="pa" focal="17.0" aperture="22.0" distance="1000" k1="-0.8201483" k2="0.0254092" k3="0.1602543"/>
+            <distortion model="ptlens" focal="17.0" a="0.009" b="-0.001" c="-0.059" />
+            <tca model="poly3" focal="17.0" vr="1.0003223" vb="1.0000513" />
+            <vignetting model="pa" focal="17.0" aperture="3.5" distance="0.25" k1="-0.7709374" k2="-0.2582311" k3="0.3105781" />
+            <vignetting model="pa" focal="17.0" aperture="3.5" distance="0.5" k1="-0.8159654" k2="-0.1581800" k3="0.2417777" />
+            <vignetting model="pa" focal="17.0" aperture="3.5" distance="1.5" k1="-0.7055708" k2="-0.3593165" k3="0.3286411" />
+            <vignetting model="pa" focal="17.0" aperture="3.5" distance="1000" k1="-0.6963268" k2="-0.3397731" k3="0.2918477" />
+            <vignetting model="pa" focal="17.0" aperture="5.0" distance="0.25" k1="-0.8580720" k2="0.2014674" k3="0.0114345" />
+            <vignetting model="pa" focal="17.0" aperture="5.0" distance="0.5" k1="-0.8822321" k2="0.2141567" k3="0.0064476" />
+            <vignetting model="pa" focal="17.0" aperture="5.0" distance="1.5" k1="-0.7981581" k2="0.1503974" k3="-0.0316313" />
+            <vignetting model="pa" focal="17.0" aperture="5.0" distance="1000" k1="-0.7727548" k2="0.1617771" k3="-0.0756839" />
+            <vignetting model="pa" focal="17.0" aperture="7.1" distance="0.25" k1="-0.8365677" k2="0.1085976" k3="0.1027428" />
+            <vignetting model="pa" focal="17.0" aperture="7.1" distance="0.5" k1="-0.8400408" k2="0.0793102" k3="0.1272177" />
+            <vignetting model="pa" focal="17.0" aperture="7.1" distance="1.5" k1="-0.7866398" k2="0.0249410" k3="0.1262969" />
+            <vignetting model="pa" focal="17.0" aperture="7.1" distance="1000" k1="-0.7570918" k2="0.0425956" k3="0.0720863" />
+            <vignetting model="pa" focal="17.0" aperture="10.0" distance="0.25" k1="-0.9154341" k2="0.1943420" k3="0.0820829" />
+            <vignetting model="pa" focal="17.0" aperture="10.0" distance="0.5" k1="-0.8901946" k2="0.1171638" k3="0.1306609" />
+            <vignetting model="pa" focal="17.0" aperture="10.0" distance="1.5" k1="-0.7711105" k2="-0.0316293" k3="0.1750651" />
+            <vignetting model="pa" focal="17.0" aperture="10.0" distance="1000" k1="-0.7519757" k2="-0.0670322" k3="0.1925755" />
+            <vignetting model="pa" focal="17.0" aperture="22.0" distance="0.25" k1="-0.9378107" k2="0.1811523" k3="0.1143115" />
+            <vignetting model="pa" focal="17.0" aperture="22.0" distance="0.5" k1="-0.8634166" k2="0.0765945" k3="0.1469881" />
+            <vignetting model="pa" focal="17.0" aperture="22.0" distance="1.5" k1="-0.7647955" k2="-0.0457266" k3="0.1861739" />
+            <vignetting model="pa" focal="17.0" aperture="22.0" distance="1000" k1="-0.8201483" k2="0.0254092" k3="0.1602543" />
         </calibration>
     </lens>
+
     <lens>
         <maker>Tokina</maker>
         <model>Tokina 500mm f/8 RMC Mirror Lens</model>
@@ -431,6 +506,7 @@
             <tca model="poly3" focal="500" br="0.0000917" cr="-0.0001426" vr="0.9998064" bb="0.0002514" cb="-0.0004149" vb="0.9997489"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Tokina</maker>
         <model>Tokina AF 16-28mm f/2.8 AT-X Pro SD FX</model>
@@ -455,6 +531,7 @@
             <tca model="poly3" focal="28" br="0.0000373" vr="0.9999960" bb="-0.0000421" vb="1.0002272"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Tokina</maker>
         <model>Tokina AF 12-28mm f/4 AT-X Pro DX</model>
@@ -473,6 +550,7 @@
             <tca model="poly3" focal="28" br="0.0001388" vr="0.9998978" bb="-0.0001242" vb="1.0005127"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Tokina</maker>
         <model>Tokina AT-X M100 100mm f/2.8 Pro D Macro AF</model>
@@ -485,6 +563,7 @@
             <tca model="poly3" focal="100" vr="0.9998950" vb="0.9997397"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Tokina</maker>
         <model>Tokina AF 80-200mm f/2.8 AT-X 828 Pro</model>
@@ -507,6 +586,7 @@
             <tca model="poly3" focal="200" vr="0.9998570" vb="0.9999823"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Tokina</maker>
         <model>Tokina AF 28-80mm f/2.8 AT-X 280 Pro</model>
@@ -526,6 +606,7 @@
             <distortion model="ptlens" focal="80" a="0.00884" b="-0.01771" c="0.02833"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Tokina</maker>
         <model>Tokina AF 11-20mm f/2.8 AT-X Pro DX</model>
@@ -656,6 +737,74 @@
             <vignetting model="pa" focal="20.0" aperture="22.0" distance="1000" k1="-0.4255412" k2="0.1357385" k3="-0.0275120"/>
         </calibration>
     </lens>
+
+    <lens>
+        <maker>Tokina</maker>
+        <model>Tokina AT-X 11-20 F2.8 PRO DX Aspherical 11-20mm f/2.8</model>
+        <model lang="en">Tokina AT-X 11-20 F2.8 PRO DX</model>
+        <mount>Canon EF</mount>
+        <mount>Nikon F AF</mount>
+        <cropfactor>1.61</cropfactor>
+        <calibration>
+            <!-- Taken with Canon EOS 7D M2 -->
+            <distortion model="ptlens" focal="11" a="0.0050175" b="-0.0350292" c="0.0380205"/>
+            <distortion model="ptlens" focal="14" a="0.0008559" b="-0.0135414" c="0.018925"/>
+            <distortion model="ptlens" focal="16" a="0.0017915" b="-0.011938" c="0.0152492"/>
+            <distortion model="ptlens" focal="18" a="0.0016786" b="-0.0081301" c="0.0094081"/>
+            <distortion model="ptlens" focal="20" a="0.0023467" b="-0.011435" c="0.0156342"/>
+            <vignetting model="pa" focal="11" aperture="2.8" distance="10" k1="-0.2281" k2="-0.9088" k3="0.5464"/>
+            <vignetting model="pa" focal="11" aperture="2.8" distance="1000" k1="-0.2281" k2="-0.9088" k3="0.5464"/>
+            <vignetting model="pa" focal="11" aperture="4" distance="10" k1="-0.1686" k2="-0.6310" k3="0.3275"/>
+            <vignetting model="pa" focal="11" aperture="4" distance="1000" k1="-0.1686" k2="-0.6310" k3="0.3275"/>
+            <vignetting model="pa" focal="11" aperture="5.6" distance="10" k1="-0.1952" k2="-0.5732" k3="0.3520"/>
+            <vignetting model="pa" focal="11" aperture="5.6" distance="1000" k1="-0.1952" k2="-0.5732" k3="0.3520"/>
+            <vignetting model="pa" focal="11" aperture="8" distance="10" k1="-0.2114" k2="-0.5300" k3="0.3235"/>
+            <vignetting model="pa" focal="11" aperture="8" distance="1000" k1="-0.2114" k2="-0.5300" k3="0.3235"/>
+            <vignetting model="pa" focal="11" aperture="22" distance="10" k1="-0.2697" k2="-0.4471" k3="0.3041"/>
+            <vignetting model="pa" focal="11" aperture="22" distance="1000" k1="-0.2697" k2="-0.4471" k3="0.3041"/>
+            <vignetting model="pa" focal="14" aperture="2.8" distance="10" k1="-0.5939" k2="-0.0414" k3="0.1204"/>
+            <vignetting model="pa" focal="14" aperture="2.8" distance="1000" k1="-0.5939" k2="-0.0414" k3="0.1204"/>
+            <vignetting model="pa" focal="14" aperture="4" distance="10" k1="-0.0328" k2="-0.8025" k3="0.4012"/>
+            <vignetting model="pa" focal="14" aperture="4" distance="1000" k1="-0.0328" k2="-0.8025" k3="0.4012"/>
+            <vignetting model="pa" focal="14" aperture="5.6" distance="10" k1="-0.1101" k2="-0.5410" k3="0.2876"/>
+            <vignetting model="pa" focal="14" aperture="5.6" distance="1000" k1="-0.1101" k2="-0.5410" k3="0.2876"/>
+            <vignetting model="pa" focal="14" aperture="8" distance="10" k1="-0.1049" k2="-0.5675" k3="0.3090"/>
+            <vignetting model="pa" focal="14" aperture="8" distance="1000" k1="-0.1049" k2="-0.5675" k3="0.3090"/>
+            <vignetting model="pa" focal="14" aperture="22" distance="10" k1="-0.1693" k2="-0.5153" k3="0.3358"/>
+            <vignetting model="pa" focal="14" aperture="22" distance="1000" k1="-0.1693" k2="-0.5153" k3="0.3358"/>
+            <vignetting model="pa" focal="16" aperture="2.8" distance="10" k1="-0.5883" k2="0.1047" k3="-0.0038"/>
+            <vignetting model="pa" focal="16" aperture="2.8" distance="1000" k1="-0.5883" k2="0.1047" k3="-0.0038"/>
+            <vignetting model="pa" focal="16" aperture="4" distance="10" k1="-0.0075" k2="-0.8287" k3="0.4240"/>
+            <vignetting model="pa" focal="16" aperture="4" distance="1000" k1="-0.0075" k2="-0.8287" k3="0.4240"/>
+            <vignetting model="pa" focal="16" aperture="5.6" distance="10" k1="-0.0638" k2="-0.5552" k3="0.2773"/>
+            <vignetting model="pa" focal="16" aperture="5.6" distance="1000" k1="-0.0638" k2="-0.5552" k3="0.2773"/>
+            <vignetting model="pa" focal="16" aperture="8" distance="10" k1="-0.0824" k2="-0.5200" k3="0.2620"/>
+            <vignetting model="pa" focal="16" aperture="8" distance="1000" k1="-0.0824" k2="-0.5200" k3="0.2620"/>
+            <vignetting model="pa" focal="16" aperture="22" distance="10" k1="-0.1744" k2="-0.3690" k3="0.2063"/>
+            <vignetting model="pa" focal="16" aperture="22" distance="1000" k1="-0.1744" k2="-0.3690" k3="0.2063"/>
+            <vignetting model="pa" focal="18" aperture="2.8" distance="10" k1="-0.6246" k2="0.2896" k3="-0.1245"/>
+            <vignetting model="pa" focal="18" aperture="2.8" distance="1000" k1="-0.6246" k2="0.2896" k3="-0.1245"/>
+            <vignetting model="pa" focal="18" aperture="4" distance="10" k1="0.0049" k2="-0.8606" k3="0.4589"/>
+            <vignetting model="pa" focal="18" aperture="4" distance="1000" k1="0.0049" k2="-0.8606" k3="0.4589"/>
+            <vignetting model="pa" focal="18" aperture="5.6" distance="10" k1="-0.0750" k2="-0.4662" k3="0.2244"/>
+            <vignetting model="pa" focal="18" aperture="5.6" distance="1000" k1="-0.0750" k2="-0.4662" k3="0.2244"/>
+            <vignetting model="pa" focal="18" aperture="8" distance="10" k1="-0.0603" k2="-0.5358" k3="0.2830"/>
+            <vignetting model="pa" focal="18" aperture="8" distance="1000" k1="-0.0603" k2="-0.5358" k3="0.2830"/>
+            <vignetting model="pa" focal="18" aperture="22" distance="10" k1="-0.1619" k2="-0.3420" k3="0.1883"/>
+            <vignetting model="pa" focal="18" aperture="22" distance="1000" k1="-0.1619" k2="-0.3420" k3="0.1883"/>
+            <vignetting model="pa" focal="20" aperture="2.8" distance="10" k1="-0.6195" k2="0.3276" k3="-0.1494"/>
+            <vignetting model="pa" focal="20" aperture="2.8" distance="1000" k1="-0.6195" k2="0.3276" k3="-0.1494"/>
+            <vignetting model="pa" focal="20" aperture="4" distance="10" k1="-0.0338" k2="-0.8254" k3="0.4699"/>
+            <vignetting model="pa" focal="20" aperture="4" distance="1000" k1="-0.0338" k2="-0.8254" k3="0.4699"/>
+            <vignetting model="pa" focal="20" aperture="5.6" distance="10" k1="-0.0488" k2="-0.4880" k3="0.2274"/>
+            <vignetting model="pa" focal="20" aperture="5.6" distance="1000" k1="-0.0488" k2="-0.4880" k3="0.2274"/>
+            <vignetting model="pa" focal="20" aperture="8" distance="10" k1="-0.0308" k2="-0.5805" k3="0.3171"/>
+            <vignetting model="pa" focal="20" aperture="8" distance="1000" k1="-0.0308" k2="-0.5805" k3="0.3171"/>
+            <vignetting model="pa" focal="20" aperture="22" distance="10" k1="-0.1532" k2="-0.3058" k3="0.1686"/>
+            <vignetting model="pa" focal="20" aperture="22" distance="1000" k1="-0.1532" k2="-0.3058" k3="0.1686"/>
+        </calibration>
+    </lens>
+
     <lens>
         <maker>Tokina</maker>
         <model>Tokina AF 100mm f/2.8 AT-X Pro D M100 Macro</model>
@@ -678,6 +827,7 @@
             <vignetting model="pa" focal="100" aperture="32" distance="1000" k1="-0.1772" k2="0.0435" k3="0.0307"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Tokina</maker>
         <model>Tokina 17mm f/3.5 RMC II</model>
@@ -685,10 +835,11 @@
         <cropfactor>1.0</cropfactor>
         <calibration>
             <!-- Taken with Nikon D600 -->
-            <distortion model="ptlens" focal="17.0" a="0.01947" b="-0.03345" c="-0.02996"/>
-            <tca model="poly3" focal="17.0" vr="1.0000948" vb="1.0002216"/>
+            <distortion model="ptlens" focal="17.0" a="0.01947" b="-0.03345" c="-0.02996" />
+            <tca model="poly3" focal="17.0" vr="1.0000948" vb="1.0002216" />
         </calibration>
     </lens>
+
     <lens>
         <maker>Tokina</maker>
         <model>Tokina atx-i 11-16mm F2.8 CF</model>
@@ -702,6 +853,235 @@
             <distortion model="ptlens" focal="13.0" a="0.0" b="-0.011" c="0.009"/>
             <distortion model="ptlens" focal="14.0" a="0.003" b="-0.018" c="0.017"/>
             <distortion model="ptlens" focal="16.0" a="-0.001" b="0.003" c="-0.01"/>
+            <!-- Taken with Nikon D7500 -->
+            <vignetting model="pa" focal="11" aperture="2.8" distance="10" k1="-0.3249" k2="-0.4205" k3="0.1240"/>
+            <vignetting model="pa" focal="11" aperture="2.8" distance="1000" k1="-0.3249" k2="-0.4205" k3="0.1240"/>
+            <vignetting model="pa" focal="11" aperture="4" distance="10" k1="-0.5504" k2="0.7582" k3="-0.6483"/>
+            <vignetting model="pa" focal="11" aperture="4" distance="1000" k1="-0.5504" k2="0.7582" k3="-0.6483"/>
+            <vignetting model="pa" focal="11" aperture="5.6" distance="10" k1="-0.5062" k2="0.5300" k3="-0.3841"/>
+            <vignetting model="pa" focal="11" aperture="5.6" distance="1000" k1="-0.5062" k2="0.5300" k3="-0.3841"/>
+            <vignetting model="pa" focal="11" aperture="8" distance="10" k1="-0.4473" k2="0.2918" k3="-0.1642"/>
+            <vignetting model="pa" focal="11" aperture="8" distance="1000" k1="-0.4473" k2="0.2918" k3="-0.1642"/>
+            <vignetting model="pa" focal="11" aperture="22" distance="10" k1="-0.4624" k2="0.3158" k3="-0.1727"/>
+            <vignetting model="pa" focal="11" aperture="22" distance="1000" k1="-0.4624" k2="0.3158" k3="-0.1727"/>
+            <vignetting model="pa" focal="12" aperture="2.8" distance="10" k1="-0.3574" k2="-0.2040" k3="0.0411"/>
+            <vignetting model="pa" focal="12" aperture="2.8" distance="1000" k1="-0.3574" k2="-0.2040" k3="0.0411"/>
+            <vignetting model="pa" focal="12" aperture="4" distance="10" k1="-0.4564" k2="0.4073" k3="-0.2789"/>
+            <vignetting model="pa" focal="12" aperture="4" distance="1000" k1="-0.4564" k2="0.4073" k3="-0.2789"/>
+            <vignetting model="pa" focal="12" aperture="5.6" distance="10" k1="-0.4153" k2="0.2378" k3="-0.1172"/>
+            <vignetting model="pa" focal="12" aperture="5.6" distance="1000" k1="-0.4153" k2="0.2378" k3="-0.1172"/>
+            <vignetting model="pa" focal="12" aperture="8" distance="10" k1="-0.4220" k2="0.2520" k3="-0.1229"/>
+            <vignetting model="pa" focal="12" aperture="8" distance="1000" k1="-0.4220" k2="0.2520" k3="-0.1229"/>
+            <vignetting model="pa" focal="12" aperture="22" distance="10" k1="-0.4363" k2="0.2697" k3="-0.1265"/>
+            <vignetting model="pa" focal="12" aperture="22" distance="1000" k1="-0.4363" k2="0.2697" k3="-0.1265"/>
+            <vignetting model="pa" focal="14" aperture="2.8" distance="10" k1="-0.5903" k2="0.2473" k3="-0.0796"/>
+            <vignetting model="pa" focal="14" aperture="2.8" distance="1000" k1="-0.5903" k2="0.2473" k3="-0.0796"/>
+            <vignetting model="pa" focal="14" aperture="4" distance="10" k1="-0.3673" k2="0.2084" k3="-0.1127"/>
+            <vignetting model="pa" focal="14" aperture="4" distance="1000" k1="-0.3673" k2="0.2084" k3="-0.1127"/>
+            <vignetting model="pa" focal="14" aperture="5.6" distance="10" k1="-0.3656" k2="0.1751" k3="-0.0645"/>
+            <vignetting model="pa" focal="14" aperture="5.6" distance="1000" k1="-0.3656" k2="0.1751" k3="-0.0645"/>
+            <vignetting model="pa" focal="14" aperture="8" distance="10" k1="-0.3724" k2="0.1857" k3="-0.0677"/>
+            <vignetting model="pa" focal="14" aperture="8" distance="1000" k1="-0.3724" k2="0.1857" k3="-0.0677"/>
+            <vignetting model="pa" focal="14" aperture="22" distance="10" k1="-0.3874" k2="0.2044" k3="-0.0749"/>
+            <vignetting model="pa" focal="14" aperture="22" distance="1000" k1="-0.3874" k2="0.2044" k3="-0.0749"/>
+            <vignetting model="pa" focal="15" aperture="2.8" distance="10" k1="-0.7076" k2="0.4806" k3="-0.1907"/>
+            <vignetting model="pa" focal="15" aperture="2.8" distance="1000" k1="-0.7076" k2="0.4806" k3="-0.1907"/>
+            <vignetting model="pa" focal="15" aperture="4" distance="10" k1="-0.3340" k2="0.1464" k3="-0.0840"/>
+            <vignetting model="pa" focal="15" aperture="4" distance="1000" k1="-0.3340" k2="0.1464" k3="-0.0840"/>
+            <vignetting model="pa" focal="15" aperture="5.6" distance="10" k1="-0.3457" k2="0.1506" k3="-0.0488"/>
+            <vignetting model="pa" focal="15" aperture="5.6" distance="1000" k1="-0.3457" k2="0.1506" k3="-0.0488"/>
+            <vignetting model="pa" focal="15" aperture="8" distance="10" k1="-0.3575" k2="0.1730" k3="-0.0614"/>
+            <vignetting model="pa" focal="15" aperture="8" distance="1000" k1="-0.3575" k2="0.1730" k3="-0.0614"/>
+            <vignetting model="pa" focal="15" aperture="22" distance="10" k1="-0.3664" k2="0.1727" k3="-0.0534"/>
+            <vignetting model="pa" focal="15" aperture="22" distance="1000" k1="-0.3664" k2="0.1727" k3="-0.0534"/>
+            <vignetting model="pa" focal="16" aperture="2.8" distance="10" k1="-0.7030" k2="0.5365" k3="-0.2209"/>
+            <vignetting model="pa" focal="16" aperture="2.8" distance="1000" k1="-0.7030" k2="0.5365" k3="-0.2209"/>
+            <vignetting model="pa" focal="16" aperture="4" distance="10" k1="-0.2807" k2="-0.0240" k3="0.0246"/>
+            <vignetting model="pa" focal="16" aperture="4" distance="1000" k1="-0.2807" k2="-0.0240" k3="0.0246"/>
+            <vignetting model="pa" focal="16" aperture="5.6" distance="10" k1="-0.3288" k2="0.1359" k3="-0.0432"/>
+            <vignetting model="pa" focal="16" aperture="5.6" distance="1000" k1="-0.3288" k2="0.1359" k3="-0.0432"/>
+            <vignetting model="pa" focal="16" aperture="8" distance="10" k1="-0.3371" k2="0.1445" k3="-0.0454"/>
+            <vignetting model="pa" focal="16" aperture="8" distance="1000" k1="-0.3371" k2="0.1445" k3="-0.0454"/>
+            <vignetting model="pa" focal="16" aperture="22" distance="10" k1="-0.3504" k2="0.1533" k3="-0.0432"/>
+            <vignetting model="pa" focal="16" aperture="22" distance="1000" k1="-0.3504" k2="0.1533" k3="-0.0432"/>
         </calibration>
     </lens>
+
+    <lens>
+        <maker>Tokina</maker>
+        <model>Tokina 20-35mm f/3.5-4.5 AF-235 II</model>
+        <mount>Canon EF</mount>
+        <mount>Sony Alpha</mount>
+        <mount>Nikon F AF</mount>
+        <mount>Pentax KAF</mount>
+        <cropfactor>1.0</cropfactor>
+        <calibration>
+            <!-- Taken with Canon EOS RP -->
+            <distortion model="ptlens" focal="20" a="0.0314468" b="-0.0880553" c="0.0290777"/>
+            <distortion model="ptlens" focal="24" a="0.0160657" b="-0.048532" c="0.0101082"/>
+            <distortion model="ptlens" focal="28" a="0.0073437" b="-0.0254182" c="0.0030835"/>
+            <distortion model="ptlens" focal="30" a="0.0042884" b="-0.0167293" c="0.0009202"/>
+            <distortion model="ptlens" focal="35" a="-0.0149013" b="0.0482728" c="-0.0629835"/>
+            <tca model="poly3" focal="20" vr="1.0003472" vb="1.0000788"/>
+            <tca model="poly3" focal="24" vr="1.0003552" vb="1.0000524"/>
+            <tca model="poly3" focal="28" vr="1.0003831" vb="1.0000044"/>
+            <tca model="poly3" focal="30" vr="1.0003873" vb="0.9999666"/>
+            <tca model="poly3" focal="35" vr="1.0004258" vb="0.9999383"/>
+        </calibration>
+    </lens>
+
+    <lens>
+        <maker>Tokina</maker>
+        <model>RMC Tokina 28mm f/2.8</model>
+        <mount>4/3 System</mount>
+        <mount>M42</mount>
+        <cropfactor>2</cropfactor>
+        <calibration>
+            <distortion model="ptlens" focal="28" a="-3.87e-05" b="-0.0042224" c="-0.0044197"/>
+        </calibration>
+    </lens>
+
+    <lens>
+        <maker>Tokina</maker>
+        <model>Tokina AT-X AF SD 80-400mm f/4.5-5.6</model>
+        <mount>Pentax KAF</mount>
+        <mount>Canon EF</mount>
+        <mount>Nikon F AF</mount>
+        <mount>Sony Alpha</mount>
+        <cropfactor>1.0</cropfactor>
+        <calibration>
+            <!-- Taken with Pentax K-1 -->
+            <distortion model="ptlens" focal="80" a="-0.0042477" b="0.0091493" c="-0.0146584"/>
+            <distortion model="ptlens" focal="90" a="0.0368261" b="-0.1370179" c="0.1562554"/>
+            <distortion model="ptlens" focal="100" a="-0.0047633" b="0.0153445" c="-0.0165568"/>
+            <distortion model="ptlens" focal="150" a="-0.0034952" b="0.0187878" c="-0.0130693"/>
+            <distortion model="ptlens" focal="200" a="0.0020181" b="0.0013019" c="0.0106882"/>
+            <distortion model="ptlens" focal="250" a="0.0033523" b="-0.0020215" c="0.014155"/>
+            <distortion model="ptlens" focal="300" a="0.0114418" b="-0.0280674" c="0.0402353"/>
+            <distortion model="ptlens" focal="360" a="0.0073315" b="-0.0131407" c="0.0199106"/>
+            <distortion model="ptlens" focal="400" a="-0.0035227" b="0.0224846" c="-0.0164527"/>
+            <vignetting model="pa" focal="80" aperture="4.5" distance="10" k1="-0.4691" k2="-0.2043" k3="0.0488"/>
+            <vignetting model="pa" focal="80" aperture="4.5" distance="1000" k1="-0.4691" k2="-0.2043" k3="0.0488"/>
+            <vignetting model="pa" focal="80" aperture="6.7" distance="10" k1="-0.1188" k2="-0.0453" k3="-0.3075"/>
+            <vignetting model="pa" focal="80" aperture="6.7" distance="1000" k1="-0.1188" k2="-0.0453" k3="-0.3075"/>
+            <vignetting model="pa" focal="80" aperture="9.5" distance="10" k1="-0.3113" k2="0.5225" k3="-0.4741"/>
+            <vignetting model="pa" focal="80" aperture="9.5" distance="1000" k1="-0.3113" k2="0.5225" k3="-0.4741"/>
+            <vignetting model="pa" focal="80" aperture="13" distance="10" k1="-0.2447" k2="0.1824" k3="-0.0981"/>
+            <vignetting model="pa" focal="80" aperture="13" distance="1000" k1="-0.2447" k2="0.1824" k3="-0.0981"/>
+            <vignetting model="pa" focal="80" aperture="19" distance="10" k1="-0.2294" k2="0.1200" k3="-0.0372"/>
+            <vignetting model="pa" focal="80" aperture="19" distance="1000" k1="-0.2294" k2="0.1200" k3="-0.0372"/>
+            <vignetting model="pa" focal="80" aperture="32" distance="10" k1="-0.2220" k2="0.1050" k3="-0.0266"/>
+            <vignetting model="pa" focal="80" aperture="32" distance="1000" k1="-0.2220" k2="0.1050" k3="-0.0266"/>
+            <vignetting model="pa" focal="100" aperture="4.5" distance="10" k1="-0.4387" k2="-0.2357" k3="0.0676"/>
+            <vignetting model="pa" focal="100" aperture="4.5" distance="1000" k1="-0.4387" k2="-0.2357" k3="0.0676"/>
+            <vignetting model="pa" focal="100" aperture="6.7" distance="10" k1="-0.1078" k2="-0.0593" k3="-0.2857"/>
+            <vignetting model="pa" focal="100" aperture="6.7" distance="1000" k1="-0.1078" k2="-0.0593" k3="-0.2857"/>
+            <vignetting model="pa" focal="100" aperture="9.5" distance="10" k1="-0.2935" k2="0.4556" k3="-0.3980"/>
+            <vignetting model="pa" focal="100" aperture="9.5" distance="1000" k1="-0.2935" k2="0.4556" k3="-0.3980"/>
+            <vignetting model="pa" focal="100" aperture="13" distance="10" k1="-0.2289" k2="0.1405" k3="-0.0647"/>
+            <vignetting model="pa" focal="100" aperture="13" distance="1000" k1="-0.2289" k2="0.1405" k3="-0.0647"/>
+            <vignetting model="pa" focal="100" aperture="19" distance="10" k1="-0.2353" k2="0.1589" k3="-0.0737"/>
+            <vignetting model="pa" focal="100" aperture="19" distance="1000" k1="-0.2353" k2="0.1589" k3="-0.0737"/>
+            <vignetting model="pa" focal="100" aperture="32" distance="10" k1="-0.2367" k2="0.1665" k3="-0.0787"/>
+            <vignetting model="pa" focal="100" aperture="32" distance="1000" k1="-0.2367" k2="0.1665" k3="-0.0787"/>
+            <vignetting model="pa" focal="120" aperture="4.5" distance="10" k1="-0.4053" k2="-0.2853" k3="0.0998"/>
+            <vignetting model="pa" focal="120" aperture="4.5" distance="1000" k1="-0.4053" k2="-0.2853" k3="0.0998"/>
+            <vignetting model="pa" focal="120" aperture="6.7" distance="10" k1="-0.0426" k2="-0.3483" k3="-0.0758"/>
+            <vignetting model="pa" focal="120" aperture="6.7" distance="1000" k1="-0.0426" k2="-0.3483" k3="-0.0758"/>
+            <vignetting model="pa" focal="120" aperture="9.5" distance="10" k1="-0.2825" k2="0.4456" k3="-0.4038"/>
+            <vignetting model="pa" focal="120" aperture="9.5" distance="1000" k1="-0.2825" k2="0.4456" k3="-0.4038"/>
+            <vignetting model="pa" focal="120" aperture="13" distance="10" k1="-0.2121" k2="0.1079" k3="-0.0477"/>
+            <vignetting model="pa" focal="120" aperture="13" distance="1000" k1="-0.2121" k2="0.1079" k3="-0.0477"/>
+            <vignetting model="pa" focal="120" aperture="19" distance="10" k1="-0.2207" k2="0.1334" k3="-0.0622"/>
+            <vignetting model="pa" focal="120" aperture="19" distance="1000" k1="-0.2207" k2="0.1334" k3="-0.0622"/>
+            <vignetting model="pa" focal="120" aperture="32" distance="10" k1="-0.2326" k2="0.1673" k3="-0.0826"/>
+            <vignetting model="pa" focal="120" aperture="32" distance="1000" k1="-0.2326" k2="0.1673" k3="-0.0826"/>
+            <vignetting model="pa" focal="150" aperture="4.5" distance="10" k1="-0.3663" k2="-0.2589" k3="0.0639"/>
+            <vignetting model="pa" focal="150" aperture="4.5" distance="1000" k1="-0.3663" k2="-0.2589" k3="0.0639"/>
+            <vignetting model="pa" focal="150" aperture="6.7" distance="10" k1="-0.0371" k2="-0.3842" k3="-0.0372"/>
+            <vignetting model="pa" focal="150" aperture="6.7" distance="1000" k1="-0.0371" k2="-0.3842" k3="-0.0372"/>
+            <vignetting model="pa" focal="150" aperture="9.5" distance="10" k1="-0.2789" k2="0.4878" k3="-0.4434"/>
+            <vignetting model="pa" focal="150" aperture="9.5" distance="1000" k1="-0.2789" k2="0.4878" k3="-0.4434"/>
+            <vignetting model="pa" focal="150" aperture="13" distance="10" k1="-0.1847" k2="0.0825" k3="-0.0443"/>
+            <vignetting model="pa" focal="150" aperture="13" distance="1000" k1="-0.1847" k2="0.0825" k3="-0.0443"/>
+            <vignetting model="pa" focal="150" aperture="19" distance="10" k1="-0.1789" k2="0.0634" k3="-0.0241"/>
+            <vignetting model="pa" focal="150" aperture="19" distance="1000" k1="-0.1789" k2="0.0634" k3="-0.0241"/>
+            <vignetting model="pa" focal="150" aperture="32" distance="10" k1="-0.1654" k2="0.0399" k3="-0.0096"/>
+            <vignetting model="pa" focal="150" aperture="32" distance="1000" k1="-0.1654" k2="0.0399" k3="-0.0096"/>
+            <vignetting model="pa" focal="200" aperture="4.5" distance="10" k1="-0.1730" k2="-0.8385" k3="0.3849"/>
+            <vignetting model="pa" focal="200" aperture="4.5" distance="1000" k1="-0.1730" k2="-0.8385" k3="0.3849"/>
+            <vignetting model="pa" focal="200" aperture="6.7" distance="10" k1="0.1590" k2="-1.1624" k3="0.4449"/>
+            <vignetting model="pa" focal="200" aperture="6.7" distance="1000" k1="0.1590" k2="-1.1624" k3="0.4449"/>
+            <vignetting model="pa" focal="200" aperture="9.5" distance="10" k1="-0.1102" k2="0.0734" k3="-0.3392"/>
+            <vignetting model="pa" focal="200" aperture="9.5" distance="1000" k1="-0.1102" k2="0.0734" k3="-0.3392"/>
+            <vignetting model="pa" focal="200" aperture="13" distance="10" k1="-0.2689" k2="0.5454" k3="-0.5429"/>
+            <vignetting model="pa" focal="200" aperture="13" distance="1000" k1="-0.2689" k2="0.5454" k3="-0.5429"/>
+            <vignetting model="pa" focal="200" aperture="19" distance="10" k1="-0.2081" k2="0.2544" k3="-0.2115"/>
+            <vignetting model="pa" focal="200" aperture="19" distance="1000" k1="-0.2081" k2="0.2544" k3="-0.2115"/>
+            <vignetting model="pa" focal="200" aperture="32" distance="10" k1="-0.1463" k2="0.0294" k3="-0.0089"/>
+            <vignetting model="pa" focal="200" aperture="32" distance="1000" k1="-0.1463" k2="0.0294" k3="-0.0089"/>
+            <vignetting model="pa" focal="250" aperture="5.6" distance="10" k1="-0.1944" k2="-1.0416" k3="0.6026"/>
+            <vignetting model="pa" focal="250" aperture="5.6" distance="1000" k1="-0.1944" k2="-1.0416" k3="0.6026"/>
+            <vignetting model="pa" focal="250" aperture="8" distance="10" k1="0.0997" k2="-0.8829" k3="0.3214"/>
+            <vignetting model="pa" focal="250" aperture="8" distance="1000" k1="0.0997" k2="-0.8829" k3="0.3214"/>
+            <vignetting model="pa" focal="250" aperture="11" distance="10" k1="-0.0779" k2="-0.0239" k3="-0.2495"/>
+            <vignetting model="pa" focal="250" aperture="11" distance="1000" k1="-0.0779" k2="-0.0239" k3="-0.2495"/>
+            <vignetting model="pa" focal="250" aperture="16" distance="10" k1="-0.2527" k2="0.5076" k3="-0.4953"/>
+            <vignetting model="pa" focal="250" aperture="16" distance="1000" k1="-0.2527" k2="0.5076" k3="-0.4953"/>
+            <vignetting model="pa" focal="250" aperture="22" distance="10" k1="-0.1766" k2="0.1716" k3="-0.1386"/>
+            <vignetting model="pa" focal="250" aperture="22" distance="1000" k1="-0.1766" k2="0.1716" k3="-0.1386"/>
+            <vignetting model="pa" focal="250" aperture="38" distance="10" k1="-0.1404" k2="0.0362" k3="-0.0150"/>
+            <vignetting model="pa" focal="250" aperture="38" distance="1000" k1="-0.1404" k2="0.0362" k3="-0.0150"/>
+            <vignetting model="pa" focal="300" aperture="5.6" distance="10" k1="-0.4785" k2="-0.5937" k3="0.4249"/>
+            <vignetting model="pa" focal="300" aperture="5.6" distance="1000" k1="-0.4785" k2="-0.5937" k3="0.4249"/>
+            <vignetting model="pa" focal="300" aperture="8" distance="10" k1="0.0053" k2="-1.0576" k3="0.5596"/>
+            <vignetting model="pa" focal="300" aperture="8" distance="1000" k1="0.0053" k2="-1.0576" k3="0.5596"/>
+            <vignetting model="pa" focal="300" aperture="11" distance="10" k1="0.0695" k2="-0.5941" k3="0.1475"/>
+            <vignetting model="pa" focal="300" aperture="11" distance="1000" k1="0.0695" k2="-0.5941" k3="0.1475"/>
+            <vignetting model="pa" focal="300" aperture="16" distance="10" k1="-0.2038" k2="0.4090" k3="-0.4876"/>
+            <vignetting model="pa" focal="300" aperture="16" distance="1000" k1="-0.2038" k2="0.4090" k3="-0.4876"/>
+            <vignetting model="pa" focal="300" aperture="22" distance="10" k1="-0.2166" k2="0.3591" k3="-0.3169"/>
+            <vignetting model="pa" focal="300" aperture="22" distance="1000" k1="-0.2166" k2="0.3591" k3="-0.3169"/>
+            <vignetting model="pa" focal="300" aperture="38" distance="10" k1="-0.1326" k2="0.0358" k3="-0.0174"/>
+            <vignetting model="pa" focal="300" aperture="38" distance="1000" k1="-0.1326" k2="0.0358" k3="-0.0174"/>
+            <vignetting model="pa" focal="360" aperture="5.6" distance="10" k1="-1.0025" k2="0.5832" k3="-0.2393"/>
+            <vignetting model="pa" focal="360" aperture="5.6" distance="1000" k1="-1.0025" k2="0.5832" k3="-0.2393"/>
+            <vignetting model="pa" focal="360" aperture="8" distance="10" k1="-0.4647" k2="-0.2634" k3="0.2009"/>
+            <vignetting model="pa" focal="360" aperture="8" distance="1000" k1="-0.4647" k2="-0.2634" k3="0.2009"/>
+            <vignetting model="pa" focal="360" aperture="11" distance="10" k1="0.1337" k2="-1.0655" k3="0.5426"/>
+            <vignetting model="pa" focal="360" aperture="11" distance="1000" k1="0.1337" k2="-1.0655" k3="0.5426"/>
+            <vignetting model="pa" focal="360" aperture="16" distance="10" k1="-0.0995" k2="0.0882" k3="-0.2895"/>
+            <vignetting model="pa" focal="360" aperture="16" distance="1000" k1="-0.0995" k2="0.0882" k3="-0.2895"/>
+            <vignetting model="pa" focal="360" aperture="22" distance="10" k1="-0.2089" k2="0.3908" k3="-0.3743"/>
+            <vignetting model="pa" focal="360" aperture="22" distance="1000" k1="-0.2089" k2="0.3908" k3="-0.3743"/>
+            <vignetting model="pa" focal="360" aperture="38" distance="10" k1="-0.1235" k2="0.0410" k3="-0.0248"/>
+            <vignetting model="pa" focal="360" aperture="38" distance="1000" k1="-0.1235" k2="0.0410" k3="-0.0248"/>
+            <vignetting model="pa" focal="400" aperture="5.6" distance="10" k1="-1.0050" k2="0.6684" k3="-0.3037"/>
+            <vignetting model="pa" focal="400" aperture="5.6" distance="1000" k1="-1.0050" k2="0.6684" k3="-0.3037"/>
+            <vignetting model="pa" focal="400" aperture="8" distance="10" k1="-0.6483" k2="0.1451" k3="-0.0182"/>
+            <vignetting model="pa" focal="400" aperture="8" distance="1000" k1="-0.6483" k2="0.1451" k3="-0.0182"/>
+            <vignetting model="pa" focal="400" aperture="11" distance="10" k1="0.1194" k2="-1.0750" k3="0.5774"/>
+            <vignetting model="pa" focal="400" aperture="11" distance="1000" k1="0.1194" k2="-1.0750" k3="0.5774"/>
+            <vignetting model="pa" focal="400" aperture="16" distance="10" k1="-0.0664" k2="-0.0220" k3="-0.2076"/>
+            <vignetting model="pa" focal="400" aperture="16" distance="1000" k1="-0.0664" k2="-0.0220" k3="-0.2076"/>
+            <vignetting model="pa" focal="400" aperture="22" distance="10" k1="-0.1917" k2="0.3384" k3="-0.3221"/>
+            <vignetting model="pa" focal="400" aperture="22" distance="1000" k1="-0.1917" k2="0.3384" k3="-0.3221"/>
+            <vignetting model="pa" focal="400" aperture="38" distance="10" k1="-0.1183" k2="0.0385" k3="-0.0229"/>
+            <vignetting model="pa" focal="400" aperture="38" distance="1000" k1="-0.1183" k2="0.0385" k3="-0.0229"/>
+        </calibration>
+    </lens>
+
+    <lens>
+        <maker>Tokina</maker>
+        <model>Tokina TELE-AUTO 135mm f/2.8</model>
+        <mount>M42</mount>
+        <mount>4/3 System</mount>
+        <mount>Minolta MD</mount>
+        <cropfactor>1.534</cropfactor>
+        <calibration>
+            <!-- Taken with Sony ILCE-6300 -->
+            <distortion model="ptlens" focal="135" a="0.0020842" b="-0.0053835" c="0.0061951"/>
+        </calibration>
+    </lens>
+
 </lensdatabase>

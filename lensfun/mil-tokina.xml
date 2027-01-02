@@ -1,4 +1,6 @@
-<lensdatabase version="1">
+<!DOCTYPE lensdatabase SYSTEM "lensfun-database.dtd">
+<lensdatabase version="2">
+
     <lens>
         <maker>Tokina</maker>
         <model>E 20mm f/2</model>
@@ -10,6 +12,7 @@
             <tca model="poly3" focal="20" vr="1.0001" vb="1.00005"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Tokina</maker>
         <model>Tokina AT-X M35 PRO DX (AF 35mm f/2.8 Macro)</model>
@@ -22,4 +25,5 @@
             <tca model="poly3" focal="35.0" br="-0.0000198" vr="1.0002517" bb="0.0001156" vb="0.9997726"/>
         </calibration>
     </lens>
+
 </lensdatabase>

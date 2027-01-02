@@ -1,4 +1,6 @@
-<lensdatabase version="1">
+<!DOCTYPE lensdatabase SYSTEM "lensfun-database.dtd">
+<lensdatabase version="2">
+
     <lens>
         <maker>Zeiss</maker>
         <model>Touit 1.8/32</model>
@@ -31,6 +33,7 @@
             <vignetting model="pa" focal="32.0" aperture="22.0" distance="1000" k1="-0.2499405" k2="0.0683287" k3="-0.0263703"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Zeiss</maker>
         <model>E 25mm f/2</model>
@@ -86,6 +89,7 @@
             <vignetting model="pa" focal="25" aperture="22" distance="1000" k1="-0.7379" k2="0.1186" k3="0.0860"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Zeiss</maker>
         <model>ZEISS Batis 2/25</model>
@@ -142,6 +146,7 @@
             <vignetting model="pa" focal="25" aperture="22" distance="1000" k1="-0.7379" k2="0.1186" k3="0.0860"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Zeiss</maker>
         <model>E 85mm F1.8</model>
@@ -153,6 +158,7 @@
             <distortion model="ptlens" focal="85" a="-0.000588" b="-0.00021" c="0.024475"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Zeiss</maker>
         <model>E 50mm F2</model>
@@ -164,6 +170,7 @@
             <distortion model="ptlens" focal="50" a="-0.00093" b="-0.00216" c="-0.0024"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Zeiss</maker>
         <model>E 21mm F2.8</model>
@@ -176,6 +183,7 @@
             <tca model="poly3" focal="21" vr="1.0000849" vb="1.0000258"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Zeiss</maker>
         <model>Zeiss Batis 2.8/18</model>
@@ -188,6 +196,7 @@
             <tca model="poly3" focal="18" br="-0.0000385" vr="1.0001447" bb="0.0000468" vb="0.9999362"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Zeiss</maker>
         <model>Touit 2.8/12</model>
@@ -195,7 +204,7 @@
         <mount>Sony E</mount>
         <cropfactor>1.53</cropfactor>
         <calibration>
-            <!-- Taken with Fujifilm X-T3 -->
+             <!-- Taken with Fujifilm X-T3 -->
             <distortion model="ptlens" focal="12.0" a="0.007" b="-0.029" c="0.01"/>
             <tca model="poly3" focal="12.0" br="-0.0001138" vr="1.0003426" bb="0.0001549" vb="0.9998049"/>
             <vignetting model="pa" focal="12.0" aperture="2.8" distance="10" k1="-1.3491751" k2="0.7310271" k3="-0.1549161"/>
@@ -214,44 +223,49 @@
             <vignetting model="pa" focal="12.0" aperture="22.0" distance="1000" k1="-0.8710585" k2="0.3162095" k3="-0.0329601"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Zeiss</maker>
         <model>Distagon 18mm f/4</model>
         <mount>Sony E</mount>
         <cropfactor>1</cropfactor>
         <calibration>
-            <!-- taken with Sony ILCE-7 -->
+	    <!-- taken with Sony ILCE-7 -->
             <distortion model="ptlens" focal="18" a="0.02239" b="-0.04274" c="-0.00669"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Zeiss</maker>
         <model>Distagon 28mm f/2.8 MMJ</model>
         <mount>Sony E</mount>
         <cropfactor>1</cropfactor>
         <calibration>
-            <!-- taken with Sony ILCE-7 -->
+	    <!-- taken with Sony ILCE-7 -->
             <distortion model="ptlens" focal="28" a="0" b="-0.00366" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Zeiss</maker>
         <model>Planar 50mm f/1.7 AEJ</model>
         <mount>Sony E</mount>
         <cropfactor>1</cropfactor>
         <calibration>
-            <!-- taken with Sony ILCE-7 -->
+	    <!-- taken with Sony ILCE-7 -->
             <distortion model="ptlens" focal="50" a="0" b="-0.00497" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Zeiss</maker>
         <model>Sonnar 85mm f/2.8 AEJ</model>
         <mount>Sony E</mount>
         <cropfactor>1</cropfactor>
         <calibration>
-            <!-- taken with Sony ILCE-7 -->
+	    <!-- taken with Sony ILCE-7 -->
             <distortion model="ptlens" focal="85" a="0" b="0.00298" c="0"/>
         </calibration>
     </lens>
+
 </lensdatabase>

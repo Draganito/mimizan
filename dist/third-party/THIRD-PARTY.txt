@@ -21,3 +21,4 @@ lensfun database
     in lensfun/COPYING.CC_BY-SA_3.0. Mimizan Lab reads the XML and computes
     the warp itself; it does not link the lensfun library.
     Source: https://github.com/lensfun/lensfun
+    Snapshot: master 87f8212, 27 December 2026

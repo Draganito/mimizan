@@ -167,7 +167,8 @@ impl Database {
         let want = lens_key(name);
         let mut best: Option<(&Lens, i32)> = None;
         for lens in &self.lenses {
-            let Some(score_name) = lens.models.iter().filter_map(|m| lens_score(&want, &lens_key(m))).max() else {
+            let Some(score_name) = lens.models.iter().filter_map(|m| lens_score(&want, &lens_key(m))).max()
+            else {
                 continue;
             };
             let mut score = score_name;
@@ -279,7 +280,10 @@ fn parse_lens(block: &str) -> Option<Lens> {
         models: tags(block, "model"),
         mounts: tags(block, "mount"),
         crop: tag(block, "cropfactor").and_then(|s| s.parse().ok()).unwrap_or(1.0),
-        min_focal: tag(block, "min_focal").or_else(|| tag(block, "focal")).and_then(|s| s.parse().ok()).unwrap_or(50.0),
+        min_focal: tag(block, "min_focal")
+            .or_else(|| tag(block, "focal"))
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(50.0),
         dist,
     })
 }
@@ -288,11 +292,7 @@ fn parse_distortion(tag: &str) -> Option<(f64, Model)> {
     let model = attr(tag, "model")?;
     let focal: f64 = attr(tag, "focal")?.parse().ok()?;
     let m = match model.as_str() {
-        "ptlens" => Model::Ptlens {
-            a: attr_f(tag, "a"),
-            b: attr_f(tag, "b"),
-            c: attr_f(tag, "c"),
-        },
+        "ptlens" => Model::Ptlens { a: attr_f(tag, "a"), b: attr_f(tag, "b"), c: attr_f(tag, "c") },
         "poly3" => Model::Poly3 { k1: attr_f(tag, "k1") },
         "poly5" => Model::Poly5 { k1: attr_f(tag, "k1"), k2: attr_f(tag, "k2") },
         _ => return None,

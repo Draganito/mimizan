@@ -1,4 +1,6 @@
-<lensdatabase version="1">
+<!DOCTYPE lensdatabase SYSTEM "lensfun-database.dtd">
+<lensdatabase version="2">
+
     <mount>
         <name>Sony Alpha</name>
         <compat>Minolta AF</compat>
@@ -9,6 +11,7 @@
         <compat>Tamron Adaptall</compat>
         <compat>Generic</compat>
     </mount>
+
     <camera>
         <maker>Sony</maker>
         <model>SLT-A33</model>
@@ -16,6 +19,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.523</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>SLT-A35</model>
@@ -23,6 +27,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.523</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>SLT-A37</model>
@@ -30,6 +35,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.523</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>SLT-A55V</model>
@@ -37,6 +43,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.523</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>SLT-A57</model>
@@ -44,6 +51,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.523</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>SLT-A58</model>
@@ -51,6 +59,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.523</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>SLT-A65V</model>
@@ -58,6 +67,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.523</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>ILCA-68</model>
@@ -65,6 +75,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.534</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>SLT-A77V</model>
@@ -72,6 +83,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.534</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>ILCA-77M2</model>
@@ -79,6 +91,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.534</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>SLT-A99</model>
@@ -86,6 +99,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.005</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>SLT-A99V</model>
@@ -93,6 +107,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.005</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>DSLR-A100</model>
@@ -100,6 +115,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.523</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>DSLR-A200</model>
@@ -107,6 +123,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.523</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>DSLR-A230</model>
@@ -114,6 +131,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.523</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>DSLR-A290</model>
@@ -121,6 +139,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.523</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>DSLR-A300</model>
@@ -128,6 +147,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.534</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>DSLR-A330</model>
@@ -135,6 +155,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.534</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>DSLR-A350</model>
@@ -142,6 +163,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.534</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>DSLR-A380</model>
@@ -149,6 +171,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.528</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>DSLR-A390</model>
@@ -156,6 +179,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.523</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>DSLR-A450</model>
@@ -163,6 +187,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.534</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>DSLR-A500</model>
@@ -170,6 +195,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.534</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>DSLR-A550</model>
@@ -177,6 +203,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.534</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>DSLR-A560</model>
@@ -184,6 +211,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.523</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>DSLR-A580</model>
@@ -191,6 +219,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.523</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>DSLR-A700</model>
@@ -198,6 +227,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1.534</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>DSLR-A850</model>
@@ -205,6 +235,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>DSLR-A900</model>
@@ -212,6 +243,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1</cropfactor>
     </camera>
+
     <camera>
         <maker>Sony</maker>
         <model>ILCA-99M2</model>
@@ -219,6 +251,7 @@
         <mount>Sony Alpha</mount>
         <cropfactor>1</cropfactor>
     </camera>
+
     <lens>
         <maker>Sony</maker>
         <model>Sony AF DT 16-105mm f/3.5-5.6</model>
@@ -288,6 +321,7 @@
             <vignetting model="pa" focal="105" aperture="36" distance="5" k1="-0.150555" k2="0.308926" k3="-0.206299"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Sony</maker>
         <model>Sony DT 16-50mm f/2.8 SSM (SAL1650)</model>
@@ -368,6 +402,7 @@
             <vignetting model="pa" focal="50" aperture="22" distance="1000" k1="-0.2043" k2="0.0941" k3="-0.0697"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Sony</maker>
         <model>Sony DT 18-55mm f/3.5-5.6 SAM (SAL1855)</model>
@@ -435,6 +470,7 @@
             <vignetting model="pa" focal="55" aperture="36" distance="1000" k1="-0.0951" k2="0.0034" k3="-0.0009"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Sony</maker>
         <model>Minolta/Sony AF DT 18-70mm f/3.5-5.6 (D)</model>
@@ -532,6 +568,7 @@
             <vignetting model="pa" focal="70" aperture="36" distance="1000" k1="-0.0088" k2="-0.2440" k3="0.1877"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Sony</maker>
         <model>Sony AF DT 55-200mm f/4-5.6 SAM (SAL55200-2)</model>
@@ -595,6 +632,7 @@
             <vignetting model="pa" focal="200" aperture="32" distance="1000" k1="-0.1259" k2="0.0395" k3="-0.0237"/>
         </calibration>
     </lens>
+
     <!-- This is a full-frame lens. -->
     <lens>
         <maker>Sony</maker>
@@ -622,6 +660,7 @@
             <vignetting model="pa" focal="50" aperture="22" distance="1000" k1="-0.1778" k2="0.1007" k3="-0.0437"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Sony</maker>
         <model>Sony DT 35mm f/1.8 SAM (SAL35F18)</model>
@@ -644,6 +683,7 @@
             <vignetting model="pa" focal="35" aperture="22" distance="1000" k1="-0.2740" k2="0.1185" k3="-0.0422"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Sony</maker>
         <model>Sony DT 50mm f/1.8 SAM</model>
@@ -665,6 +705,7 @@
             <vignetting model="pa" focal="50" aperture="22" distance="1000" k1="-0.2234" k2="0.0495" k3="-0.0088"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Sony</maker>
         <model>Sony DT 55-300mm f/4.5-5.6 SAM (SAL55300)</model>
@@ -738,9 +779,11 @@
             <vignetting model="pa" focal="300" aperture="29" distance="1000" k1="-0.0935" k2="0.0531" k3="-0.0323"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Sony</maker>
-        <model>Sony DT 18-135mm f/3.5-5.6 SAM</model>
+        <model>Sony DT 18-135mm f/3.5-5.6 SAM (SAL18135)</model>
+        <model lang="en">Sony DT 18-135mm f/3.5-5.6 SAM</model>
         <mount>Sony Alpha</mount>
         <cropfactor>1.523</cropfactor>
         <calibration>
@@ -800,6 +843,7 @@
             <vignetting model="pa" focal="135" aperture="22" distance="1000" k1="-0.0950" k2="0.0536" k3="-0.0355"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Sony</maker>
         <model>Sony AF DT 30mm f/2.8 SAM Macro (SAL30M28)</model>
@@ -824,6 +868,7 @@
             <vignetting model="pa" focal="30" aperture="22" distance="1000" k1="-0.8122" k2="0.5752" k3="-0.2326"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Sony</maker>
         <model>Sony AF DT 18-250mm f/3.5-6.3 (SAL18250)</model>
@@ -841,6 +886,7 @@
             <distortion model="ptlens" focal="250" a="-0.00828" b="0.02298" c="-0.005"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Sony</maker>
         <model>Minolta/Sony AF 500mm F8 Reflex</model>
@@ -854,6 +900,7 @@
             <vignetting model="pa" focal="500" aperture="8" distance="1000" k1="-1.6969" k2="1.9089" k3="-0.8470"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Sony</maker>
         <model>Minolta/Sony AF 100mm F2.8 Macro (D)</model>
@@ -884,6 +931,7 @@
             <vignetting model="pa" focal="100" aperture="16" distance="1000" k1="-0.1260" k2="0.0558" k3="-0.0187"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Sony</maker>
         <model>Carl Zeiss Vario-Sonnar T* 16-35mm f/2.8 ZA SSM II (SAL1635Z2)</model>
@@ -904,6 +952,7 @@
             <tca model="poly3" focal="35" br="0.0000061" vr="1.0000246" bb="-0.0000072" vb="1.0001181"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Sony</maker>
         <model>Carl Zeiss Vario-Sonnar T* 24-70mm f/2.8 ZA SSM II (SAL2470Z2)</model>
@@ -924,6 +973,7 @@
             <tca model="poly3" focal="70" br="-0.0000515" vr="0.9999645" bb="0.0000446" vb="0.9998402"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Sony</maker>
         <model>Sony 70-300mm f/4.5-5.6 G SSM II (SAL70300G2)</model>
@@ -939,6 +989,7 @@
             <distortion model="ptlens" focal="300" a="0.00073" b="0.00793" c="-0.00082"/>
         </calibration>
     </lens>
+
     <lens>
         <!-- optically identical lenses:
 	    Minolta AF 35mm F1.4
@@ -972,6 +1023,7 @@
             <vignetting model="pa" focal="35" aperture="22" distance="1000" k1="-0.3321" k2="0.0550" k3="0.0180"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Sony</maker>
         <model>Sony Carl Zeiss Planar T* 50mm F1.4 ZA SSM (SALF0F14Z)</model>
@@ -1002,6 +1054,7 @@
             <vignetting model="pa" focal="50" aperture="22" distance="1000" k1="-0.2444" k2="0.0525" k3="-0.0018"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Sony</maker>
         <model>Carl Zeiss Distagon T* 24mm F2 ZA SSM (SAL24F20Z)</model>
@@ -1012,6 +1065,7 @@
             <tca model="poly3" focal="24.0" br="0.0001385" vr="0.9999615" bb="-0.0000488" vb="1.0003187"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Sony</maker>
         <model>Sony 28-75mm F2.8 SAM (SAL2875)</model>
@@ -1099,6 +1153,7 @@
             <vignetting model="pa" focal="75" aperture="32" distance="1000" k1="-0.2548" k2="0.0397" k3="0.0140"/>
         </calibration>
     </lens>
+	
     <lens>
         <maker>Sony</maker>
         <model>Sony 85mm F2.8 SAM (SAL85F28)</model>
@@ -1118,4 +1173,17 @@
             <vignetting model="pa" focal="85" aperture="22" distance="1000" k1="-0.1650" k2="0.0821" k3="-0.0427"/>
         </calibration>
     </lens>
+
+    <lens>
+        <maker>Sony</maker>
+        <model>Carl Zeiss Sonnar T* 135mm F1.8 ZA (SAL135F18Z)</model>
+        <mount>Sony Alpha</mount>
+        <cropfactor>1</cropfactor>
+        <calibration>
+            <!-- Taken with Sony ILCA-99M2 (Alpha 99 II) -->
+            <distortion model="ptlens" focal="135" a="0.01336" b="-0.05693" c="0.08176"/>
+            <tca model="poly3" focal="135" vr="0.9999955" vb="0.9999812"/>
+        </calibration>
+    </lens>
+
 </lensdatabase>

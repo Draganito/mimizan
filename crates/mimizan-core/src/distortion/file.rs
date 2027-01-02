@@ -482,7 +482,8 @@ impl<'a> Tiff<'a> {
             let cfa = be_u32(blob, 0x64).unwrap_or(0) as usize;
             let hdr = be_u32(blob, 0x5C).unwrap_or(0) as usize;
             let hdr_len = be_u32(blob, 0x60).unwrap_or(0) as usize;
-            let limit = cfa.saturating_add(hdr_len.max(64 * 1024)).max(hdr.saturating_add(hdr_len)).min(blob.len());
+            let limit =
+                cfa.saturating_add(hdr_len.max(64 * 1024)).max(hdr.saturating_add(hdr_len)).min(blob.len());
             if cfa > 0 {
                 if let Some(mut t) = Tiff::open_at(blob, cfa) {
                     t.follow_fuji_ifd();

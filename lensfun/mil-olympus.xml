@@ -1,4 +1,6 @@
-<lensdatabase version="1">
+<!DOCTYPE lensdatabase SYSTEM "lensfun-database.dtd">
+<lensdatabase version="2">
+
     <mount>
         <name>Micro 4/3 System</name>
         <compat>M42</compat>
@@ -7,6 +9,7 @@
         <compat>T2</compat>
         <compat>Generic</compat>
     </mount>
+
     <camera>
         <maker>Olympus Imaging Corp.</maker>
         <maker lang="en">Olympus</maker>
@@ -14,6 +17,7 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Imaging Corp.</maker>
         <maker lang="en">Olympus</maker>
@@ -21,6 +25,7 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Imaging Corp.</maker>
         <maker lang="en">Olympus</maker>
@@ -28,6 +33,7 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Imaging Corp.</maker>
         <maker lang="en">Olympus</maker>
@@ -35,6 +41,15 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
+    <camera>
+        <maker>Olympus Imaging Corp.</maker>
+        <maker lang="en">Olympus</maker>
+        <model>E-P7</model>
+        <mount>Micro 4/3 System</mount>
+        <cropfactor>2</cropfactor>
+    </camera>
+
     <camera>
         <maker>Olympus Imaging Corp.</maker>
         <maker lang="en">Olympus</maker>
@@ -42,6 +57,7 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Imaging Corp.</maker>
         <maker lang="en">Olympus</maker>
@@ -49,6 +65,7 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Imaging Corp.</maker>
         <maker lang="en">Olympus</maker>
@@ -56,6 +73,7 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Imaging Corp.</maker>
         <maker lang="en">Olympus</maker>
@@ -63,6 +81,7 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Imaging Corp.</maker>
         <maker lang="en">Olympus</maker>
@@ -70,6 +89,7 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Imaging Corp.</maker>
         <maker lang="en">Olympus</maker>
@@ -77,6 +97,7 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Imaging Corp.</maker>
         <maker lang="en">Olympus</maker>
@@ -84,6 +105,7 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Corporation</maker>
         <maker lang="en">Olympus</maker>
@@ -91,6 +113,7 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Corporation</maker>
         <maker lang="en">Olympus</maker>
@@ -98,6 +121,7 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Imaging Corp.</maker>
         <maker lang="en">Olympus</maker>
@@ -105,6 +129,7 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Imaging Corp.</maker>
         <maker lang="en">Olympus</maker>
@@ -112,6 +137,7 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Imaging Corp.</maker>
         <maker lang="en">Olympus</maker>
@@ -119,20 +145,25 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Imaging Corp.</maker>
         <maker lang="en">Olympus</maker>
         <model>E-M1MarkII</model>
+        <model lang="en">E-M1 II</model>
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Corporation</maker>
         <maker lang="en">Olympus</maker>
         <model>E-M1MarkIII</model>
+        <model lang="en">E-M1 III</model>
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Imaging Corp.</maker>
         <maker lang="en">Olympus</maker>
@@ -140,20 +171,25 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Imaging Corp.</maker>
         <maker lang="en">Olympus</maker>
         <model>E-M5MarkII</model>
+        <model lang="en">E-M5 II</model>
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Corporation</maker>
         <maker lang="en">Olympus</maker>
         <model>E-M5MarkIII</model>
+        <model lang="en">E-M5 III</model>
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Imaging Corp.</maker>
         <maker lang="en">Olympus</maker>
@@ -161,6 +197,7 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Corporation</maker>
         <maker lang="en">Olympus</maker>
@@ -169,6 +206,7 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Corporation</maker>
         <maker lang="en">Olympus</maker>
@@ -177,6 +215,7 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Corporation</maker>
         <maker lang="en">Olympus</maker>
@@ -185,6 +224,7 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <camera>
         <maker>Olympus Corporation</maker>
         <maker lang="en">Olympus</maker>
@@ -193,6 +233,7 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+    
     <camera>
         <maker>Olympus Imaging Corp.</maker>
         <maker lang="en">Olympus</maker>
@@ -200,6 +241,7 @@
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
     </camera>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital ED 12mm f/2.0</model>
@@ -222,6 +264,7 @@
             <vignetting model="pa" focal="12" aperture="22" distance="1000" k1="-0.2630" k2="0.0244" k3="0.0320"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital ED 12-50mm f/3.5-6.3 EZ</model>
@@ -271,6 +314,7 @@
             <tca model="poly3" focal="50" br="0.0001784" vr="0.9997785" bb="-0.0002152" vb="1.0004737"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital ED 14-42mm f/3.5-5.6</model>
@@ -292,6 +336,7 @@
             <tca model="poly3" focal="42" br="-0.0002029" vr="1.0006187" bb="0.0001236" vb="0.9999271"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital ED 14-42mm f/3.5-5.6 L</model>
@@ -312,6 +357,7 @@
             <distortion model="ptlens" focal="41.01" a="-0.00173" b="0.01774" c="0.00339"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital 14-42mm f/3.5-5.6 II</model>
@@ -333,6 +379,7 @@
             <tca model="poly3" focal="42" br="-0.0000752" vr="1.0003152" bb="-0.0000213" vb="1.0001196"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital ED 14-42mm f/3.5-5.6 II R</model>
@@ -405,6 +452,7 @@
             <vignetting model="pa" focal="42" aperture="22" distance="1000" k1="-0.1455" k2="-0.0510" k3="0.0470"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital ED 14-150mm f/4.0-5.6</model>
@@ -556,6 +604,7 @@
             <vignetting model="pa" focal="150" aperture="22" distance="1000" k1="-0.0543" k2="-0.0933" k3="0.0628"/>
         </calibration>
     </lens>
+
     <lens>
         <!-- This is a copy of the previous entry because the II version is
              optically equivalent. -->
@@ -709,6 +758,7 @@
             <vignetting model="pa" focal="150" aperture="22" distance="1000" k1="-0.0543" k2="-0.0933" k3="0.0628"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital 17mm f/2.8 Pancake</model>
@@ -720,6 +770,7 @@
             <tca model="poly3" focal="17" br="-0.0004492" vr="1.0016410" bb="0.0005749" vb="0.9989794"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital ED 45mm f/1.2 Pro</model>
@@ -740,6 +791,7 @@
             <vignetting model="pa" focal="45" aperture="16" distance="1000" k1="-0.1100" k2="0.0236" k3="0.0115"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital 45mm f/1.8</model>
@@ -775,6 +827,7 @@
             <vignetting model="pa" focal="45" aperture="22" distance="1000" k1="-0.1288" k2="0.0174" k3="0.0038"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital ED 17mm f/1.2 Pro</model>
@@ -795,6 +848,7 @@
             <vignetting model="pa" focal="17" aperture="16" distance="1000" k1="-0.2459" k2="-0.0017" k3="0.0556"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital 17mm f/1.8</model>
@@ -846,6 +900,7 @@
             <vignetting model="pa" focal="17" aperture="22" distance="1000" k1="-0.5351" k2="0.0973" k3="0.0501"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital ED 40-150mm f/4.0-5.6 R</model>
@@ -867,6 +922,7 @@
             <distortion model="poly3" focal="150" k1="0.00365"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital ED 9-18mm f/4.0-5.6</model>
@@ -928,6 +984,7 @@
             <vignetting model="pa" focal="18" aperture="22" distance="1000" k1="-0.2460" k2="-0.0610" k3="0.0567"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital ED 12-40mm f/2.8 Pro</model>
@@ -999,6 +1056,7 @@
             <vignetting model="pa" focal="40" aperture="22" distance="1000" k1="-0.0563" k2="-0.1365" k3="0.0947"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital ED 12-100mm f/4.0 IS Pro</model>
@@ -1091,6 +1149,7 @@
             <vignetting model="pa" focal="100" aperture="22" distance="1000" k1="-0.2205" k2="0.0693" k3="0.0181"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital ED 25mm f/1.2 Pro</model>
@@ -1111,6 +1170,7 @@
             <vignetting model="pa" focal="25" aperture="16" distance="1000" k1="-0.1760" k2="-0.0202" k3="0.0141"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital 25mm f/1.8</model>
@@ -1160,6 +1220,7 @@
             <vignetting model="pa" focal="25" aperture="22" distance="1000" k1="-0.3094" k2="0.1649" k3="-0.1039"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital ED 75mm f/1.8</model>
@@ -1170,7 +1231,7 @@
             <!-- Taken with OMD E-M1 -->
             <distortion model="poly3" focal="75" k1="-0.00025"/>
             <tca model="poly3" focal="75" vr="0.9999905" vb="0.9999613"/>
-            <!-- Taken with OMD E-M1 II -->
+             <!-- Taken with OMD E-M1 II -->
             <vignetting model="pa" focal="75.0" aperture="1.8" distance="10" k1="-0.5614885" k2="0.5655974" k3="-0.3728746"/>
             <vignetting model="pa" focal="75.0" aperture="1.8" distance="1000" k1="-0.5614885" k2="0.5655974" k3="-0.3728746"/>
             <vignetting model="pa" focal="75.0" aperture="2.2" distance="10" k1="0.0295721" k2="-0.1564057" k3="-0.0879482"/>
@@ -1187,6 +1248,7 @@
             <vignetting model="pa" focal="75.0" aperture="22.0" distance="1000" k1="-0.0421946" k2="0.0022887" k3="0.0146017"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital ED 75-300mm f/4.8-6.7 II</model>
@@ -1259,6 +1321,7 @@
             <vignetting model="pa" focal="300" aperture="22" distance="1000" k1="-0.1583" k2="0.1636" k3="-0.0935"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital ED 14-42mm f/3.5-5.6 EZ</model>
@@ -1274,6 +1337,7 @@
             <distortion model="ptlens" focal="42" a="0.01839" b="-0.05556" c="0.07121"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital ED 60mm f/2.8 Macro</model>
@@ -1306,6 +1370,7 @@
             <vignetting model="pa" focal="60.0" aperture="22.0" distance="1000" k1="-0.0679147" k2="0.0288848" k3="-0.0158288"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital ED 7-14mm f/2.8 Pro</model>
@@ -1330,6 +1395,7 @@
             <tca model="poly3" focal="14" vr="1.0001628" vb="1.0001960"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>OLYMPUS M.40-150mm F2.8</model>
@@ -1346,58 +1412,59 @@
             <tca model="poly3" focal="70" br="0.0000367" vr="1.0000212" bb="-0.0000337" vb="1.0000500"/>
             <tca model="poly3" focal="150" br="-0.0000304" vr="0.9998731" bb="-0.0000193" vb="1.0000447"/>
             <!-- Taken with E-M1MarkII -->
-            <vignetting model="pa" focal="40.0" aperture="2.8" distance="10" k1="-0.3975426" k2="0.3750215" k3="-0.3255797"/>
-            <vignetting model="pa" focal="40.0" aperture="2.8" distance="1000" k1="-0.3975426" k2="0.3750215" k3="-0.3255797"/>
-            <vignetting model="pa" focal="40.0" aperture="4.0" distance="10" k1="-0.0669908" k2="0.1468474" k3="-0.1522165"/>
-            <vignetting model="pa" focal="40.0" aperture="4.0" distance="1000" k1="-0.0669908" k2="0.1468474" k3="-0.1522165"/>
-            <vignetting model="pa" focal="40.0" aperture="5.6" distance="10" k1="-0.0304490" k2="-0.0056259" k3="0.0088846"/>
-            <vignetting model="pa" focal="40.0" aperture="5.6" distance="1000" k1="-0.0304490" k2="-0.0056259" k3="0.0088846"/>
-            <vignetting model="pa" focal="40.0" aperture="8.0" distance="10" k1="-0.0248434" k2="-0.0170187" k3="0.0150663"/>
-            <vignetting model="pa" focal="40.0" aperture="8.0" distance="1000" k1="-0.0248434" k2="-0.0170187" k3="0.0150663"/>
-            <vignetting model="pa" focal="40.0" aperture="22.0" distance="10" k1="-0.0261206" k2="-0.0160350" k3="0.0142697"/>
-            <vignetting model="pa" focal="40.0" aperture="22.0" distance="1000" k1="-0.0261206" k2="-0.0160350" k3="0.0142697"/>
-            <vignetting model="pa" focal="64.0" aperture="2.8" distance="10" k1="-0.3792686" k2="0.3113807" k3="-0.1641910"/>
-            <vignetting model="pa" focal="64.0" aperture="2.8" distance="1000" k1="-0.3792686" k2="0.3113807" k3="-0.1641910"/>
-            <vignetting model="pa" focal="64.0" aperture="4.0" distance="10" k1="-0.0436481" k2="0.0699451" k3="-0.0717419"/>
-            <vignetting model="pa" focal="64.0" aperture="4.0" distance="1000" k1="-0.0436481" k2="0.0699451" k3="-0.0717419"/>
-            <vignetting model="pa" focal="64.0" aperture="5.6" distance="10" k1="-0.0290485" k2="0.0037202" k3="0.0058162"/>
-            <vignetting model="pa" focal="64.0" aperture="5.6" distance="1000" k1="-0.0290485" k2="0.0037202" k3="0.0058162"/>
-            <vignetting model="pa" focal="64.0" aperture="8.0" distance="10" k1="-0.0249614" k2="-0.0060996" k3="0.0118926"/>
-            <vignetting model="pa" focal="64.0" aperture="8.0" distance="1000" k1="-0.0249614" k2="-0.0060996" k3="0.0118926"/>
-            <vignetting model="pa" focal="64.0" aperture="22.0" distance="10" k1="-0.0313599" k2="0.0146091" k3="-0.0058490"/>
-            <vignetting model="pa" focal="64.0" aperture="22.0" distance="1000" k1="-0.0313599" k2="0.0146091" k3="-0.0058490"/>
-            <vignetting model="pa" focal="95.0" aperture="2.8" distance="10" k1="-0.3023761" k2="0.1460448" k3="-0.1509886"/>
-            <vignetting model="pa" focal="95.0" aperture="2.8" distance="1000" k1="-0.3023761" k2="0.1460448" k3="-0.1509886"/>
-            <vignetting model="pa" focal="95.0" aperture="4.0" distance="10" k1="-0.0450609" k2="0.0753809" k3="-0.0747738"/>
-            <vignetting model="pa" focal="95.0" aperture="4.0" distance="1000" k1="-0.0450609" k2="0.0753809" k3="-0.0747738"/>
-            <vignetting model="pa" focal="95.0" aperture="5.6" distance="10" k1="-0.0272753" k2="-0.0016338" k3="0.0098057"/>
-            <vignetting model="pa" focal="95.0" aperture="5.6" distance="1000" k1="-0.0272753" k2="-0.0016338" k3="0.0098057"/>
-            <vignetting model="pa" focal="95.0" aperture="8.0" distance="10" k1="-0.0245597" k2="-0.0054003" k3="0.0108147"/>
-            <vignetting model="pa" focal="95.0" aperture="8.0" distance="1000" k1="-0.0245597" k2="-0.0054003" k3="0.0108147"/>
-            <vignetting model="pa" focal="95.0" aperture="22.0" distance="10" k1="-0.0294195" k2="0.0056051" k3="0.0030456"/>
-            <vignetting model="pa" focal="95.0" aperture="22.0" distance="1000" k1="-0.0294195" k2="0.0056051" k3="0.0030456"/>
-            <vignetting model="pa" focal="125.0" aperture="2.8" distance="10" k1="-0.2644419" k2="-0.3502230" k3="0.2416427"/>
-            <vignetting model="pa" focal="125.0" aperture="2.8" distance="1000" k1="-0.2644419" k2="-0.3502230" k3="0.2416427"/>
-            <vignetting model="pa" focal="125.0" aperture="4.0" distance="10" k1="-0.0698916" k2="0.1696645" k3="-0.1744809"/>
-            <vignetting model="pa" focal="125.0" aperture="4.0" distance="1000" k1="-0.0698916" k2="0.1696645" k3="-0.1744809"/>
-            <vignetting model="pa" focal="125.0" aperture="5.6" distance="10" k1="-0.0279886" k2="-0.0095327" k3="0.0126451"/>
-            <vignetting model="pa" focal="125.0" aperture="5.6" distance="1000" k1="-0.0279886" k2="-0.0095327" k3="0.0126451"/>
-            <vignetting model="pa" focal="125.0" aperture="8.0" distance="10" k1="-0.0270996" k2="-0.0099421" k3="0.0124364"/>
-            <vignetting model="pa" focal="125.0" aperture="8.0" distance="1000" k1="-0.0270996" k2="-0.0099421" k3="0.0124364"/>
-            <vignetting model="pa" focal="125.0" aperture="22.0" distance="10" k1="-0.0352400" k2="0.0097762" k3="-0.0015891"/>
-            <vignetting model="pa" focal="125.0" aperture="22.0" distance="1000" k1="-0.0352400" k2="0.0097762" k3="-0.0015891"/>
-            <vignetting model="pa" focal="150.0" aperture="2.8" distance="10" k1="-0.7112492" k2="0.3655770" k3="-0.1131856"/>
-            <vignetting model="pa" focal="150.0" aperture="2.8" distance="1000" k1="-0.7112492" k2="0.3655770" k3="-0.1131856"/>
-            <vignetting model="pa" focal="150.0" aperture="4.0" distance="10" k1="-0.0446262" k2="0.0813943" k3="-0.1512430"/>
-            <vignetting model="pa" focal="150.0" aperture="4.0" distance="1000" k1="-0.0446262" k2="0.0813943" k3="-0.1512430"/>
-            <vignetting model="pa" focal="150.0" aperture="5.6" distance="10" k1="-0.0335122" k2="-0.0142234" k3="0.0116217"/>
-            <vignetting model="pa" focal="150.0" aperture="5.6" distance="1000" k1="-0.0335122" k2="-0.0142234" k3="0.0116217"/>
-            <vignetting model="pa" focal="150.0" aperture="8.0" distance="10" k1="-0.0313123" k2="-0.0167896" k3="0.0123626"/>
-            <vignetting model="pa" focal="150.0" aperture="8.0" distance="1000" k1="-0.0313123" k2="-0.0167896" k3="0.0123626"/>
-            <vignetting model="pa" focal="150.0" aperture="22.0" distance="10" k1="-0.0403550" k2="0.0036730" k3="-0.0014632"/>
-            <vignetting model="pa" focal="150.0" aperture="22.0" distance="1000" k1="-0.0403550" k2="0.0036730" k3="-0.0014632"/>
+            <vignetting model="pa" focal="40.0" aperture="2.8" distance="10" k1="-0.3975426" k2="0.3750215" k3="-0.3255797" />
+            <vignetting model="pa" focal="40.0" aperture="2.8" distance="1000" k1="-0.3975426" k2="0.3750215" k3="-0.3255797" />
+            <vignetting model="pa" focal="40.0" aperture="4.0" distance="10" k1="-0.0669908" k2="0.1468474" k3="-0.1522165" />
+            <vignetting model="pa" focal="40.0" aperture="4.0" distance="1000" k1="-0.0669908" k2="0.1468474" k3="-0.1522165" />
+            <vignetting model="pa" focal="40.0" aperture="5.6" distance="10" k1="-0.0304490" k2="-0.0056259" k3="0.0088846" />
+            <vignetting model="pa" focal="40.0" aperture="5.6" distance="1000" k1="-0.0304490" k2="-0.0056259" k3="0.0088846" />
+            <vignetting model="pa" focal="40.0" aperture="8.0" distance="10" k1="-0.0248434" k2="-0.0170187" k3="0.0150663" />
+            <vignetting model="pa" focal="40.0" aperture="8.0" distance="1000" k1="-0.0248434" k2="-0.0170187" k3="0.0150663" />
+            <vignetting model="pa" focal="40.0" aperture="22.0" distance="10" k1="-0.0261206" k2="-0.0160350" k3="0.0142697" />
+            <vignetting model="pa" focal="40.0" aperture="22.0" distance="1000" k1="-0.0261206" k2="-0.0160350" k3="0.0142697" />
+            <vignetting model="pa" focal="64.0" aperture="2.8" distance="10" k1="-0.3792686" k2="0.3113807" k3="-0.1641910" />
+            <vignetting model="pa" focal="64.0" aperture="2.8" distance="1000" k1="-0.3792686" k2="0.3113807" k3="-0.1641910" />
+            <vignetting model="pa" focal="64.0" aperture="4.0" distance="10" k1="-0.0436481" k2="0.0699451" k3="-0.0717419" />
+            <vignetting model="pa" focal="64.0" aperture="4.0" distance="1000" k1="-0.0436481" k2="0.0699451" k3="-0.0717419" />
+            <vignetting model="pa" focal="64.0" aperture="5.6" distance="10" k1="-0.0290485" k2="0.0037202" k3="0.0058162" />
+            <vignetting model="pa" focal="64.0" aperture="5.6" distance="1000" k1="-0.0290485" k2="0.0037202" k3="0.0058162" />
+            <vignetting model="pa" focal="64.0" aperture="8.0" distance="10" k1="-0.0249614" k2="-0.0060996" k3="0.0118926" />
+            <vignetting model="pa" focal="64.0" aperture="8.0" distance="1000" k1="-0.0249614" k2="-0.0060996" k3="0.0118926" />
+            <vignetting model="pa" focal="64.0" aperture="22.0" distance="10" k1="-0.0313599" k2="0.0146091" k3="-0.0058490" />
+            <vignetting model="pa" focal="64.0" aperture="22.0" distance="1000" k1="-0.0313599" k2="0.0146091" k3="-0.0058490" />
+            <vignetting model="pa" focal="95.0" aperture="2.8" distance="10" k1="-0.3023761" k2="0.1460448" k3="-0.1509886" />
+            <vignetting model="pa" focal="95.0" aperture="2.8" distance="1000" k1="-0.3023761" k2="0.1460448" k3="-0.1509886" />
+            <vignetting model="pa" focal="95.0" aperture="4.0" distance="10" k1="-0.0450609" k2="0.0753809" k3="-0.0747738" />
+            <vignetting model="pa" focal="95.0" aperture="4.0" distance="1000" k1="-0.0450609" k2="0.0753809" k3="-0.0747738" />
+            <vignetting model="pa" focal="95.0" aperture="5.6" distance="10" k1="-0.0272753" k2="-0.0016338" k3="0.0098057" />
+            <vignetting model="pa" focal="95.0" aperture="5.6" distance="1000" k1="-0.0272753" k2="-0.0016338" k3="0.0098057" />
+            <vignetting model="pa" focal="95.0" aperture="8.0" distance="10" k1="-0.0245597" k2="-0.0054003" k3="0.0108147" />
+            <vignetting model="pa" focal="95.0" aperture="8.0" distance="1000" k1="-0.0245597" k2="-0.0054003" k3="0.0108147" />
+            <vignetting model="pa" focal="95.0" aperture="22.0" distance="10" k1="-0.0294195" k2="0.0056051" k3="0.0030456" />
+            <vignetting model="pa" focal="95.0" aperture="22.0" distance="1000" k1="-0.0294195" k2="0.0056051" k3="0.0030456" />
+            <vignetting model="pa" focal="125.0" aperture="2.8" distance="10" k1="-0.2644419" k2="-0.3502230" k3="0.2416427" />
+            <vignetting model="pa" focal="125.0" aperture="2.8" distance="1000" k1="-0.2644419" k2="-0.3502230" k3="0.2416427" />
+            <vignetting model="pa" focal="125.0" aperture="4.0" distance="10" k1="-0.0698916" k2="0.1696645" k3="-0.1744809" />
+            <vignetting model="pa" focal="125.0" aperture="4.0" distance="1000" k1="-0.0698916" k2="0.1696645" k3="-0.1744809" />
+            <vignetting model="pa" focal="125.0" aperture="5.6" distance="10" k1="-0.0279886" k2="-0.0095327" k3="0.0126451" />
+            <vignetting model="pa" focal="125.0" aperture="5.6" distance="1000" k1="-0.0279886" k2="-0.0095327" k3="0.0126451" />
+            <vignetting model="pa" focal="125.0" aperture="8.0" distance="10" k1="-0.0270996" k2="-0.0099421" k3="0.0124364" />
+            <vignetting model="pa" focal="125.0" aperture="8.0" distance="1000" k1="-0.0270996" k2="-0.0099421" k3="0.0124364" />
+            <vignetting model="pa" focal="125.0" aperture="22.0" distance="10" k1="-0.0352400" k2="0.0097762" k3="-0.0015891" />
+            <vignetting model="pa" focal="125.0" aperture="22.0" distance="1000" k1="-0.0352400" k2="0.0097762" k3="-0.0015891" />
+            <vignetting model="pa" focal="150.0" aperture="2.8" distance="10" k1="-0.7112492" k2="0.3655770" k3="-0.1131856" />
+            <vignetting model="pa" focal="150.0" aperture="2.8" distance="1000" k1="-0.7112492" k2="0.3655770" k3="-0.1131856" />
+            <vignetting model="pa" focal="150.0" aperture="4.0" distance="10" k1="-0.0446262" k2="0.0813943" k3="-0.1512430" />
+            <vignetting model="pa" focal="150.0" aperture="4.0" distance="1000" k1="-0.0446262" k2="0.0813943" k3="-0.1512430" />
+            <vignetting model="pa" focal="150.0" aperture="5.6" distance="10" k1="-0.0335122" k2="-0.0142234" k3="0.0116217" />
+            <vignetting model="pa" focal="150.0" aperture="5.6" distance="1000" k1="-0.0335122" k2="-0.0142234" k3="0.0116217" />
+            <vignetting model="pa" focal="150.0" aperture="8.0" distance="10" k1="-0.0313123" k2="-0.0167896" k3="0.0123626" />
+            <vignetting model="pa" focal="150.0" aperture="8.0" distance="1000" k1="-0.0313123" k2="-0.0167896" k3="0.0123626" />
+            <vignetting model="pa" focal="150.0" aperture="22.0" distance="10" k1="-0.0403550" k2="0.0036730" k3="-0.0014632" />
+            <vignetting model="pa" focal="150.0" aperture="22.0" distance="1000" k1="-0.0403550" k2="0.0036730" k3="-0.0014632" />
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>M.40-150mm F2.8 + MC-14</model>
@@ -1415,6 +1482,7 @@
             <tca model="poly3" focal="210" br="-0.0002411" vr="0.9999655" bb="0.0000035" vb="1.0000091"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus 9mm Body Cap Lens Fisheye</model>
@@ -1427,6 +1495,7 @@
             <distortion model="poly3" focal="9" k1="-0.03111"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>Olympus M.Zuiko Digital ED 8mm f/1.8 Fisheye Pro</model>
@@ -1440,6 +1509,7 @@
             <tca model="poly3" focal="8" br="-0.0000479" vr="1.0005124" bb="0.0000296" vb="1.0000150"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>OLYMPUS M.12-200mm F3.5-6.3</model>
@@ -1542,6 +1612,7 @@
             <vignetting model="pa" focal="200" aperture="22" distance="1000" k1="-0.1370" k2="0.2150" k3="-0.1823"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>OLYMPUS M.30mm F3.5 Macro</model>
@@ -1568,9 +1639,10 @@
             <vignetting model="pa" focal="30" aperture="22" distance="1000" k1="-0.3666" k2="0.0752" k3="0.0327"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
-        <model>OLYMPUS M.12-45mm F4.0</model>
+        <model>OLYMPUS OM 12-45mm F4.0</model>
         <model lang="en">Olympus M.Zuiko Digital ED 12-45mm f/4.0 Pro</model>
         <mount>Micro 4/3 System</mount>
         <cropfactor>2</cropfactor>
@@ -1673,6 +1745,7 @@
             <vignetting model="pa" focal="45" aperture="22" distance="1000" k1="-0.1099" k2="-0.0505" k3="0.0444"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Olympus</maker>
         <model>OLYMPUS M.8-25mm F4.0</model>
@@ -1694,4 +1767,5 @@
             <tca model="poly3" focal="25.0" br="-0.0000431" vr="1.0001346" bb="0.0001187" vb="0.9996822"/>
         </calibration>
     </lens>
+
 </lensdatabase>

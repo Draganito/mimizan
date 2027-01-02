@@ -1,4 +1,6 @@
-<lensdatabase version="1">
+<!DOCTYPE lensdatabase SYSTEM "lensfun-database.dtd">
+<lensdatabase version="2">
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot Pro1</model>
@@ -6,6 +8,7 @@
         <mount>canonPro1</mount>
         <cropfactor>3.933</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot Pro70</model>
@@ -13,6 +16,7 @@
         <mount>canonPro70</mount>
         <cropfactor>5.47</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G6</model>
@@ -20,6 +24,7 @@
         <mount>canonG3</mount>
         <cropfactor>4.843</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G5</model>
@@ -27,6 +32,7 @@
         <mount>canonG3</mount>
         <cropfactor>4.843</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G3</model>
@@ -34,6 +40,7 @@
         <mount>canonG3</mount>
         <cropfactor>4.843</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G2</model>
@@ -41,6 +48,7 @@
         <mount>canonG2</mount>
         <cropfactor>4.843</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G1</model>
@@ -48,6 +56,7 @@
         <mount>canonG1</mount>
         <cropfactor>4.843</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G7</model>
@@ -55,6 +64,7 @@
         <mount>canonG7</mount>
         <cropfactor>4.843</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G3 X</model>
@@ -62,6 +72,7 @@
         <mount>canonG3X</mount>
         <cropfactor>2.727</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G5 X</model>
@@ -69,6 +80,7 @@
         <mount>canonG7X</mount>
         <cropfactor>2.72</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G5 X 4:3</model>
@@ -76,6 +88,7 @@
         <mount>canonG7X</mount>
         <cropfactor>2.94</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G5 X 16:9</model>
@@ -83,6 +96,7 @@
         <mount>canonG7X</mount>
         <cropfactor>2.85</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G7 X</model>
@@ -90,6 +104,7 @@
         <mount>canonG7X</mount>
         <cropfactor>2.72</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G7 X 4:3</model>
@@ -97,6 +112,7 @@
         <mount>canonG7X</mount>
         <cropfactor>2.94</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G7 X 16:9</model>
@@ -104,6 +120,7 @@
         <mount>canonG7X</mount>
         <cropfactor>2.85</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G7 X Mark II</model>
@@ -111,6 +128,7 @@
         <mount>canonG7X</mount>
         <cropfactor>2.72</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G7 X Mark II 4:3</model>
@@ -118,6 +136,7 @@
         <mount>canonG7X</mount>
         <cropfactor>2.94</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G7 X Mark II 16:9</model>
@@ -125,6 +144,7 @@
         <mount>canonG7X</mount>
         <cropfactor>2.85</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G7 X Mark III</model>
@@ -132,6 +152,7 @@
         <mount>canonG7X</mount>
         <cropfactor>2.72</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G9</model>
@@ -139,20 +160,23 @@
         <mount>canonG9</mount>
         <cropfactor>4.605</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
-        <model>Canon Powershot G9 X</model>
+        <model>Canon PowerShot G9 X</model>
         <model lang="en">PowerShot G9 X</model>
         <mount>canonG9X</mount>
         <cropfactor>2.72</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G9 X Mark II</model>
-        <model lang="en">Canon PowerShot G9 X Mark II</model>
+        <model lang="en">PowerShot G9 X Mark II</model>
         <mount>canonG9X</mount>
         <cropfactor>2.72</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G10</model>
@@ -160,6 +184,7 @@
         <mount>canonG10</mount>
         <cropfactor>4.605</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G11</model>
@@ -167,6 +192,7 @@
         <mount>canonG11</mount>
         <cropfactor>4.554</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G12</model>
@@ -174,6 +200,7 @@
         <mount>canonG12</mount>
         <cropfactor>4.63</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G1 X</model>
@@ -181,6 +208,7 @@
         <mount>canonG1X</mount>
         <cropfactor>1.85</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G1 X Mark II</model>
@@ -188,6 +216,7 @@
         <mount>canonG1X2</mount>
         <cropfactor>1.93</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G1 X Mark III</model>
@@ -195,6 +224,7 @@
         <mount>canonG1X3</mount>
         <cropfactor>1.613</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G5 X Mark II</model>
@@ -202,6 +232,7 @@
         <mount>canonG5X2</mount>
         <cropfactor>2.73</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G15</model>
@@ -209,6 +240,7 @@
         <mount>canonG15</mount>
         <cropfactor>4.65</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot G16</model>
@@ -216,6 +248,7 @@
         <mount>canonG16</mount>
         <cropfactor>4.67</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SD550</model>
@@ -223,6 +256,7 @@
         <mount>canonSD500</mount>
         <cropfactor>4.8</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SD950 IS</model>
@@ -230,6 +264,7 @@
         <mount>canonSD950</mount>
         <cropfactor>4.7</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon DIGITAL IXUS 750</model>
@@ -237,12 +272,14 @@
         <mount>canonSD500</mount>
         <cropfactor>4.8</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>IXY Digital 700</model>
         <mount>canonSD500</mount>
         <cropfactor>4.8</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SD500</model>
@@ -250,6 +287,7 @@
         <mount>canonSD500</mount>
         <cropfactor>4.8</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon DIGITAL IXUS 700</model>
@@ -257,12 +295,14 @@
         <mount>canonSD500</mount>
         <cropfactor>4.8</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>IXY Digital 600</model>
         <mount>canonSD500</mount>
         <cropfactor>4.8</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SD450</model>
@@ -270,6 +310,7 @@
         <mount>canonSD200</mount>
         <cropfactor>6.05</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon DIGITAL IXUS 55</model>
@@ -277,6 +318,7 @@
         <mount>canonSD200</mount>
         <cropfactor>6.05</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SD400</model>
@@ -284,6 +326,7 @@
         <mount>canonSD200</mount>
         <cropfactor>6.05</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon IXY DIGITAL 55</model>
@@ -291,6 +334,7 @@
         <mount>canonSD200</mount>
         <cropfactor>6.05</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon DIGITAL IXUS 50</model>
@@ -298,6 +342,7 @@
         <mount>canonSD200</mount>
         <cropfactor>6.05</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon DIGITAL IXUS 70</model>
@@ -305,6 +350,7 @@
         <mount>canonSD200</mount>
         <cropfactor>6.05</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SD300</model>
@@ -312,6 +358,7 @@
         <mount>canonSD200</mount>
         <cropfactor>6.05</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon IXY DIGITAL 50</model>
@@ -319,6 +366,7 @@
         <mount>canonSD200</mount>
         <cropfactor>6.05</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon DIGITAL IXUS 40</model>
@@ -326,6 +374,7 @@
         <mount>canonSD200</mount>
         <cropfactor>6.05</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SD200</model>
@@ -333,6 +382,7 @@
         <mount>canonSD200</mount>
         <cropfactor>6.05</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon IXY DIGITAL 40</model>
@@ -340,6 +390,7 @@
         <mount>canonSD200</mount>
         <cropfactor>6.05</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon DIGITAL IXUS 30</model>
@@ -347,6 +398,7 @@
         <mount>canonSD200</mount>
         <cropfactor>6.05</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot S200</model>
@@ -354,6 +406,7 @@
         <mount>canonIxusII</mount>
         <cropfactor>6.5</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon DIGITAL IXUS v2</model>
@@ -361,6 +414,7 @@
         <mount>canonIxusII</mount>
         <cropfactor>6.5</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon IXY DIGITAL 200a</model>
@@ -368,6 +422,7 @@
         <mount>canonIxusII</mount>
         <cropfactor>6.5</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SD110</model>
@@ -375,6 +430,7 @@
         <mount>canonIxusII</mount>
         <cropfactor>6.5</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon DIGITAL IXUS II</model>
@@ -382,6 +438,7 @@
         <mount>canonIxusII</mount>
         <cropfactor>6.5</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon IXY DIGITAL 30</model>
@@ -389,6 +446,7 @@
         <mount>canonIxusII</mount>
         <cropfactor>6.5</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SD100</model>
@@ -396,6 +454,7 @@
         <mount>canonIxusII</mount>
         <cropfactor>6.5</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon DIGITAL IXUS i</model>
@@ -403,6 +462,7 @@
         <mount>canonIxusI</mount>
         <cropfactor>6.144</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SD10</model>
@@ -410,6 +470,7 @@
         <mount>canonIxusI</mount>
         <cropfactor>6.144</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot S500</model>
@@ -417,6 +478,7 @@
         <mount>canonIxus400</mount>
         <cropfactor>4.843</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon DIGITAL IXUS 500</model>
@@ -424,6 +486,7 @@
         <mount>canonIxus400</mount>
         <cropfactor>4.843</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon IXY DIGITAL 500</model>
@@ -431,6 +494,7 @@
         <mount>canonIxus400</mount>
         <cropfactor>4.843</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot S410</model>
@@ -438,6 +502,7 @@
         <mount>canonIxus400</mount>
         <cropfactor>4.843</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon DIGITAL IXUS 430</model>
@@ -445,6 +510,7 @@
         <mount>canonIxus400</mount>
         <cropfactor>4.843</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon IXY DIGITAL 450</model>
@@ -452,6 +518,7 @@
         <mount>canonIxus400</mount>
         <cropfactor>4.843</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot S400</model>
@@ -459,6 +526,7 @@
         <mount>canonIxus400</mount>
         <cropfactor>4.843</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon DIGITAL IXUS 400</model>
@@ -466,6 +534,7 @@
         <mount>canonIxus400</mount>
         <cropfactor>4.843</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon IXY DIGITAL 400</model>
@@ -473,6 +542,7 @@
         <mount>canonIxus400</mount>
         <cropfactor>4.843</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot S80</model>
@@ -480,6 +550,7 @@
         <mount>canonS70</mount>
         <cropfactor>4.843</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot S70</model>
@@ -487,6 +558,7 @@
         <mount>canonS70</mount>
         <cropfactor>4.843</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot S60</model>
@@ -494,6 +566,7 @@
         <mount>canonS70</mount>
         <cropfactor>4.843</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot S50</model>
@@ -501,6 +574,7 @@
         <mount>canonS30</mount>
         <cropfactor>4.843</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot S45</model>
@@ -508,6 +582,7 @@
         <mount>canonS30</mount>
         <cropfactor>4.843</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot S40</model>
@@ -515,6 +590,7 @@
         <mount>canonS30</mount>
         <cropfactor>4.843</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot S30</model>
@@ -522,13 +598,15 @@
         <mount>canonS30</mount>
         <cropfactor>4.843</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot A1200</model>
-        <model lang="en">Powershot A1200</model>
+        <model lang="en">PowerShot A1200</model>
         <mount>canonA1200</mount>
         <cropfactor>5.61</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot A610</model>
@@ -536,6 +614,7 @@
         <mount>canonA610</mount>
         <cropfactor>4.8</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot A620</model>
@@ -543,6 +622,7 @@
         <mount>canonA610</mount>
         <cropfactor>4.8</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot A520</model>
@@ -550,6 +630,7 @@
         <mount>canonA510</mount>
         <cropfactor>6.05</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot A510</model>
@@ -557,6 +638,7 @@
         <mount>canonA510</mount>
         <cropfactor>6.05</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot A95</model>
@@ -564,6 +646,7 @@
         <mount>canonA80</mount>
         <cropfactor>4.85</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot A80</model>
@@ -571,6 +654,7 @@
         <mount>canonA80</mount>
         <cropfactor>4.85</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot A85</model>
@@ -578,6 +662,7 @@
         <mount>canonA70</mount>
         <cropfactor>6.500</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot A75</model>
@@ -585,6 +670,7 @@
         <mount>canonA70</mount>
         <cropfactor>6.500</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot A70</model>
@@ -592,6 +678,7 @@
         <mount>canonA70</mount>
         <cropfactor>6.500</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot A60</model>
@@ -599,6 +686,7 @@
         <mount>canonA70</mount>
         <cropfactor>6.500</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot A40</model>
@@ -606,6 +694,7 @@
         <mount>canonA70</mount>
         <cropfactor>6.500</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot A30</model>
@@ -613,6 +702,7 @@
         <mount>canonA70</mount>
         <cropfactor>6.500</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot A20</model>
@@ -620,6 +710,7 @@
         <mount>canonA70</mount>
         <cropfactor>6.500</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot A10</model>
@@ -627,6 +718,7 @@
         <mount>canonA70</mount>
         <cropfactor>6.500</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot S2 IS</model>
@@ -634,6 +726,7 @@
         <mount>canonS2</mount>
         <cropfactor>6.0</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot S1 IS</model>
@@ -641,6 +734,7 @@
         <mount>canonS1</mount>
         <cropfactor>6.56</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot S5 IS</model>
@@ -648,6 +742,7 @@
         <mount>canonS5</mount>
         <cropfactor>6.0</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot Pro90 IS</model>
@@ -655,6 +750,7 @@
         <mount>canonPro90</mount>
         <cropfactor>5.28</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon DIGITAL IXUS 80 IS</model>
@@ -662,6 +758,7 @@
         <mount>canonIxus80IS</mount>
         <cropfactor>6.02</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon DIGITAL IXUS 95 IS</model>
@@ -669,6 +766,7 @@
         <mount>canonIxus80IS</mount>
         <cropfactor>5.6</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SX1 IS</model>
@@ -676,6 +774,7 @@
         <mount>canonSX1</mount>
         <cropfactor>5.5</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot S90</model>
@@ -683,6 +782,7 @@
         <mount>canonS90</mount>
         <cropfactor>4.67</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot A650 IS</model>
@@ -690,6 +790,7 @@
         <mount>canonA650IS</mount>
         <cropfactor>4.67712</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SX150 IS</model>
@@ -697,6 +798,7 @@
         <mount>canonSX150IS</mount>
         <cropfactor>5.62</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SX10 IS</model>
@@ -704,6 +806,7 @@
         <mount>canonSX10IS</mount>
         <cropfactor>5.6</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SX130 IS</model>
@@ -711,6 +814,7 @@
         <mount>canonSX150IS</mount>
         <cropfactor>5.62</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SX220 HS</model>
@@ -718,6 +822,7 @@
         <mount>canonSX220HS</mount>
         <cropfactor>5.6</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SX230 HS</model>
@@ -725,6 +830,15 @@
         <mount>canonSX230HS</mount>
         <cropfactor>5.6</cropfactor>
     </camera>
+
+    <camera>
+        <maker>Canon</maker>
+        <model>Canon PowerShot A710 IS</model>
+        <model lang="en">PowerShot A710 IS</model>
+        <mount>canonA720IS</mount>
+        <cropfactor>6.03</cropfactor>
+    </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot A720 IS</model>
@@ -732,6 +846,7 @@
         <mount>canonA720IS</mount>
         <cropfactor>6.03</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot S120</model>
@@ -739,6 +854,7 @@
         <mount>canonS120</mount>
         <cropfactor>4.62</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot A640</model>
@@ -746,6 +862,7 @@
         <mount>canonA640</mount>
         <cropfactor>4.79</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SX240 HS</model>
@@ -753,6 +870,7 @@
         <mount>canonSX260HS</mount>
         <cropfactor>5.56</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SX260 HS</model>
@@ -760,6 +878,7 @@
         <mount>canonSX260HS</mount>
         <cropfactor>5.56</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon IXUS 220 HS</model>
@@ -767,6 +886,7 @@
         <mount>canonIxus220HS</mount>
         <cropfactor>5.58</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot S95</model>
@@ -774,6 +894,7 @@
         <mount>canonS95</mount>
         <cropfactor>4.67</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot S100</model>
@@ -781,6 +902,7 @@
         <mount>canonS100</mount>
         <cropfactor>4.62</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot A4000 IS</model>
@@ -788,13 +910,15 @@
         <mount>canonA4000IS</mount>
         <cropfactor>5.6</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot ELPH 110 HS</model>
-        <model lang="en">Powershot ELPH 110 HS</model>
+        <model lang="en">PowerShot ELPH 110 HS</model>
         <mount>canonIxus125HS</mount>
         <cropfactor>5.58</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon IXUS 125 HS</model>
@@ -802,6 +926,7 @@
         <mount>canonIxus125HS</mount>
         <cropfactor>5.58</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SX510 HS</model>
@@ -809,6 +934,7 @@
         <mount>canonSX510HS</mount>
         <cropfactor>5.58</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot S110</model>
@@ -816,6 +942,7 @@
         <mount>canonS110</mount>
         <cropfactor>4.62</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SD1100 IS</model>
@@ -823,6 +950,7 @@
         <mount>canonIxus80IS</mount>
         <cropfactor>6.02</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SX160 IS</model>
@@ -830,6 +958,7 @@
         <mount>canonSX160IS</mount>
         <cropfactor>5.6</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot A495</model>
@@ -837,6 +966,7 @@
         <mount>canonA495</mount>
         <cropfactor>5.39</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot A490</model>
@@ -844,6 +974,7 @@
         <mount>canonA495</mount>
         <cropfactor>5.39</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SX30 IS</model>
@@ -851,20 +982,23 @@
         <mount>canonSX30IS</mount>
         <cropfactor>5.581</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SX50 HS</model>
-        <model lang="en">Powershot SX50 HS</model>
+        <model lang="en">PowerShot SX50 HS</model>
         <mount>canonSX50HS</mount>
         <cropfactor>5.61</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SX60 HS</model>
-        <model lang="en">Powershot SX60 HS</model>
+        <model lang="en">PowerShot SX60 HS</model>
         <mount>canonSX60HS</mount>
         <cropfactor>5.61</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SX700 HS</model>
@@ -872,6 +1006,7 @@
         <mount>canonSX710HS</mount>
         <cropfactor>5.6</cropfactor>
     </camera>
+
     <camera>
         <maker>Canon</maker>
         <model>Canon PowerShot SX710 HS</model>
@@ -879,6 +1014,15 @@
         <mount>canonSX710HS</mount>
         <cropfactor>5.6</cropfactor>
     </camera>
+
+    <camera>
+        <maker>Canon</maker>
+        <model>Canon IXY 220F</model>
+        <model lang="en">IXY 220F</model>
+        <mount>canonIxy220F</mount>
+        <cropfactor>5.58</cropfactor>
+    </camera>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot Pro1 &amp; compatibles (Standard)</model>
@@ -895,6 +1039,7 @@
             <distortion model="ptlens" focal="50.813" a="0" b="0" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot G3 &amp; compatibles (Standard)</model>
@@ -991,6 +1136,7 @@
             <vignetting model="pa" focal="28.8" aperture="8" distance="1000" k1="-0.0048" k2="-0.0636" k3="0.0103"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot G3 &amp; compatibles, with WC-DC58N</model>
@@ -1006,6 +1152,7 @@
             <distortion model="ptlens" focal="10.2" a="0.008903" b="-0.030862" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot G2 &amp; compatibles (Standard)</model>
@@ -1028,11 +1175,12 @@
             <distortion model="ptlens" focal="21" a="0.001324" b="-0.0012" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot G2 &amp; compatibles, with Geobartic 0.5x converter</model>
-        <model lang="en">fixed lens, with Geobartic 0.5x converter</model>
-        <model lang="de">festes Objektiv, mit Geobartic 0.5x-Konverter</model>
+        <model lang="en">fixed lens, with Geobartic 0.5× converter</model>
+        <model lang="de">festes Objektiv, mit Geobartic 0.5×-Konverter</model>
         <mount>canonG2</mount>
         <cropfactor>4.843</cropfactor>
         <aspect-ratio>4:3</aspect-ratio>
@@ -1044,6 +1192,7 @@
             <distortion model="ptlens" focal="12.5" a="0" b="-0.002436" c="-0.026822"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot G1 &amp; compatibles (Standard)</model>
@@ -1061,6 +1210,7 @@
             <distortion model="ptlens" focal="21" a="0" b="0.003938" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot G12 &amp; compatibles (Standard)</model>
@@ -1080,6 +1230,7 @@
             <tca model="poly3" focal="30.5" br="0.0000326" vr="0.9996400" bb="-0.0003242" vb="1.0008367"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot G1X &amp; compatibles (Standard)</model>
@@ -1105,8 +1256,57 @@
             <tca model="poly3" focal="39.1" br="-0.0001589" vr="1.0002615" bb="-0.0001130" vb="1.0000930"/>
             <tca model="poly3" focal="51.8" br="-0.0000189" vr="1.0000769" bb="-0.0002135" vb="1.0000094"/>
             <tca model="poly3" focal="60.4" br="0.0000465" vr="0.9998852" bb="-0.0002431" vb="0.9999720"/>
+            <vignetting model="pa" focal="15.1" aperture="2.8" distance="10" k1="-0.9308" k2="1.8100" k3="-1.6679"/>
+            <vignetting model="pa" focal="15.1" aperture="2.8" distance="1000" k1="-0.9308" k2="1.8100" k3="-1.6679"/>
+            <vignetting model="pa" focal="15.1" aperture="4" distance="10" k1="-0.7019" k2="1.7022" k3="-1.8980"/>
+            <vignetting model="pa" focal="15.1" aperture="4" distance="1000" k1="-0.7019" k2="1.7022" k3="-1.8980"/>
+            <vignetting model="pa" focal="15.1" aperture="5.6" distance="10" k1="-0.8966" k2="2.1630" k3="-2.2375"/>
+            <vignetting model="pa" focal="15.1" aperture="5.6" distance="1000" k1="-0.8966" k2="2.1630" k3="-2.2375"/>
+            <vignetting model="pa" focal="15.1" aperture="8" distance="10" k1="-0.9249" k2="2.3023" k3="-2.3615"/>
+            <vignetting model="pa" focal="15.1" aperture="8" distance="1000" k1="-0.9249" k2="2.3023" k3="-2.3615"/>
+            <vignetting model="pa" focal="15.1" aperture="11" distance="10" k1="-0.9305" k2="2.3398" k3="-2.4047"/>
+            <vignetting model="pa" focal="15.1" aperture="11" distance="1000" k1="-0.9305" k2="2.3398" k3="-2.4047"/>
+            <vignetting model="pa" focal="15.1" aperture="16" distance="10" k1="-0.9170" k2="2.3054" k3="-2.3929"/>
+            <vignetting model="pa" focal="15.1" aperture="16" distance="1000" k1="-0.9170" k2="2.3054" k3="-2.3929"/>
+            <vignetting model="pa" focal="22.1" aperture="4" distance="10" k1="-0.2693" k2="-0.1223" k3="0.0773"/>
+            <vignetting model="pa" focal="22.1" aperture="4" distance="1000" k1="-0.2693" k2="-0.1223" k3="0.0773"/>
+            <vignetting model="pa" focal="22.1" aperture="5.6" distance="10" k1="-0.3993" k2="0.2176" k3="-0.1140"/>
+            <vignetting model="pa" focal="22.1" aperture="5.6" distance="1000" k1="-0.3993" k2="0.2176" k3="-0.1140"/>
+            <vignetting model="pa" focal="22.1" aperture="8" distance="10" k1="-0.3951" k2="0.1830" k3="-0.0727"/>
+            <vignetting model="pa" focal="22.1" aperture="8" distance="1000" k1="-0.3951" k2="0.1830" k3="-0.0727"/>
+            <vignetting model="pa" focal="22.1" aperture="11" distance="10" k1="-0.3995" k2="0.1836" k3="-0.0686"/>
+            <vignetting model="pa" focal="22.1" aperture="11" distance="1000" k1="-0.3995" k2="0.1836" k3="-0.0686"/>
+            <vignetting model="pa" focal="22.1" aperture="16" distance="10" k1="-0.4046" k2="0.1847" k3="-0.0657"/>
+            <vignetting model="pa" focal="22.1" aperture="16" distance="1000" k1="-0.4046" k2="0.1847" k3="-0.0657"/>
+            <vignetting model="pa" focal="35.2" aperture="5" distance="10" k1="-0.1957" k2="0.0774" k3="-0.1042"/>
+            <vignetting model="pa" focal="35.2" aperture="5" distance="1000" k1="-0.1957" k2="0.0774" k3="-0.1042"/>
+            <vignetting model="pa" focal="35.2" aperture="5.6" distance="10" k1="-0.2217" k2="0.1884" k3="-0.1505"/>
+            <vignetting model="pa" focal="35.2" aperture="5.6" distance="1000" k1="-0.2217" k2="0.1884" k3="-0.1505"/>
+            <vignetting model="pa" focal="35.2" aperture="8" distance="10" k1="-0.2128" k2="0.1371" k3="-0.0925"/>
+            <vignetting model="pa" focal="35.2" aperture="8" distance="1000" k1="-0.2128" k2="0.1371" k3="-0.0925"/>
+            <vignetting model="pa" focal="35.2" aperture="11" distance="10" k1="-0.2151" k2="0.1390" k3="-0.0931"/>
+            <vignetting model="pa" focal="35.2" aperture="11" distance="1000" k1="-0.2151" k2="0.1390" k3="-0.0931"/>
+            <vignetting model="pa" focal="35.2" aperture="16" distance="10" k1="-0.2189" k2="0.1429" k3="-0.0936"/>
+            <vignetting model="pa" focal="35.2" aperture="16" distance="1000" k1="-0.2189" k2="0.1429" k3="-0.0936"/>
+            <vignetting model="pa" focal="50" aperture="5.6" distance="10" k1="-0.0996" k2="0.0883" k3="-0.1134"/>
+            <vignetting model="pa" focal="50" aperture="5.6" distance="1000" k1="-0.0996" k2="0.0883" k3="-0.1134"/>
+            <vignetting model="pa" focal="50" aperture="8" distance="10" k1="-0.1148" k2="0.1175" k3="-0.0958"/>
+            <vignetting model="pa" focal="50" aperture="8" distance="1000" k1="-0.1148" k2="0.1175" k3="-0.0958"/>
+            <vignetting model="pa" focal="50" aperture="11" distance="10" k1="-0.1143" k2="0.1142" k3="-0.0926"/>
+            <vignetting model="pa" focal="50" aperture="11" distance="1000" k1="-0.1143" k2="0.1142" k3="-0.0926"/>
+            <vignetting model="pa" focal="50" aperture="16" distance="10" k1="-0.1139" k2="0.1094" k3="-0.0886"/>
+            <vignetting model="pa" focal="50" aperture="16" distance="1000" k1="-0.1139" k2="0.1094" k3="-0.0886"/>
+            <vignetting model="pa" focal="60.4" aperture="5.8" distance="10" k1="-0.0936" k2="0.1492" k3="-0.2083"/>
+            <vignetting model="pa" focal="60.4" aperture="5.8" distance="1000" k1="-0.0936" k2="0.1492" k3="-0.2083"/>
+            <vignetting model="pa" focal="60.4" aperture="8" distance="10" k1="-0.0631" k2="0.0768" k3="-0.0784"/>
+            <vignetting model="pa" focal="60.4" aperture="8" distance="1000" k1="-0.0631" k2="0.0768" k3="-0.0784"/>
+            <vignetting model="pa" focal="60.4" aperture="11" distance="10" k1="-0.0642" k2="0.0780" k3="-0.0790"/>
+            <vignetting model="pa" focal="60.4" aperture="11" distance="1000" k1="-0.0642" k2="0.0780" k3="-0.0790"/>
+            <vignetting model="pa" focal="60.4" aperture="16" distance="10" k1="-0.0672" k2="0.0836" k3="-0.0821"/>
+            <vignetting model="pa" focal="60.4" aperture="16" distance="1000" k1="-0.0672" k2="0.0836" k3="-0.0821"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot G15 &amp; compatibles (Standard)</model>
@@ -1133,6 +1333,7 @@
             <distortion model="ptlens" focal="30.5" a="0.000350" b="-0.001210" c="0.001200"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot SD500 &amp; compatibles (Standard)</model>
@@ -1151,6 +1352,7 @@
             <distortion model="ptlens" focal="23.1" a="0" b="0.000834" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot SD950 IS &amp; compatibles (Standard)</model>
@@ -1167,6 +1369,7 @@
             <distortion model="poly3" focal="28.5" k1="-0.00073"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot SD200 &amp; compatibles (Standard)</model>
@@ -1184,6 +1387,7 @@
             <distortion model="ptlens" focal="17.4" a="0" b="0.001424" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon DIGITAL IXUS II &amp; compatibles (Standard)</model>
@@ -1200,6 +1404,7 @@
             <distortion model="poly3" focal="10.813" k1="-0.003325"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon DIGITAL IXUS i &amp; compatibles (Standard)</model>
@@ -1212,6 +1417,7 @@
             <distortion model="ptlens" focal="6.406" a="0" b="-0.007998" c="-0.009906"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon DIGITAL IXUS 400 &amp; compatibles (Standard)</model>
@@ -1230,6 +1436,7 @@
             <distortion model="ptlens" focal="22.219" a="0.00044" b="-0.003014" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon DIGITAL IXUS 400 &amp; compatibles, with Tiffen MegaPlus 0.56 converter</model>
@@ -1248,6 +1455,7 @@
             <distortion model="ptlens" focal="22.219" a="0.005671" b="-0.017739" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot S70 &amp; compatibles (Standard)</model>
@@ -1268,6 +1476,7 @@
             <distortion model="ptlens" focal="20.688" a="0" b="0.000898" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot S70 &amp; compatibles, with TC-DC10 2x converter</model>
@@ -1283,6 +1492,7 @@
             <distortion model="poly3" focal="20.688" k1="0.002601"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot S30 &amp; compatibles (Standard)</model>
@@ -1301,6 +1511,7 @@
             <distortion model="ptlens" focal="21.313" a="-0.001024" b="-0.001516" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot A610 &amp; compatibles (Standard)</model>
@@ -1319,6 +1530,7 @@
             <distortion model="ptlens" focal="29.2" a="0" b="0.004818" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot A610 &amp; compatibles, with CHDK's DNG</model>
@@ -1508,6 +1720,7 @@
             <vignetting model="pa" focal="29.2" aperture="8" distance="1000" k1="-0.4094" k2="1.5597" k3="-1.3907"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot A510 &amp; compatibles (Standard)</model>
@@ -1527,6 +1740,7 @@
             <distortion model="ptlens" focal="23.188" a="0" b="0.001312" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot A80 &amp; compatibles (Standard)</model>
@@ -1544,6 +1758,7 @@
             <distortion model="ptlens" focal="23.406" a="0" b="-0" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot A80 &amp; compatibles, with Tiffen 0.56x converter</model>
@@ -1562,6 +1777,7 @@
             <distortion model="ptlens" focal="23.406" a="0" b="-0.004297" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot A80 &amp; compatibles, with Tiffen 2x converter</model>
@@ -1578,6 +1794,7 @@
             <distortion model="poly3" focal="23.406" k1="0.001399"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot A70 &amp; compatibles (Standard)</model>
@@ -1596,6 +1813,7 @@
             <distortion model="ptlens" focal="16.219" a="0" b="-0.003735" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot S2 IS &amp; compatibles (Standard)</model>
@@ -1615,6 +1833,7 @@
             <distortion model="ptlens" focal="72" a="0" b="0" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot S2 IS &amp; compatibles, with TC-DC58B</model>
@@ -1634,6 +1853,7 @@
             <distortion model="poly3" focal="72" k1="0.003404"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot S1 IS &amp; compatibles (Standard)</model>
@@ -1650,6 +1870,7 @@
             <distortion model="ptlens" focal="58" a="0" b="0.003236" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot Pro90 IS &amp; compatibles (Standard)</model>
@@ -1670,6 +1891,7 @@
             <distortion model="ptlens" focal="70" a="0" b="0" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot S5 IS &amp; compatibles (Standard)</model>
@@ -1689,6 +1911,7 @@
             <distortion model="ptlens" focal="72" a="0" b="0" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot S5 IS &amp; compatibles, with TC-DC58B</model>
@@ -1708,6 +1931,7 @@
             <distortion model="poly3" focal="72" k1="0.003404"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon DIGITAL IXUS 80 IS &amp; compatibles (Standard)</model>
@@ -1761,6 +1985,7 @@
             <vignetting model="pa" focal="18.6" aperture="14" distance="1000" k1="-0.1571" k2="-0.0412" k3="0.0360"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot S90 &amp; compatibles (Standard)</model>
@@ -1781,6 +2006,7 @@
             <tca model="poly3" focal="22.5" br="-0.0000520" vr="1.0003164" bb="-0.0000220" vb="1.0000067"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot A650 IS &amp; compatibles (Standard)</model>
@@ -1799,6 +2025,7 @@
             <distortion model="ptlens" focal="44.4" a="0.002" b="0.008" c="-0.005"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot G11 &amp; compatibles (Standard)</model>
@@ -1823,6 +2050,7 @@
             <distortion model="ptlens" focal="30.5" a="-0.00269" b="0.00762" c="-0.00738"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot SX150 IS &amp; compatibles (Standard)</model>
@@ -1844,6 +2072,7 @@
             <distortion model="ptlens" focal="60" a="0" b="0.00312" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot SX150 IS &amp; compatibles, with CHDK's DNG</model>
@@ -1951,6 +2180,7 @@
             <vignetting model="pa" focal="60" aperture="8" distance="1000" k1="-0.1351" k2="0.3622" k3="-0.4197"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot SX220 HS &amp; compatibles, with CHDK's DNG</model>
@@ -2093,6 +2323,7 @@
             <vignetting model="pa" focal="70" aperture="8" distance="1000" k1="0.1299" k2="-0.4542" k3="0.0414"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot SX220 HS &amp; compatibles (Standard)</model>
@@ -2112,6 +2343,7 @@
             <distortion model="poly3" focal="70" k1="0.0042"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot A1200 &amp; compatibles (Standard)</model>
@@ -2132,6 +2364,7 @@
             <distortion model="ptlens" focal="20" a="-0.011521" b="0.03586" c="-0.044143"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot A720 IS &amp; compatibles (Standard)</model>
@@ -2193,6 +2426,7 @@
             <vignetting model="pa" focal="34.8" aperture="7.9" distance="1000" k1="-0.0949" k2="-0.1558" k3="0.0878"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot A640 &amp; compatibles</model>
@@ -2292,6 +2526,7 @@
             <vignetting model="pa" focal="29.2" aperture="7.8" distance="1000" k1="-0.1722" k2="-0.2226" k3="0.1348"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot A640 &amp; compatibles, with WC-DC58N</model>
@@ -2313,6 +2548,7 @@
             <tca model="poly3" focal="29.2" vr="0.9992000" vb="1.0014000"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot S120 &amp; compatibles</model>
@@ -2337,6 +2573,7 @@
             <tca model="poly3" focal="26" br="0.0000121" vr="1.0005797" bb="0.0000653" vb="0.9999953"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot SX260 HS &amp; compatibles, with CHDK's DNG</model>
@@ -2433,6 +2670,7 @@
             <vignetting model="pa" focal="90" aperture="8" distance="1000" k1="0.0380" k2="-0.1847" k3="-0.0881"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot S95 &amp; compatibles</model>
@@ -2455,6 +2693,7 @@
             <tca model="poly3" focal="22.5" br="-0.0000057" vr="1.0001253" bb="0.0000043" vb="1.0000429"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon IXUS 220 HS &amp; compatibles, with CHDK's DNG</model>
@@ -2471,6 +2710,7 @@
             <distortion model="ptlens" focal="21.5" a="0" b="0.00674" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <!-- This calibration works for 3:2 (crop 1.924) as well as for 4:3
              (crop 1.936) -->
@@ -2546,6 +2786,7 @@
             <vignetting model="pa" focal="62.5" aperture="16" distance="1000" k1="-0.0073" k2="0.0746" k3="-0.0742"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot G1 X Mark III &amp; compatibles (Standard)</model>
@@ -2588,6 +2829,7 @@
             <tca model="poly3" focal="45.0" vr="1.0000984" vb="1.0000931"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>G5 X Mark II &amp; compatibles</model>
@@ -2699,6 +2941,7 @@
             <vignetting model="pa" focal="44" aperture="11" distance="1000" k1="-0.0920" k2="-0.0415" k3="0.0040"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot A4000 IS &amp; compatibles, with CHDK's DNG</model>
@@ -2724,6 +2967,7 @@
             <tca model="poly3" focal="40" vr="0.9999261" vb="0.9997613"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot G7 &amp; compatibles (Standard)</model>
@@ -2745,6 +2989,7 @@
             <distortion model="ptlens" focal="44.4" a="0" b="0.00672" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon G7 X &amp; compatibles</model>
@@ -2822,9 +3067,10 @@
             <vignetting model="pa" focal="36.8" aperture="11" distance="1000" k1="-0.1869" k2="0.0890" k3="-0.0178"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
-        <model>Canon Powershot G9 X &amp; compatibles</model>
+        <model>Canon PowerShot G9 X &amp; compatibles</model>
         <model lang="en">fixed lens</model>
         <model lang="de">festes Objektiv</model>
         <mount>canonG9X</mount>
@@ -2840,6 +3086,7 @@
             <tca model="poly3" focal="30.6" vr="1.0002000" vb="1.0001000"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot S100 &amp; compatibles</model>
@@ -2863,6 +3110,7 @@
             <tca model="poly3" focal="26" br="0.0000709" vr="1.0000116" bb="-0.0000173" vb="1.0000555"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon IXUS 125 HS &amp; compatibles</model>
@@ -2879,6 +3127,7 @@
             <distortion model="ptlens" focal="21.5" a="0" b="0.00709" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot SX510 HS &amp; compatibles</model>
@@ -2895,6 +3144,7 @@
             <distortion model="poly3" focal="129" k1="0.01651"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot SX510 HS &amp; compatibles, with CHDK's DNG</model>
@@ -2911,6 +3161,7 @@
             <distortion model="ptlens" focal="129" a="0" b="0.00284" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot S110 &amp; compatibles</model>
@@ -2963,6 +3214,7 @@
             <vignetting model="pa" focal="26" aperture="8" distance="1000" k1="-0.0260" k2="-0.3116" k3="0.1489"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot SX160 IS &amp; compatibles, with CHDK's DNG</model>
@@ -3118,9 +3370,10 @@
             <vignetting model="pa" focal="80" aperture="8" distance="1000" k1="-0.2243" k2="0.3069" k3="-0.3503"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
-        <model>Canon Powershot A495 &amp; compatibles, with CHDK's DNG</model>
+        <model>Canon PowerShot A495 &amp; compatibles, with CHDK's DNG</model>
         <model lang="en">fixed lens, with CHDK's DNG</model>
         <model lang="de">festes Objektiv, mit CHDK-DNG</model>
         <mount>canonA495</mount>
@@ -3143,6 +3396,7 @@
             <tca model="poly3" focal="21.6" vr="1.0000313" vb="1.0001422"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot G16 &amp; compatibles</model>
@@ -3164,6 +3418,7 @@
             <tca model="poly3" focal="30.5" vr="0.9998091" vb="0.9998656"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot SX10 IS</model>
@@ -3190,6 +3445,7 @@
             <tca model="poly3" focal="95.5" vr="0.9999331" vb="0.9999027"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot SX30 IS &amp; compatibles, with CHDK's DNG</model>
@@ -3288,6 +3544,7 @@
             <vignetting model="pa" focal="150.5" aperture="8" distance="1000" k1="0.1310" k2="-0.4875" k3="0.0894"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot SX50 HS &amp; compatibles</model>
@@ -3317,9 +3574,12 @@
             <tca model="poly3" focal="171.6" br="-0.0000004" vr="0.9999379" bb="0.0000368" vb="0.9998083"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot SX60 HS &amp; compatibles</model>
+        <model lang="en">fixed lens</model>
+        <model lang="de">festes Objektiv</model>
         <mount>canonSX60HS</mount>
         <cropfactor>5.61</cropfactor>
         <aspect-ratio>4:3</aspect-ratio>
@@ -3340,6 +3600,7 @@
             <tca model="poly3" focal="247" vr="1.0000000" vb="1.0000000"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot SX710 HS &amp; compatibles, with CHDK's DNG</model>
@@ -3366,6 +3627,7 @@
             <distortion model="ptlens" focal="135.0" a="0.00333" b="-0.02616" c="0.03388"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Canon</maker>
         <model>Canon PowerShot G3 X &amp; compatibles</model>
@@ -3395,4 +3657,35 @@
             <tca model="poly3" focal="220" vr="0.9998333" vb="0.9998775"/>
         </calibration>
     </lens>
+
+    <lens>
+        <maker>Canon</maker>
+        <model>Canon IXY 220F &amp; compatibles</model>
+        <model lang="en">fixed lens</model>
+        <model lang="de">festes Objektiv</model>
+        <mount>canonIxy220F</mount>
+        <cropfactor>5.58</cropfactor>
+        <aspect-ratio>4:3</aspect-ratio>
+        <calibration>
+            <distortion model="ptlens" focal="4.3" a="0.0330585" b="-0.12324" c="0.0108118" />
+            <distortion model="ptlens" focal="6.2" a="0.0126603" b="-0.062798" c="0.023038" />
+            <distortion model="ptlens" focal="8.0" a="0.0068442" b="-0.0367743" c="0.0201766" />
+            <distortion model="ptlens" focal="10.9" a="0.00546958" b="-0.01492" c="-0.000564578" />
+            <distortion model="ptlens" focal="13.2" a="0.00634369" b="-0.0157665" c="0.0103012" />
+            <distortion model="ptlens" focal="15.6" a="0.00653171" b="-0.0125775" c="0.00790776" />
+            <distortion model="ptlens" focal="17.8" a="0.0132446" b="-0.0339291" c="0.0324941" />
+            <distortion model="ptlens" focal="19.9" a="0.00763657" b="-0.0141858" c="0.013633" />
+            <distortion model="ptlens" focal="21.5" a="0.0120072" b="-0.0269653" c="0.02472" />
+            <tca model="poly3" focal="4.3" br="0.0006031" vr="0.9995388" bb="-0.0004525" vb="1.0009564" />
+            <tca model="poly3" focal="6.216" br="0.0000868" vr="0.9999890" bb="-0.0001671" vb="1.0004601" />
+            <tca model="poly3" focal="8.025" br="0.0000699" vr="1.0000472" bb="-0.0001504" vb="1.0004467" />
+            <tca model="poly3" focal="10.889" br="0.0000301" vr="1.0001014" bb="-0.0001340" vb="1.0003694" />
+            <tca model="poly3" focal="13.25" br="-0.0000191" vr="1.0002074" bb="-0.0000637" vb="1.0002222" />
+            <tca model="poly3" focal="15.628" br="-0.0000115" vr="1.0002242" bb="-0.0000242" vb="1.0000882" />
+            <tca model="poly3" focal="17.755" br="-0.0000397" vr="1.0002607" bb="0.0000001" vb="0.9999791" />
+            <tca model="poly3" focal="19.895" br="-0.0000573" vr="1.0003747" bb="0.0000167" vb="0.9998646" />
+            <tca model="poly3" focal="21.5" br="-0.0000418" vr="1.0003295" bb="0.0000445" vb="0.9998544" />
+        </calibration>
+    </lens>
+
 </lensdatabase>

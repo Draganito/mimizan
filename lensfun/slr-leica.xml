@@ -1,4 +1,6 @@
-<lensdatabase version="1">
+<!DOCTYPE lensdatabase SYSTEM "lensfun-database.dtd">
+<lensdatabase version="2">
+
     <mount>
         <name>Leica R</name>
         <compat>M42</compat>
@@ -8,8 +10,10 @@
         <compat>Tamron Adaptall</compat>
         <compat>Generic</compat>
     </mount>
+
     <mount>
         <name>Leica S</name>
         <compat>Generic</compat>
     </mount>
+
 </lensdatabase>

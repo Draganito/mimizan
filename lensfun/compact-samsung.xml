@@ -1,10 +1,13 @@
-<lensdatabase version="1">
+<!DOCTYPE lensdatabase SYSTEM "lensfun-database.dtd">
+<lensdatabase version="2">
+
     <camera>
         <maker>Samsung</maker>
         <model>WB2000</model>
         <mount>samsungWB2000</mount>
         <cropfactor>5.69</cropfactor>
     </camera>
+
     <camera>
         <maker>Samsung</maker>
         <model>SM-G935F</model>
@@ -12,6 +15,7 @@
         <mount>samsungS7</mount>
         <cropfactor>6.19</cropfactor>
     </camera>
+
     <camera>
         <maker>Samsung</maker>
         <model>SM-G950F</model>
@@ -19,6 +23,7 @@
         <mount>samsungS8</mount>
         <cropfactor>6.19</cropfactor>
     </camera>
+
     <camera>
         <!-- This is an alias of the previous entry. -->
         <maker>Samsung</maker>
@@ -27,6 +32,7 @@
         <mount>samsungS8</mount>
         <cropfactor>6.19</cropfactor>
     </camera>
+
     <camera>
         <maker>Samsung</maker>
         <model>SM-N950U</model>
@@ -34,6 +40,7 @@
         <mount>samsungS8wide</mount>
         <cropfactor>6.047</cropfactor>
     </camera>
+
     <camera>
         <maker>Samsung</maker>
         <model>SM-G991B</model>
@@ -41,6 +48,14 @@
         <mount>samsungS21uw</mount>
         <cropfactor>6.0</cropfactor>
     </camera>
+
+     <camera>
+        <maker>Samsung</maker>
+        <model>EX2F</model>
+        <mount>samsungEx2f</mount>
+        <cropfactor>4.6</cropfactor>
+    </camera>
+
     <lens>
         <maker>Samsung</maker>
         <model>WB2000 &amp; compatibles (Standard)</model>
@@ -134,6 +149,7 @@
             <vignetting model="pa" focal="120" aperture="7.5" distance="1000" k1="-0.2428" k2="0.0351" k3="0.0172"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Samsung</maker>
         <model>Samsung S7 wide angle lens cover</model>
@@ -145,6 +161,7 @@
             <tca model="poly3" focal="4.2" vr="1.0000287" vb="1.0001262"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Samsung</maker>
         <model>Samsung S8 wide angle lens</model>
@@ -156,6 +173,7 @@
             <tca model="poly3" focal="4.3" vr="1.0000210" vb="1.0000744"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Samsung</maker>
         <model>SM-G950F</model>
@@ -166,6 +184,7 @@
             <distortion model="ptlens" focal="4.2" a="0.04069" b="-0.14767" c="0.17184"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Samsung</maker>
         <model>Samsung Galaxy S21 ultrawide</model>
@@ -178,4 +197,24 @@
             <vignetting model="pa" focal="2.2" aperture="2.2" distance="1000" k1="-1.1535" k2="1.4806" k3="-0.6592"/>
         </calibration>
     </lens>
+
+    <lens>
+        <maker>Samsung</maker>
+        <model>EX2F &amp; compatibles (Standard)</model>
+        <model lang="en">fixed lens</model>
+        <model lang="de">festes Objektiv</model>
+        <mount>samsungEx2f</mount>
+        <cropfactor>4.6</cropfactor>
+        <aspect-ratio>4:3</aspect-ratio>
+        <calibration>
+            <distortion model="ptlens" focal="5.2" a="0.0141875" b="-0.0865301" c="0.0272207"/>
+            <distortion model="ptlens" focal="6.7" a="0.0010981" b="-0.0311402" c="0.0053453"/>
+            <distortion model="ptlens" focal="8" a="-0.0016358" b="-0.0114369" c="0.0005657"/>
+            <distortion model="ptlens" focal="9.8" a="0.0065497" b="-0.02978" c="0.0284686"/>
+            <distortion model="ptlens" focal="12.3" a="-0.0051829" b="0.0151597" c="-0.0109257"/>
+            <distortion model="ptlens" focal="15.1" a="0.0002792" b="0.0016963" c="0.0041279"/>
+            <distortion model="ptlens" focal="17.3" a="-0.0081015" b="0.031396" c="-0.0231589"/>
+        </calibration>
+    </lens>
+
 </lensdatabase>

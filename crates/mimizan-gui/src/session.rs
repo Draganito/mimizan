@@ -17,8 +17,8 @@ use mimizan_core::pipeline::{Negative, NegativeParams};
 use mimizan_core::plane::Plane;
 use mimizan_core::plate::{mix_plate, PlateParams, PlateSpace, PlateWeights};
 use mimizan_core::print::{
-    file_sample, layout, loupe_source_rect, orient, rotated, sample_curve, sharpen_window,
-    source_window, window_plane, PrintParams,
+    file_sample, layout, loupe_source_rect, orient, rotated, sample_curve, sharpen_window, source_window,
+    window_plane, PrintParams,
 };
 use mimizan_core::recipe::{CropRect, Develop, Recipe};
 use mimizan_core::resize::{
@@ -591,7 +591,15 @@ impl ViewParams {
     }
 
     fn hist_key(&self) -> HistKey {
-        (self.weights, self.tone.clone(), self.place, self.crop, self.angle, self.burns.clone(), self.distortion)
+        (
+            self.weights,
+            self.tone.clone(),
+            self.place,
+            self.crop,
+            self.angle,
+            self.burns.clone(),
+            self.distortion,
+        )
     }
 }
 
@@ -685,7 +693,10 @@ impl Geometry {
     /// without a burn.
     fn field(&self, v: &ViewParams) -> Option<Field> {
         let to_upright = self.map.unwrap_or(Affine::IDENTITY);
-        let field = Field::new(&burn::turned(&v.burns, v.rotation), burn::normalize(self.uw, self.uh).after(&to_upright))?;
+        let field = Field::new(
+            &burn::turned(&v.burns, v.rotation),
+            burn::normalize(self.uw, self.uh).after(&to_upright),
+        )?;
         let Some(profile) = self.profile.clone() else { return Some(field) };
         let orientation = self.orientation;
         let (sw, sh, uw, uh) = (self.sw, self.sh, self.uw, self.uh);
@@ -1046,7 +1057,8 @@ impl LinearTile {
                         .unwrap_or(Affine::IDENTITY)
                         .apply(ux, uy);
                     let (sx, sy) = profile.source(sx, sy, sw, sh);
-                    let (ux, uy) = mimizan_core::distortion::sensor_to_upright(&profile, orientation, sw, sh, sx, sy);
+                    let (ux, uy) =
+                        mimizan_core::distortion::sensor_to_upright(&profile, orientation, sw, sh, sx, sy);
                     burn::normalize(uw, uh).apply(ux, uy)
                 }))
             }
@@ -1826,7 +1838,8 @@ pub fn render_print_linear(
             mixed_sensor(s.separation()?, &v.weights, sensor)?
         };
         let enlarge = |plane: &Plane| {
-            let window = PlaneWindow { plane, origin_x: x0, origin_y: y0, full_w: sensor_w, full_h: sensor_h };
+            let window =
+                PlaneWindow { plane, origin_x: x0, origin_y: y0, full_w: sensor_w, full_h: sensor_h };
             match straighten::warp_samples(window, kernel, pix, &sample, true) {
                 Ok(p) => Some(p),
                 Err(e) => {
@@ -2070,9 +2083,8 @@ pub fn render_sharpen_loupe(
     view: usize,
 ) -> SharpenLoupe {
     let view = view.clamp(1, 4096);
-    let correcting = mimizan_core::distortion::asked(recipe)
-        .then(|| s.negative.info.distortion.clone())
-        .flatten();
+    let correcting =
+        mimizan_core::distortion::asked(recipe).then(|| s.negative.info.distortion.clone()).flatten();
     let params = PrintParams {
         recipe: recipe.clone(),
         distortion: correcting.clone(),
@@ -2094,11 +2106,8 @@ pub fn render_sharpen_loupe(
     let plate = plate.filter(|_| !s.is_mono());
     let (linear, plates, mask) = if ex > sx && ey > sy {
         let window = DetailRect { x: sx, y: sy, w: ex - sx, h: ey - sy };
-        let sensor = if correcting.is_some() {
-            window
-        } else {
-            source_rect(orientation, sensor_w, sensor_h, window)
-        };
+        let sensor =
+            if correcting.is_some() { window } else { source_rect(orientation, sensor_w, sensor_h, window) };
         let Some(mixed) = (if correcting.is_some() {
             if s.is_mono() {
                 crop(&s.negative.plane, sensor)
@@ -2124,13 +2133,14 @@ pub fn render_sharpen_loupe(
             }
             None => None,
         };
-        let mask = want_mask.then(|| mask_window(&s.negative, sensor_w, sensor_h, sensor)).flatten().map(|m| {
-            if correcting.is_some() {
-                m
-            } else {
-                orient(&m, orientation)
-            }
-        });
+        let mask =
+            want_mask.then(|| mask_window(&s.negative, sensor_w, sensor_h, sensor)).flatten().map(|m| {
+                if correcting.is_some() {
+                    m
+                } else {
+                    orient(&m, orientation)
+                }
+            });
         (mixed, plates, mask)
     } else {
         (Plane::zeros(1, 1), None, None)
@@ -3289,18 +3299,13 @@ fn hist_window_corrected(
     crop: CropRect,
     frame_rect: DetailRect,
 ) -> Option<HistWindow> {
-    let to_upright = if straighten::turns(angle) {
-        straighten::frame_to_upright(uw, uh, angle)
-    } else {
-        Affine::IDENTITY
-    };
+    let to_upright =
+        if straighten::turns(angle) { straighten::frame_to_upright(uw, uh, angle) } else { Affine::IDENTITY };
     let pix = PixelRect { x: frame_rect.x, y: frame_rect.y, w: frame_rect.w, h: frame_rect.h };
     let sample = |x: f64, y: f64| {
         let (ux, uy) = to_upright.apply(x, y);
-        let (sx, sy) = straighten::orient_map(orientation, sw, sh)
-            .inverse()
-            .unwrap_or(Affine::IDENTITY)
-            .apply(ux, uy);
+        let (sx, sy) =
+            straighten::orient_map(orientation, sw, sh).inverse().unwrap_or(Affine::IDENTITY).apply(ux, uy);
         profile.source(sx, sy, sw, sh)
     };
     let (x0, y0, x1, y1) = straighten::footprint_samples(&sample, ResampleKernel::Area, pix, sw, sh);
@@ -4564,15 +4569,14 @@ mod histogram_tests {
         assert_eq!(range, 1.0);
         let (w, h) = (sep.lum.width, sep.lum.height);
         let to_frame = Affine { a: 0.98, b: 0.2, c: -0.2, d: 0.98, tx: 3.0, ty: -2.0 };
-        let window =
-            Some(HistWindow {
-                x: 4,
-                y: 3,
-                w: 50,
-                h: 30,
-                quad: Some((to_frame, [5.0, 2.0, 50.0, 31.0])),
-                correct: None,
-            });
+        let window = Some(HistWindow {
+            x: 4,
+            y: 3,
+            w: 50,
+            h: 30,
+            quad: Some((to_frame, [5.0, 2.0, 50.0, 31.0])),
+            correct: None,
+        });
         let stroke = Stroke::Hand {
             tip: Tip { rx: 0.12, ry: 0.08, angle: 20.0, feather: 0.03 },
             stops: 1.5,
@@ -4580,7 +4584,9 @@ mod histogram_tests {
             points: vec![[-0.1, 0.0], [0.1, 0.05]],
         };
         let field = Field::new(std::slice::from_ref(&stroke), burn::normalize(w, h)).unwrap();
-        for (window, field) in [(None, None), (window.clone(), None), (window, Some(&field)), (None, Some(&field))] {
+        for (window, field) in
+            [(None, None), (window.clone(), None), (window, Some(&field)), (None, Some(&field))]
+        {
             let tally = Tally::of(&codes, w, window.as_ref());
             let (n1, v1) = Histogram::of_separation(&sep, &wts, 1.0, &table, 0.0, window.as_ref(), field);
             let (n2, v2) = Histogram::of_tally(&tally, &codes, 1.0, w, window.as_ref(), &table, 0.0, field);
@@ -5069,7 +5075,7 @@ mod histogram_tests {
                 burns: burns.clone(),
                 burn_live: false,
                 plate: None,
-            distortion: false,
+                distortion: false,
             };
             // The file, as the export worker makes it.
             let mixed = mix(session.separation().unwrap(), &weights);
@@ -5262,7 +5268,7 @@ mod histogram_tests {
                 burns: burns.clone(),
                 burn_live: false,
                 plate: None,
-            distortion: false,
+                distortion: false,
             };
             let print = PrintParams { recipe: recipe.clone(), ..PrintParams::default() };
             let lay = layout(w, h, 1, &print);
@@ -5726,7 +5732,7 @@ mod histogram_tests {
                 burns: burns.clone(),
                 burn_live: false,
                 plate: Some(plate(space)),
-            distortion: false,
+                distortion: false,
             };
             let (adobe, srgb) = (view(PlateSpace::AdobeRgb), view(PlateSpace::Srgb));
             assert!(adobe.screen(&session).is_print());
@@ -5856,7 +5862,7 @@ mod histogram_tests {
                     burns: burns.clone(),
                     burn_live: false,
                     plate: Some(plate),
-            distortion: false,
+                    distortion: false,
                 };
                 // The file, as the export worker makes and writes it.
                 let planes = mix_plate(sep, &plate.weights);

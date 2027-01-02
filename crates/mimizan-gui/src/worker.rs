@@ -1346,7 +1346,8 @@ pub(crate) fn proof(
     recipe: Recipe,
 ) -> Result<pr::PrintOutput> {
     recipe.validate()?;
-    let mut params = PrintParams { recipe, distortion: s.negative.info.distortion.clone(), ..Default::default() };
+    let mut params =
+        PrintParams { recipe, distortion: s.negative.info.distortion.clone(), ..Default::default() };
     let mask = if params.sharpens() { Some(s.mask_plane()?) } else { None };
     let source = |plane| PrintSource {
         plane,
@@ -1446,8 +1447,12 @@ pub(crate) fn export_plate(
     };
     status("mixing the three plates".into());
     let planes = mix_plate(sep, &plate.weights);
-    let params =
-        PrintParams { recipe, lamps: plate.lamps, distortion: s.negative.info.distortion.clone(), ..Default::default() };
+    let params = PrintParams {
+        recipe,
+        lamps: plate.lamps,
+        distortion: s.negative.info.distortion.clone(),
+        ..Default::default()
+    };
     let mask = if params.sharpens() { Some(s.mask_plane()?) } else { None };
     let pi = PlateInfo::new(&plate.weights, plate.space, sep.lum.height);
     let mut info = s.negative.info.clone();
@@ -2687,7 +2692,7 @@ mod tests {
                 burns: Vec::new(),
                 burn_live: false,
                 plate: None,
-            distortion: false,
+                distortion: false,
             },
         });
         loupe.request(LoupeRequest {

@@ -1,76 +1,90 @@
-<lensdatabase version="1">
+<!DOCTYPE lensdatabase SYSTEM "lensfun-database.dtd">
+<lensdatabase version="2">
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix F11</model>
         <mount>fujiF11</mount>
         <cropfactor>4.5</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix F10</model>
         <mount>fujiF11</mount>
         <cropfactor>4.5</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix S9000</model>
         <mount>fujiS9000</mount>
         <cropfactor>4.48</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix S9500</model>
         <mount>fujiS9000</mount>
         <cropfactor>4.48</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix S9600</model>
         <mount>fujiS9000</mount>
         <cropfactor>4.48</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix S5500</model>
         <mount>fujiS5500</mount>
         <cropfactor>6.491</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix S5100</model>
         <mount>fujiS5500</mount>
         <cropfactor>6.491</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix S7000</model>
         <mount>fuji602</mount>
         <cropfactor>4.487</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix S20Pro</model>
         <mount>fuji602</mount>
         <cropfactor>4.487</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix S602 ZOOM</model>
         <mount>fuji602</mount>
         <cropfactor>4.487</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix F601 ZOOM</model>
         <mount>fuji601</mount>
         <cropfactor>4.487</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix F810</model>
         <mount>fuji810</mount>
         <cropfactor>4.5</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix F810</model>
@@ -78,96 +92,119 @@
         <mount>fuji810</mount>
         <cropfactor>4.9</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix F710</model>
         <mount>fuji810</mount>
         <cropfactor>4.5</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix E550</model>
         <mount>fuji810</mount>
         <cropfactor>4.5</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix 3800</model>
         <mount>fuji2800</mount>
         <cropfactor>6.3333333</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix S304</model>
         <mount>fuji2800</mount>
         <cropfactor>6.3333333</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix S3000</model>
         <mount>fuji2800</mount>
         <cropfactor>6.3333333</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix2800ZOOM</model>
         <mount>fuji2800</mount>
         <cropfactor>6.3333333</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix F200EXR</model>
         <mount>fujiF200exr</mount>
         <cropfactor>4.341</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix X100</model>
         <mount>fujix100</mount>
         <cropfactor>1.523</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>X100S</model>
         <mount>fujix100</mount>
         <cropfactor>1.523</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>X100T</model>
         <mount>fujix100</mount>
         <cropfactor>1.523</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>X100F</model>
         <mount>fujix100</mount>
         <cropfactor>1.528</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>X100V</model>
         <mount>fujix100v2</mount>
         <cropfactor>1.53</cropfactor>
     </camera>
+
+    <camera>
+        <maker>Fujifilm</maker>
+        <model>X100VI</model>
+        <mount>fujix100v2</mount>
+        <cropfactor>1.53</cropfactor>
+    </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>X10</model>
         <mount>fujix10</mount>
         <cropfactor>3.93</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>XF10</model>
         <mount>fujixf10</mount>
         <cropfactor>1.53</cropfactor>
-    </camera>
+    </camera>    
+
     <camera>
         <maker>Fujifilm</maker>
         <model>X70</model>
         <mount>fujix70</mount>
         <cropfactor>1.5375</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>X20</model>
@@ -177,6 +214,7 @@
         <mount>fujix10</mount>
         <cropfactor>3.93</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>X30</model>
@@ -186,42 +224,63 @@
         <mount>fujix10</mount>
         <cropfactor>3.93</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix HS20EXR</model>
         <mount>fujihs20exr</mount>
         <cropfactor>5.71</cropfactor>
     </camera>
+
+    <camera>
+        <maker>Fujifilm</maker>
+        <model>FinePix HS30EXR</model>
+        <mount>fujihs20exr</mount>
+        <cropfactor>5.71</cropfactor>
+    </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix F770EXR</model>
         <mount>fujif770exr</mount>
         <cropfactor>5.43</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix S5600</model>
         <mount>fujiS5600</mount>
         <cropfactor>6.03</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>XQ1</model>
         <mount>fujiXQ1</mount>
         <cropfactor>3.91</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>FinePix A370</model>
         <mount>fujiA370</mount>
         <cropfactor>6.03</cropfactor>
     </camera>
+
     <camera>
         <maker>Fujifilm</maker>
         <model>X-S1</model>
         <mount>fujiXS1</mount>
         <cropfactor>3.93</cropfactor>
     </camera>
+
+    <camera>
+        <maker>Fujifilm</maker>
+        <model>GFX100RF</model>
+        <mount>fujiGFX100RF</mount>
+        <cropfactor>0.8</cropfactor>
+    </camera>
+
     <lens>
         <maker>Fujifilm</maker>
         <model>FinePix F11 &amp; compatibles (Standard)</model>
@@ -242,6 +301,7 @@
             <distortion model="poly3" focal="24" k1="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Fujifilm</maker>
         <model>FinePix S9000 &amp; compatibles (Standard)</model>
@@ -263,6 +323,7 @@
             <distortion model="ptlens" focal="67" a="0" b="0.003859" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Fujifilm</maker>
         <model>FinePix S5500 &amp; compatibles (Standard)</model>
@@ -287,6 +348,7 @@
             <distortion model="ptlens" focal="57" a="0" b="0.002197" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Fujifilm</maker>
         <model>FinePix S602 ZOOM &amp; compatibles (Standard)</model>
@@ -308,6 +370,7 @@
             <distortion model="ptlens" focal="46.8" a="0.001412" b="0.009081" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Fujifilm</maker>
         <model>FinePix F601 ZOOM &amp; compatibles (Standard)</model>
@@ -326,6 +389,7 @@
             <distortion model="poly3" focal="24.9" k1="-0.005081"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Fujifilm</maker>
         <model>FinePix F810 &amp; compatibles (Standard)</model>
@@ -345,6 +409,7 @@
             <distortion model="ptlens" focal="28.8" a="0" b="0.0005" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Fujifilm</maker>
         <model>FinePix F810 &amp; compatibles, with WL-FXE01 (full wide)</model>
@@ -357,6 +422,7 @@
             <distortion model="ptlens" focal="7.2" a="0.023137" b="-0.073048" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Fujifilm</maker>
         <model>FinePix 2800 ZOOM &amp; compatibles (Standard)</model>
@@ -669,6 +735,7 @@
             <distortion model="ptlens" focal="36" a="0" b="0" c="0.025"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Fujifilm</maker>
         <model>FinePix F200EXR &amp; compatibles (Standard)</model>
@@ -686,113 +753,105 @@
             <distortion model="ptlens" focal="32" a="-0.00962" b="0.02592" c="-0.01447"/>
         </calibration>
     </lens>
+
     <lens>
+        <!-- model X100, X100S, X100T, X100F -->
         <maker>Fujifilm</maker>
         <model>X100 &amp; compatibles (Standard)</model>
         <model lang="en">fixed lens</model>
         <model lang="de">festes Objektiv</model>
         <mount>fujix100</mount>
         <cropfactor>1.523</cropfactor>
-        <aspect-ratio>3:2</aspect-ratio>
         <calibration>
             <distortion model="ptlens" focal="23" a="0.02159" b="-0.0618" c="0.04364"/>
             <tca model="poly3" focal="23" br="-0.0001543" vr="1.0006122" bb="0.0001753" vb="0.9996422"/>
-            <vignetting model="pa" focal="23.0" aperture="2.0" distance="10" k1="-1.0737795" k2="0.5794291" k3="-0.1580935"/>
-            <vignetting model="pa" focal="23.0" aperture="2.0" distance="1000" k1="-1.0737795" k2="0.5794291" k3="-0.1580935"/>
-            <vignetting model="pa" focal="23.0" aperture="2.8" distance="10" k1="-0.7477013" k2="0.4289535" k3="-0.2151517"/>
-            <vignetting model="pa" focal="23.0" aperture="2.8" distance="1000" k1="-0.7477013" k2="0.4289535" k3="-0.2151517"/>
-            <vignetting model="pa" focal="23.0" aperture="4.0" distance="10" k1="-0.7388557" k2="0.4062739" k3="-0.1591796"/>
-            <vignetting model="pa" focal="23.0" aperture="4.0" distance="1000" k1="-0.7388557" k2="0.4062739" k3="-0.1591796"/>
-            <vignetting model="pa" focal="23.0" aperture="5.6" distance="10" k1="-0.7492114" k2="0.4354404" k3="-0.1789346"/>
-            <vignetting model="pa" focal="23.0" aperture="5.6" distance="1000" k1="-0.7492114" k2="0.4354404" k3="-0.1789346"/>
-            <vignetting model="pa" focal="23.0" aperture="8.0" distance="10" k1="-0.7887955" k2="0.5342509" k3="-0.2444985"/>
-            <vignetting model="pa" focal="23.0" aperture="8.0" distance="1000" k1="-0.7887955" k2="0.5342509" k3="-0.2444985"/>
-            <vignetting model="pa" focal="23.0" aperture="11.0" distance="10" k1="-0.8210846" k2="0.5992099" k3="-0.2820423"/>
-            <vignetting model="pa" focal="23.0" aperture="11.0" distance="1000" k1="-0.8210846" k2="0.5992099" k3="-0.2820423"/>
-            <vignetting model="pa" focal="23.0" aperture="16.0" distance="10" k1="-0.8530300" k2="0.6683983" k3="-0.3267633"/>
-            <vignetting model="pa" focal="23.0" aperture="16.0" distance="1000" k1="-0.8530300" k2="0.6683983" k3="-0.3267633"/>
+           <vignetting model="pa" focal="23.0" aperture="2.0" distance="10" k1="-1.0737795" k2="0.5794291" k3="-0.1580935" />
+           <vignetting model="pa" focal="23.0" aperture="2.0" distance="1000" k1="-1.0737795" k2="0.5794291" k3="-0.1580935" />
+           <vignetting model="pa" focal="23.0" aperture="2.8" distance="10" k1="-0.7477013" k2="0.4289535" k3="-0.2151517" />
+           <vignetting model="pa" focal="23.0" aperture="2.8" distance="1000" k1="-0.7477013" k2="0.4289535" k3="-0.2151517" />
+           <vignetting model="pa" focal="23.0" aperture="4.0" distance="10" k1="-0.7388557" k2="0.4062739" k3="-0.1591796" />
+           <vignetting model="pa" focal="23.0" aperture="4.0" distance="1000" k1="-0.7388557" k2="0.4062739" k3="-0.1591796" />
+           <vignetting model="pa" focal="23.0" aperture="5.6" distance="10" k1="-0.7492114" k2="0.4354404" k3="-0.1789346" />
+           <vignetting model="pa" focal="23.0" aperture="5.6" distance="1000" k1="-0.7492114" k2="0.4354404" k3="-0.1789346" />
+           <vignetting model="pa" focal="23.0" aperture="8.0" distance="10" k1="-0.7887955" k2="0.5342509" k3="-0.2444985" />
+           <vignetting model="pa" focal="23.0" aperture="8.0" distance="1000" k1="-0.7887955" k2="0.5342509" k3="-0.2444985" />
+           <vignetting model="pa" focal="23.0" aperture="11.0" distance="10" k1="-0.8210846" k2="0.5992099" k3="-0.2820423" />
+           <vignetting model="pa" focal="23.0" aperture="11.0" distance="1000" k1="-0.8210846" k2="0.5992099" k3="-0.2820423" />
+           <vignetting model="pa" focal="23.0" aperture="16.0" distance="10" k1="-0.8530300" k2="0.6683983" k3="-0.3267633" />
+           <vignetting model="pa" focal="23.0" aperture="16.0" distance="1000" k1="-0.8530300" k2="0.6683983" k3="-0.3267633" />
         </calibration>
     </lens>
+
     <lens>
+        <!-- model X100, X100S, X100T, X100F -->
         <maker>Fujifilm</maker>
-        <model>X100 &amp; compatibles (Standard) + TCL-X100</model>
-        <model lang="en">TCL-X100</model>
+        <model>X100 &amp; compatibles, with TCL-X100</model>
+        <model lang="en">fixed lens, with TCL-X100</model>
+        <model lang="de">festes Objektiv, mit TCL-X100</model>
         <mount>fujix100</mount>
         <cropfactor>1.523</cropfactor>
         <calibration>
-            <!-- Taken with Fujifilm X100s -->
+            <!-- Taken with Fujifilm X100S -->
             <distortion model="ptlens" focal="33" a="0.02986" b="-0.05994" c="0.05518"/>
             <tca model="poly3" focal="33" vr="1.0000047" vb="0.9999998"/>
         </calibration>
     </lens>
+
     <lens>
+        <!-- for model X100V, X100VI -->
         <maker>Fujifilm</maker>
-        <model>X100V &amp; compatibles (Standard)</model>
-        <model lang="en">X100V-lens</model>
-        <model lang="de">X100V-Objektiv</model>
+        <model>X100V &amp; compatibles</model>
+        <model lang="en">fixed lens, or with WCL/TCL</model>
+        <model lang="de">festes Objektiv, oder mit WCL/TCL</model>
         <mount>fujix100v2</mount>
         <cropfactor>1.53</cropfactor>
         <calibration>
-            <distortion model="ptlens" focal="23.0" a="0.012" b="-0.035" c="0.028"/>
-            <tca model="poly3" focal="23" br="-0.0001891" vr="1.0006333" bb="0.0001910" vb="0.9996052"/>
-            <vignetting model="pa" focal="23" aperture="2" distance="10" k1="-1.0419" k2="0.3007" k3="0.0653"/>
-            <vignetting model="pa" focal="23" aperture="2" distance="1000" k1="-1.0419" k2="0.3007" k3="0.0653"/>
-            <vignetting model="pa" focal="23" aperture="2.8" distance="10" k1="-0.7904" k2="0.3072" k3="-0.0635"/>
-            <vignetting model="pa" focal="23" aperture="2.8" distance="1000" k1="-0.7904" k2="0.3072" k3="-0.0635"/>
-            <vignetting model="pa" focal="23" aperture="4" distance="10" k1="-0.7668" k2="0.2383" k3="-0.0003"/>
-            <vignetting model="pa" focal="23" aperture="4" distance="1000" k1="-0.7668" k2="0.2383" k3="-0.0003"/>
-            <vignetting model="pa" focal="23" aperture="5.6" distance="10" k1="-0.7506" k2="0.2023" k3="0.0200"/>
-            <vignetting model="pa" focal="23" aperture="5.6" distance="1000" k1="-0.7506" k2="0.2023" k3="0.0200"/>
-            <vignetting model="pa" focal="23" aperture="16" distance="10" k1="-0.7642" k2="0.2188" k3="0.0135"/>
-            <vignetting model="pa" focal="23" aperture="16" distance="1000" k1="-0.7642" k2="0.2188" k3="0.0135"/>
-        </calibration>
-    </lens>
-    <lens>
-        <maker>Fujifilm</maker>
-        <model>X100V &amp; compatibles, with WCL-X100</model>
-        <model lang="en">X100V-Lens, with WCL-X100</model>
-        <model lang="de">X100V-Objektiv, mit WCL-X100</model>
-        <mount>fujix100v2</mount>
-        <cropfactor>1.53</cropfactor>
-        <calibration>
-            <!-- taken with X100V -->
+            <!-- Taken with Fujifilm X100V -->
             <distortion model="ptlens" focal="19.0" a="0.013" b="-0.053" c="0.025"/>
-            <tca model="poly3" focal="19" br="-0.0001623" vr="1.0005436" bb="0.0001414" vb="0.9998450"/>
-            <vignetting model="pa" focal="19" aperture="2" distance="10" k1="-1.1657" k2="0.0525" k3="0.3229"/>
-            <vignetting model="pa" focal="19" aperture="2" distance="1000" k1="-1.1657" k2="0.0525" k3="0.3229"/>
-            <vignetting model="pa" focal="19" aperture="2.8" distance="10" k1="-0.6851" k2="-0.3498" k3="0.3451"/>
-            <vignetting model="pa" focal="19" aperture="2.8" distance="1000" k1="-0.6851" k2="-0.3498" k3="0.3451"/>
-            <vignetting model="pa" focal="19" aperture="4" distance="10" k1="-0.7740" k2="0.2201" k3="-0.0812"/>
-            <vignetting model="pa" focal="19" aperture="4" distance="1000" k1="-0.7740" k2="0.2201" k3="-0.0812"/>
-            <vignetting model="pa" focal="19" aperture="5.6" distance="10" k1="-0.8426" k2="0.4545" k3="-0.1863"/>
-            <vignetting model="pa" focal="19" aperture="5.6" distance="1000" k1="-0.8426" k2="0.4545" k3="-0.1863"/>
-            <vignetting model="pa" focal="19" aperture="16" distance="10" k1="-0.8486" k2="0.3679" k3="-0.0519"/>
-            <vignetting model="pa" focal="19" aperture="16" distance="1000" k1="-0.8486" k2="0.3679" k3="-0.0519"/>
-        </calibration>
-    </lens>
-    <lens>
-        <maker>Fujifilm</maker>
-        <model>X100V &amp; compatibles, with TCL-X100</model>
-        <model lang="en">X100V-Lens, with TCL-X100</model>
-        <model lang="de">X100V-Objektiv, mit TCL-X100</model>
-        <mount>fujix100v2</mount>
-        <cropfactor>1.53</cropfactor>
-        <calibration>
-            <!-- taken with X100V -->
+            <distortion model="ptlens" focal="23.0" a="0.012" b="-0.035" c="0.028"/>
             <distortion model="ptlens" focal="33.0" a="0.015" b="-0.018" c="0.024"/>
+            <tca model="poly3" focal="19" br="-0.0001623" vr="1.0005436" bb="0.0001414" vb="0.9998450"/>
+            <tca model="poly3" focal="23" br="-0.0001891" vr="1.0006333" bb="0.0001910" vb="0.9996052"/>
             <tca model="poly3" focal="33" br="-0.0000983" vr="1.0000761" bb="0.0001118" vb="0.9999220"/>
-            <vignetting model="pa" focal="33" aperture="2" distance="10" k1="-0.9173" k2="-0.2191" k3="0.3869"/>
-            <vignetting model="pa" focal="33" aperture="2" distance="1000" k1="-0.9173" k2="-0.2191" k3="0.3869"/>
-            <vignetting model="pa" focal="33" aperture="2.8" distance="10" k1="-0.6010" k2="-0.1489" k3="0.1105"/>
-            <vignetting model="pa" focal="33" aperture="2.8" distance="1000" k1="-0.6010" k2="-0.1489" k3="0.1105"/>
-            <vignetting model="pa" focal="33" aperture="4" distance="10" k1="-0.7344" k2="0.4093" k3="-0.2479"/>
-            <vignetting model="pa" focal="33" aperture="4" distance="1000" k1="-0.7344" k2="0.4093" k3="-0.2479"/>
-            <vignetting model="pa" focal="33" aperture="5.6" distance="10" k1="-0.7022" k2="0.2724" k3="-0.0837"/>
-            <vignetting model="pa" focal="33" aperture="5.6" distance="1000" k1="-0.7022" k2="0.2724" k3="-0.0837"/>
-            <vignetting model="pa" focal="33" aperture="16" distance="10" k1="-0.6661" k2="0.1026" k3="0.0741"/>
-            <vignetting model="pa" focal="33" aperture="16" distance="1000" k1="-0.6661" k2="0.1026" k3="0.0741"/>
+            <vignetting model="pa" focal="19" aperture="2" distance="10" k1="-0.9362" k2="-0.1476" k3="0.3461"/>
+            <vignetting model="pa" focal="19" aperture="2" distance="1000" k1="-0.9362" k2="-0.1476" k3="0.3461"/>
+            <vignetting model="pa" focal="19" aperture="2.8" distance="10" k1="-0.6164" k2="-0.0627" k3="0.0616"/>
+            <vignetting model="pa" focal="19" aperture="2.8" distance="1000" k1="-0.6164" k2="-0.0627" k3="0.0616"/>
+            <vignetting model="pa" focal="19" aperture="4" distance="10" k1="-0.7055" k2="0.2938" k3="-0.1108"/>
+            <vignetting model="pa" focal="19" aperture="4" distance="1000" k1="-0.7055" k2="0.2938" k3="-0.1108"/>
+            <vignetting model="pa" focal="19" aperture="5.6" distance="10" k1="-0.6512" k2="0.0859" k3="0.0882"/>
+            <vignetting model="pa" focal="19" aperture="5.6" distance="1000" k1="-0.6512" k2="0.0859" k3="0.0882"/>
+            <vignetting model="pa" focal="19" aperture="8" distance="10" k1="-0.6367" k2="0.0533" k3="0.1061"/>
+            <vignetting model="pa" focal="19" aperture="8" distance="1000" k1="-0.6367" k2="0.0533" k3="0.1061"/>
+            <vignetting model="pa" focal="19" aperture="16" distance="10" k1="-0.6701" k2="0.1076" k3="0.0814"/>
+            <vignetting model="pa" focal="19" aperture="16" distance="1000" k1="-0.6701" k2="0.1076" k3="0.0814"/>
+            <vignetting model="pa" focal="23" aperture="2" distance="10" k1="-0.9277" k2="0.3117" k3="-0.0058"/>
+            <vignetting model="pa" focal="23" aperture="2" distance="1000" k1="-0.9277" k2="0.3117" k3="-0.0058"/>
+            <vignetting model="pa" focal="23" aperture="2.8" distance="10" k1="-0.6328" k2="0.2169" k3="-0.0800"/>
+            <vignetting model="pa" focal="23" aperture="2.8" distance="1000" k1="-0.6328" k2="0.2169" k3="-0.0800"/>
+            <vignetting model="pa" focal="23" aperture="4" distance="10" k1="-0.6043" k2="0.1172" k3="0.0251"/>
+            <vignetting model="pa" focal="23" aperture="4" distance="1000" k1="-0.6043" k2="0.1172" k3="0.0251"/>
+            <vignetting model="pa" focal="23" aperture="5.6" distance="10" k1="-0.5876" k2="0.0768" k3="0.0518"/>
+            <vignetting model="pa" focal="23" aperture="5.6" distance="1000" k1="-0.5876" k2="0.0768" k3="0.0518"/>
+            <vignetting model="pa" focal="23" aperture="8" distance="10" k1="-0.5865" k2="0.0715" k3="0.0559"/>
+            <vignetting model="pa" focal="23" aperture="8" distance="1000" k1="-0.5865" k2="0.0715" k3="0.0559"/>
+            <vignetting model="pa" focal="23" aperture="16" distance="10" k1="-0.6210" k2="0.1346" k3="0.0208"/>
+            <vignetting model="pa" focal="23" aperture="16" distance="1000" k1="-0.6210" k2="0.1346" k3="0.0208"/>
+            <vignetting model="pa" focal="33" aperture="2" distance="10" k1="-0.7855" k2="-0.1914" k3="0.2826"/>
+            <vignetting model="pa" focal="33" aperture="2" distance="1000" k1="-0.7855" k2="-0.1914" k3="0.2826"/>
+            <vignetting model="pa" focal="33" aperture="2.8" distance="10" k1="-0.6050" k2="0.1588" k3="-0.1126"/>
+            <vignetting model="pa" focal="33" aperture="2.8" distance="1000" k1="-0.6050" k2="0.1588" k3="-0.1126"/>
+            <vignetting model="pa" focal="33" aperture="4" distance="10" k1="-0.5499" k2="-0.0390" k3="0.1184"/>
+            <vignetting model="pa" focal="33" aperture="4" distance="1000" k1="-0.5499" k2="-0.0390" k3="0.1184"/>
+            <vignetting model="pa" focal="33" aperture="5.6" distance="10" k1="-0.5459" k2="-0.0603" k3="0.1396"/>
+            <vignetting model="pa" focal="33" aperture="5.6" distance="1000" k1="-0.5459" k2="-0.0603" k3="0.1396"/>
+            <vignetting model="pa" focal="33" aperture="8" distance="10" k1="-0.5378" k2="-0.0761" k3="0.1479"/>
+            <vignetting model="pa" focal="33" aperture="8" distance="1000" k1="-0.5378" k2="-0.0761" k3="0.1479"/>
+            <vignetting model="pa" focal="33" aperture="16" distance="10" k1="-0.5581" k2="-0.0446" k3="0.1324"/>
+            <vignetting model="pa" focal="33" aperture="16" distance="1000" k1="-0.5581" k2="-0.0446" k3="0.1324"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Fujifilm</maker>
         <model>X10 &amp; compatibles (Standard)</model>
@@ -814,6 +873,7 @@
             <tca model="poly3" focal="28.4" vr="0.9998" vb="0.9996"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Fujifilm</maker>
         <model>FinePix HS20EXR &amp; compatibles (Standard)</model>
@@ -857,6 +917,7 @@
             <tca model="poly3" focal="126" br="0.0000220" vr="0.9994784" bb="0.0001868" vb="0.9993445"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Fujifilm</maker>
         <model>FinePix F770EXR &amp; compatibles (Standard)</model>
@@ -880,6 +941,7 @@
             <tca model="poly3" focal="92" vr="0.999" vb="0.999"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Fujifilm</maker>
         <model>FinePix S5600</model>
@@ -899,6 +961,7 @@
             <distortion model="poly3" focal="63" k1="0.00021"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Fujifilm</maker>
         <model>Fujifilm XQ1</model>
@@ -920,6 +983,7 @@
             <tca model="poly3" focal="25.6" br="-0.0000914" vr="1.0001901" bb="-0.0000653" vb="1.0001226"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Fujifilm</maker>
         <model>Fujifilm FinePix A370</model>
@@ -934,6 +998,7 @@
             <distortion model="ptlens" focal="17.4" a="0" b="0.00062" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Fujifilm</maker>
         <model>Fujifilm X-S1</model>
@@ -1025,6 +1090,7 @@
             <vignetting model="pa" focal="158.6" aperture="11" distance="1000" k1="-0.5375" k2="0.3770" k3="-0.0282"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Fujifilm</maker>
         <model>X70 &amp; compatibles (Standard)</model>
@@ -1035,6 +1101,7 @@
             <tca model="poly3" focal="18.5" br="-0.0002189" vr="1.0006596" bb="0.0002054" vb="0.9994221"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Fujifilm</maker>
         <model>XF10 &amp; compatibles (Standard)</model>
@@ -1042,7 +1109,7 @@
         <cropfactor>1.53</cropfactor>
         <calibration>
             <distortion model="ptlens" focal="18.5" a="0.02" b="-0.053" c="0.037"/>
-            <tca model="poly3" focal="18.5" vr="1.0003793" vb="0.9996042"/>
+            <tca model="poly3" focal="18.5" vr="1.0003793" vb="0.9996042" />
             <vignetting model="pa" focal="18.5" aperture="2.8" distance="10" k1="-1.5216174" k2="1.2249992" k3="-0.4984962"/>
             <vignetting model="pa" focal="18.5" aperture="2.8" distance="1000" k1="-1.5216174" k2="1.2249992" k3="-0.4984962"/>
             <vignetting model="pa" focal="18.5" aperture="4.0" distance="10" k1="-1.3108373" k2="1.2161762" k3="-0.5630770"/>
@@ -1057,4 +1124,17 @@
             <vignetting model="pa" focal="18.5" aperture="16.0" distance="1000" k1="-1.2739030" k2="1.0630958" k3="-0.4416380"/>
         </calibration>
     </lens>
+
+    <lens>
+        <maker>Fujifilm</maker>
+        <model>GFX100RF &amp; compatibles (Standard)</model>
+        <model lang="en">fixed lens</model>
+        <model lang="de">festes Objektiv</model>
+        <mount>fujiGFX100RF</mount>
+        <cropfactor>0.8</cropfactor>
+        <calibration>
+            <distortion model="ptlens" focal="35" a="0.0122972" b="-0.0707816" c="0.026727"/>
+        </calibration>
+    </lens>
+
 </lensdatabase>

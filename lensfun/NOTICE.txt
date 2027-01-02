@@ -11,3 +11,4 @@ Mimizan Lab reads the distortion entries and computes the warp itself. It
 does not link the lensfun library.
 
 Source: https://github.com/lensfun/lensfun
+Snapshot: master 87f8212fb2378b23f40b02cb9c826894970ebb3a, 27 December 2026

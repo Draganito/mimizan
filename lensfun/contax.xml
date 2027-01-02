@@ -1,4 +1,6 @@
-<lensdatabase version="1">
+<!DOCTYPE lensdatabase SYSTEM "lensfun-database.dtd">
+<lensdatabase version="2">
+
     <mount>
         <name>Contax/Yashica</name>
         <compat>M42</compat>
@@ -7,6 +9,7 @@
         <compat>T2</compat>
         <compat>Generic</compat>
     </mount>
+
     <mount>
         <name>Contax G</name>
         <compat>M42</compat>
@@ -15,12 +18,14 @@
         <compat>T2</compat>
         <compat>Generic</compat>
     </mount>
+
     <camera>
         <maker>Contax</maker>
         <model>35mm film: full frame</model>
         <mount>Contax/Yashica</mount>
         <cropfactor>1</cropfactor>
     </camera>
+
     <lens>
         <maker>Contax</maker>
         <model>Zeiss 21mm f/2.8 Distagon</model>
@@ -30,6 +35,7 @@
             <distortion model="ptlens" focal="21" a="0.021925" b="-0.043445" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Contax</maker>
         <model>Zeiss 28mm f/2.8 Distagon</model>
@@ -39,6 +45,7 @@
             <distortion model="ptlens" focal="28" a="0.007448" b="-0.019182" c="0"/>
         </calibration>
     </lens>
+
     <lens>
         <maker>Contax</maker>
         <model>Contax G Planar T* 2/35</model>
@@ -50,4 +57,5 @@
             <tca model="poly3" focal="35" vr="1.0002" vb="0.9997"/>
         </calibration>
     </lens>
+
 </lensdatabase>

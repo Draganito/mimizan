@@ -3823,7 +3823,8 @@ impl App {
         let sensor = self.session.as_ref().map(|s| s.size());
         let at = |p: Pos2| {
             let (x, y) = brush::stage_to_norm(p, rect, &to_norm);
-            let (x, y) = map_norm_owned(distortion, profile.as_ref(), orientation, sensor, tw, th, x, y, true);
+            let (x, y) =
+                map_norm_owned(distortion, profile.as_ref(), orientation, sensor, tw, th, x, y, true);
             [x.clamp(-hx, hx), y.clamp(-hy, hy)]
         };
         let ptr = ui.input(|i| i.pointer.latest_pos());

@@ -1118,8 +1118,18 @@ pub fn burn_field_on(
     let crop = r.crop;
     let (sw, sh) = if matches!(orientation, 5..=8) { (full_h, full_w) } else { (full_w, full_h) };
     Some(field.mapped(move |x, y| {
-        let (sx, sy) =
-            crate::distortion::print_to_sensor(&profile, orientation, sw, sh, angle, crop, image_w, image_h, x, y);
+        let (sx, sy) = crate::distortion::print_to_sensor(
+            &profile,
+            orientation,
+            sw,
+            sh,
+            angle,
+            crop,
+            image_w,
+            image_h,
+            x,
+            y,
+        );
         let (ux, uy) = crate::distortion::sensor_to_upright(&profile, orientation, sw, sh, sx, sy);
         crate::burn::normalize(full_w, full_h).apply(ux, uy)
     }))
@@ -1387,7 +1397,11 @@ pub fn render_planes(src: &PrintSource<'_>, p: &PrintParams) -> PrintOutput {
         let sample = |x: f64, y: f64| {
             crate::distortion::sample_to_sensor(profile, orientation, sw, sh, angle, crop, tw, th, x, y)
         };
-        info!("distortion from {}: {sw}x{sh} -> {tw}x{th} in one pass ({})", profile.source.line(), kernel.name());
+        info!(
+            "distortion from {}: {sw}x{sh} -> {tw}x{th} in one pass ({})",
+            profile.source.line(),
+            kernel.name()
+        );
         let plane = crate::straighten::warp_plane_samples(src.plane, tw, th, kernel, &sample, true);
         let mask = if p.usm_runs(&lay) {
             src.mask.map(|m| crate::straighten::warp_plane_samples(m, tw, th, MASK_KERNEL, &sample, true))
@@ -1397,50 +1411,50 @@ pub fn render_planes(src: &PrintSource<'_>, p: &PrintParams) -> PrintOutput {
         let (uw, uh) = if matches!(src.orientation, 5..=8) { (sh, sw) } else { (sw, sh) };
         (plane, mask, uw, uh)
     } else {
-    // Upright first, so the fit uses the displayed aspect ratio.
-    let mut plane = orient(src.plane, src.orientation);
-    // The mask is taken only when a USM will read it. A native-size print
-    // with an amount in the recipe leaves it, and says so.
-    let mut mask: Option<Plane> = None;
-    if p.usm_runs(&lay) {
-        if let Some(m) = src.mask {
-            mask = Some(orient(m, src.orientation));
-        }
-    }
-    let (uw, uh) = (plane.width, plane.height);
-    if crate::straighten::turns(r.angle) {
-        // The straighten, the crop and the size in one resampling: every
-        // print pixel is read back through the window and the turn into
-        // the upright negative, with the print's kernel.
-        let (fw, fh) = crate::straighten::frame_size(uw, uh, r.angle);
-        let map = crate::straighten::print_map(uw, uh, r.angle, r.crop, tw, th);
-        let kernel = crate::straighten::kernel_for(&map, r.resample);
-        info!(
-            "straighten {:+.3}°: frame {fw}x{fh} of {uw}x{uh}, window {:?} -> {tw}x{th} in one pass ({})",
-            r.angle,
-            source_window(fw, fh, r.crop),
-            kernel.name()
-        );
-        plane = crate::straighten::warp_plane(&plane, &map, tw, th, kernel);
-        if let Some(m) = mask.take() {
-            mask = Some(crate::straighten::warp_plane(&m, &map, tw, th, MASK_KERNEL));
-        }
-    } else {
-        if let Some(c) = r.crop {
-            let c = c.sanitized(plane.width as u32, plane.height as u32);
-            plane = window_plane(&plane, c);
-            if let Some(m) = mask.take() {
-                mask = Some(window_plane(&m, c));
+        // Upright first, so the fit uses the displayed aspect ratio.
+        let mut plane = orient(src.plane, src.orientation);
+        // The mask is taken only when a USM will read it. A native-size print
+        // with an amount in the recipe leaves it, and says so.
+        let mut mask: Option<Plane> = None;
+        if p.usm_runs(&lay) {
+            if let Some(m) = src.mask {
+                mask = Some(orient(m, src.orientation));
             }
         }
-        if (tw, th) != (plane.width, plane.height) {
-            info!("resize {}x{} -> {}x{} ({})", plane.width, plane.height, tw, th, r.resample.name());
-            plane = resize_with(&plane, tw, th, r.resample);
+        let (uw, uh) = (plane.width, plane.height);
+        if crate::straighten::turns(r.angle) {
+            // The straighten, the crop and the size in one resampling: every
+            // print pixel is read back through the window and the turn into
+            // the upright negative, with the print's kernel.
+            let (fw, fh) = crate::straighten::frame_size(uw, uh, r.angle);
+            let map = crate::straighten::print_map(uw, uh, r.angle, r.crop, tw, th);
+            let kernel = crate::straighten::kernel_for(&map, r.resample);
+            info!(
+                "straighten {:+.3}°: frame {fw}x{fh} of {uw}x{uh}, window {:?} -> {tw}x{th} in one pass ({})",
+                r.angle,
+                source_window(fw, fh, r.crop),
+                kernel.name()
+            );
+            plane = crate::straighten::warp_plane(&plane, &map, tw, th, kernel);
             if let Some(m) = mask.take() {
-                mask = Some(resize_with(&m, tw, th, MASK_KERNEL));
+                mask = Some(crate::straighten::warp_plane(&m, &map, tw, th, MASK_KERNEL));
+            }
+        } else {
+            if let Some(c) = r.crop {
+                let c = c.sanitized(plane.width as u32, plane.height as u32);
+                plane = window_plane(&plane, c);
+                if let Some(m) = mask.take() {
+                    mask = Some(window_plane(&m, c));
+                }
+            }
+            if (tw, th) != (plane.width, plane.height) {
+                info!("resize {}x{} -> {}x{} ({})", plane.width, plane.height, tw, th, r.resample.name());
+                plane = resize_with(&plane, tw, th, r.resample);
+                if let Some(m) = mask.take() {
+                    mask = Some(resize_with(&m, tw, th, MASK_KERNEL));
+                }
             }
         }
-    }
         (plane, mask, uw, uh)
     };
 
@@ -4527,7 +4541,8 @@ mod tests {
                 plane.set(x, y, 0.2 + 0.6 * x as f64 / w as f64);
             }
         }
-        let src = PrintSource { plane: &plane, mask: None, orientation: 1, name: "t".into(), description: None };
+        let src =
+            PrintSource { plane: &plane, mask: None, orientation: 1, name: "t".into(), description: None };
         let bare = PrintParams { recipe: Recipe::on_paper(), ..Default::default() };
         let off = render_planes(&src, &bare);
         let profile = crate::distortion::Profile {
@@ -4544,7 +4559,8 @@ mod tests {
         let mut recipe = Recipe::on_paper();
         recipe.develop = Some(crate::recipe::Develop { distortion: true, ..Default::default() });
         recipe.angle = 2.0;
-        let on = render_planes(&src, &PrintParams { recipe, distortion: Some(profile), ..Default::default() });
+        let on =
+            render_planes(&src, &PrintParams { recipe, distortion: Some(profile), ..Default::default() });
         assert_ne!((on.plane.width, on.plane.height), (0, 0));
         assert_ne!(on.plane.data, off.plane.data);
     }
@@ -4561,7 +4577,8 @@ mod tests {
                 plane.set(x, y, 0.4);
             }
         }
-        let src = PrintSource { plane: &plane, mask: None, orientation: 1, name: "t".into(), description: None };
+        let src =
+            PrintSource { plane: &plane, mask: None, orientation: 1, name: "t".into(), description: None };
         let profile = crate::distortion::Profile {
             source: crate::distortion::Source::File,
             lens: None,
@@ -4576,7 +4593,10 @@ mod tests {
         recipe.size = Some(PrintSize::Physical { width_in: w as f64 / 100.0, height_in: h as f64 / 100.0 });
         recipe.sharpen = Sharpen::Off;
         recipe.peak.on = false;
-        let on = render_planes(&src, &PrintParams { recipe, distortion: Some(profile), orientation: 1, ..Default::default() });
+        let on = render_planes(
+            &src,
+            &PrintParams { recipe, distortion: Some(profile), orientation: 1, ..Default::default() },
+        );
         assert_eq!((on.plane.width, on.plane.height), (w, h));
         let corner = on.plane.at(0, 0);
         assert!(corner > 0.2, "corrected corner {corner}");
@@ -4593,7 +4613,8 @@ mod tests {
                 plane.set(x, y, 0.2 + 0.6 * ((x + y) as f64) / (w + h) as f64);
             }
         }
-        let src = PrintSource { plane: &plane, mask: None, orientation: 1, name: "t".into(), description: None };
+        let src =
+            PrintSource { plane: &plane, mask: None, orientation: 1, name: "t".into(), description: None };
         let profile = crate::distortion::Profile {
             source: crate::distortion::Source::File,
             lens: None,
